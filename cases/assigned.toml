@@ -5,6 +5,10 @@ text = '  credential: credentialOverride ?? "«hunter2»",'
 rules = { assigned-fallback = "assigned" }
 
 [[case]]
+text = "  credential: credentialOverride || «hunter2»"
+rules = { assigned-fallback = "assigned" }
+
+[[case]]
 text = "password = os.environ.get('PASSWORD') or '«swordfish»'"
 rules = { assigned-fallback = "assigned" }
 
