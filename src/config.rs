@@ -87,8 +87,8 @@ pub(crate) struct Required {
 
 /// The reason why a rule configuration was not accepted.
 ///
-/// The message names the rule and the problem. It does not quote the
-/// configuration.
+/// The message names the rule and the problem. It does not quote a regular
+/// expression.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConfigError(String);
 
@@ -194,9 +194,13 @@ impl Rules {
         let mut index: HashMap<Str, usize> =
             self.rules.iter().enumerate().map(|(i, rule)| (rule.id.clone(), i)).collect();
         for rule in file.rules {
+            let class = rule.class;
             let rule = Rule::from_file(rule, &index)?;
             match index.get(&rule.id) {
-                Some(&i) => self.rules[i].merge(rule),
+                Some(&i) => {
+                    self.rules[i].merge(rule);
+                    self.rules[i].class = class.unwrap_or(self.rules[i].class);
+                }
                 None => {
                     index.insert(rule.id.clone(), self.rules.len());
                     self.rules.push(rule);

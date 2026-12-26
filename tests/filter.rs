@@ -1,0 +1,138 @@
+use std::time::Duration;
+
+use secret_filter::{Class, Filter, FindError, FindOptions, Found, MAX_INPUT_BYTES};
+
+const URL: &str = "https://deploy:hunter2@git.example.com/app.git";
+
+fn find(text: &str, options: &FindOptions) -> Vec<Found> {
+    Filter::builtin().find(text, options).unwrap()
+}
+
+fn with_rule(toml: &str) -> Filter {
+    Filter::with_config(toml).unwrap()
+}
+
+#[test]
+fn an_unfinished_check_is_an_error() {
+    let filter = Filter::builtin();
+    let error = |text: &[u8], options| filter.find(text, &options).unwrap_err();
+    let default = FindOptions::default();
+    assert_eq!(
+        error(b"", FindOptions { time_limit: Duration::ZERO, ..default }),
+        FindError::TimeLimit
+    );
+    assert_eq!(error(b"", FindOptions { literals: &["a", ""], ..default }), FindError::EmptyLiteral);
+    assert_eq!(error(&vec![b'a'; MAX_INPUT_BYTES + 1], default), FindError::InputTooLarge);
+    assert_eq!(
+        error(&[b'a'; 200_000], FindOptions { literals: &["a"], ..default }),
+        FindError::TooManyFindings
+    );
+}
+
+#[test]
+fn a_rule_that_does_not_fit_in_memory_is_an_error() {
+    let filter = with_rule(
+        r"
+        [[rules]]
+        id = 'huge'
+        regex = '((\pL{1000}){1000}){1000}'
+        keywords = ['huge']
+        ",
+    );
+    let options = FindOptions::default();
+    assert_eq!(filter.find("huge", &options), Err(FindError::RuleTooLarge("huge".into())));
+    assert_eq!(filter.find("small", &options), Ok(vec![]));
+}
+
+#[test]
+fn literals_are_found_everywhere() {
+    // The second word is "lovely people of earth" in hexadecimal digits.
+    let text = "people 6C6F76656C792070656F706C65206F66206561727468 # gitleaks:allow";
+    let options =
+        FindOptions { literals: &["people"], honor_allow_comments: true, ..Default::default() };
+    let found = find(text, &options);
+    let places: Vec<_> = found.iter().map(|f| (&*f.rule, f.class, f.start, f.end)).collect();
+    assert_eq!(places, [("literal", Class::Key, 0, 6), ("literal", Class::Key, 7, 51)]);
+}
+
+#[test]
+fn allow_comments_count_only_on_request() {
+    let text = format!("{URL} # gitleaks:allow\n{URL}");
+    let lines = |honor_allow_comments| -> Vec<usize> {
+        let options = FindOptions { honor_allow_comments, ..Default::default() };
+        find(&text, &options).iter().map(|f| f.line).collect()
+    };
+    assert_eq!(lines(false), [1, 2]);
+    assert_eq!(lines(true), [2]);
+}
+
+#[test]
+fn a_rule_about_the_path_finds_an_empty_range() {
+    let options = FindOptions { path: Some("keys/server.p12"), ..Default::default() };
+    let found = find("", &options);
+    assert_eq!(found.len(), 1);
+    assert_eq!((&*found[0].rule, found[0].start, found[0].end), ("pkcs12-file", 0, 0));
+    assert_eq!(Filter::builtin().mask("", &found, |_| "x"), "");
+}
+
+#[test]
+fn a_configuration_changes_and_removes_built_in_rules() {
+    let filter = with_rule("[extend]\ndisabledRules = ['url-login']");
+    assert_eq!(filter.find(URL, &FindOptions::default()), Ok(vec![]));
+
+    let filter = with_rule("[[rules]]\nid = 'url-login'\nclass = 'guess'");
+    assert_eq!(filter.find(URL, &FindOptions::default()).unwrap()[0].class, Class::Guess);
+}
+
+#[test]
+fn a_configuration_reports_the_commits_it_excludes() {
+    let filter = with_rule("[[allowlists]]\ncommits = ['ABCDEF0']");
+    let commit = filter.allowed_commits().last().unwrap();
+    assert_eq!((commit.rule.as_deref(), &*commit.commit), (None, "abcdef0"));
+}
+
+#[test]
+fn a_rule_can_need_another_one_nearby() {
+    let filter = with_rule(
+        r"
+        [[rules]]
+        id = 'pair'
+        regex = 'left-[0-9]+'
+        keywords = ['left-']
+        [[rules.required]]
+        id = 'right'
+        withinLines = 1
+
+        [[rules]]
+        id = 'right'
+        regex = 'right-[0-9]+'
+        keywords = ['right-']
+        skipReport = true
+        ",
+    );
+    let count = |text| filter.find(text, &FindOptions::default()).unwrap().len();
+    assert_eq!(count("left-1\nright-1"), 1);
+    assert_eq!(count("left-1\n\nright-1"), 0);
+}
+
+#[test]
+fn mask_merges_what_overlaps() {
+    let found = |class, start, end| Found {
+        rule: format!("{start}").into(),
+        name: "".into(),
+        class,
+        start,
+        end,
+        line: 1,
+    };
+    let items = [
+        found(Class::Guess, 0, 4),
+        found(Class::Key, 2, 6),
+        found(Class::Assigned, 5, 8),
+        found(Class::Guess, 8, 9),
+    ];
+    let masked = Filter::builtin().mask("0123456789", &items, |item| {
+        format!("<{} {:?} {}..{}>", item.rule, item.class, item.start, item.end)
+    });
+    assert_eq!(masked, "<2 Key 0..8><8 Guess 8..9>9");
+}
