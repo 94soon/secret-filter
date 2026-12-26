@@ -117,8 +117,10 @@ export class Filter {
    * Replaces every found secret in `text`. Findings that overlap are replaced
    * together: `replacement` gets the most certain of them, with the whole range.
    *
-   * @throws {SecretFilterError} with the code `RANGE` when `found` belongs to
-   *   another text
+   * A surrogate without its partner becomes U+FFFD in the result.
+   *
+   * @throws {SecretFilterError} with the code `RANGE` when a range in `found`
+   *   does not fit `text`
    */
   mask(text: string, found: Found[], replacement: (item: Found) => string): string {
     return this.call((wasm) => {

@@ -1,8 +1,113 @@
 # secret-filter
 
-A Rust package that will find and mask secrets in text.
+Finds secrets in text and masks them. A Rust crate, and the same code as
+WebAssembly for TypeScript.
 
-**Status:** early development. It is not usable yet and there is no published release.
+**Status:** early development. There is no release yet, and the interface can
+still change.
+
+It searches with the default rules of [gitleaks](https://github.com/gitleaks/gitleaks)
+8.30.1, unchanged, and with [rules of its own](rules/own.toml) for passwords and
+tokens behind a telling name. There is no process to start and nothing that stays
+in the background: a rule is prepared when one of its words occurs in a text.
+
+## Rust
+
+```rust
+use secret_filter::{Class, Filter, FindOptions};
+
+let filter = Filter::builtin();
+let text = "clone https://deploy:hunter2@git.example.com/app.git";
+
+let found = filter.find(text, &FindOptions::default())?;
+assert_eq!(found[0].class, Class::Key);
+
+let masked = filter.mask(text, &found, |_| "[hidden]");
+assert_eq!(masked, "clone https://deploy:[hidden]@git.example.com/app.git");
+```
+
+The crate needs Rust 1.85 or later. It is not on crates.io. Depend on a commit
+of this repository.
+
+## TypeScript
+
+```ts
+import { Filter } from "@94soon/secret-filter";
+
+const filter = new Filter();
+const found = filter.find(text);
+const masked = filter.mask(text, found, (item) => `[${item.rule}]`);
+```
+
+The package is not on a registry. Build it as described [below](#build). The
+tests run in Bun.
+
+## What a finding says
+
+A finding holds the id and the name of the rule, a class, the range and the line.
+It never holds the secret, so it can be logged. The class says how sure the rule
+is:
+
+| Class | What it means | Example |
+|---|---|---|
+| `Key` | The shape alone gives it away. | a token with the prefix of a vendor, a private key, a login in a URL |
+| `Assigned` | The value of a setting with a telling name. | `DB_PASSWORD=...`, `"token": "..."` |
+| `Guess` | A telling name nearby, or a value that looks random. | what the rule `generic-api-key` of gitleaks finds |
+
+The caller chooses what to do with each class. Blocking a command may call for
+`Key` only, masking a log for all three.
+
+A check that could not be finished is an error and never an empty result. This
+happens when the input is larger than 32 MiB, when the search takes longer than
+its time limit (10 seconds unless you change it), and when there are more than
+100,000 findings.
+
+`Filter::with_config` adds rules in the configuration format of gitleaks, with
+`class` as the only addition.
+
+## What it does not do
+
+- It does not find every secret. A password in the middle of a sentence, or a
+  value under a name that says nothing, looks like any other word.
+- It also finds values that are not secret, mostly in the class `Guess`.
+- It does not check whether a key is valid, and it does not use the network.
+- It does not read files, folders, archives or git history, and it ignores
+  `.gitleaksignore`. The caller passes the text and, if there is one, the path.
+- It does not know formats such as JSON. A text is searched as it is, and also
+  after decoding Base64, hexadecimal, percent and Unicode escapes.
+
+It differs from gitleaks in a few places. The allowlists with
+`regexTarget = "line"` see the whole line of a match. A rule about the path alone
+also reports an empty file. A `gitleaks:allow` comment counts only if the caller
+asks for it. CI compares both on the examples in the source of gitleaks and
+fails when gitleaks finds something that is missing here without a written
+reason.
+
+## Versions
+
+Versions follow [SemVer](https://semver.org). A major version is needed when the
+interface changes or when something that was found is no longer found. New rules
+and fewer false findings make a minor version. Before 1.0.0, the minor version
+takes the role of the major one. CI lists for each pull request which findings
+are new, lost or moved, and fails for a lost one without such a version. See the
+[changelog](CHANGELOG.md).
+
+## Build
+
+```sh
+cargo test --workspace --release       # the crate and the texts in cases/
+sh wasm/build.sh                       # the TypeScript package in wasm/dist (needs bun install)
+sh scripts/texts.sh /tmp/texts         # more texts (needs the tools, go, curl and jq)
+sh scripts/compare.sh /tmp/texts gitleaks
+sh scripts/bench.sh /tmp/texts gitleaks 100
+```
+
+Build the tools first with `cargo build --release -p secret-filter-tools`. They
+serve only these scripts.
+
+A new secret shape needs a rule in `rules/own.toml` and a text in `cases/`, with
+the place that must be found between `«` and `»`. `rules/gitleaks.toml` changes
+only through the pull request of the workflow *gitleaks rules*.
 
 ## Reporting a vulnerability
 
@@ -10,4 +115,7 @@ Please do not open a public issue. See [SECURITY.md](SECURITY.md).
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The rules and the decoding come from gitleaks, and some of the
+rules from agent-guard. Whoever ships a program with this crate has to ship
+[THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES) too, which is also in the constant
+`secret_filter::THIRD_PARTY_NOTICES`. The TypeScript package contains the file.

@@ -8,7 +8,7 @@ use memchr::{memchr, memchr_iter, memmem, memrchr};
 
 use crate::Filter;
 use crate::clock::Deadline;
-use crate::config::{Class, Str};
+use crate::config::{Class, Str, Target};
 use crate::decode::{self, Segment};
 use crate::filter::{Allowlist, Rule};
 
@@ -367,9 +367,9 @@ impl Search<'_> {
             let regex = || -> Result<bool, FindError> {
                 let Some(pattern) = &list.regexes else { return Ok(false) };
                 let target = match list.target {
-                    crate::config::Target::Secret => secret,
-                    crate::config::Target::Match => &text[matched.clone()],
-                    crate::config::Target::Line => line_of(text, matched),
+                    Target::Secret => secret,
+                    Target::Match => &text[matched.clone()],
+                    Target::Line => line_of(text, matched),
                 };
                 Ok(pattern.get(owner)?.is_match(target))
             };

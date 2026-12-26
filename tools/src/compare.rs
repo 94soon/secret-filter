@@ -66,8 +66,7 @@ pub fn run(filter: &Filter, folder: &str, report: &str, reasons: &str) -> Result
                 ours.swap_remove(i);
                 both += 1;
             } else if all.iter().any(|found| {
-                same(found)
-                    || memory_contains(&text[found.start..found.end], finding.secret.as_bytes())
+                same(found) || contains(&text[found.start..found.end], finding.secret.as_bytes())
             }) {
                 count(&mut other_rule, &finding.rule, &file, finding.start_line);
             } else {
@@ -109,6 +108,6 @@ fn print<'r>(title: &str, tally: &Tally, reason: impl Fn(&str) -> Option<&'r str
     }
 }
 
-fn memory_contains(text: &[u8], value: &[u8]) -> bool {
+fn contains(text: &[u8], value: &[u8]) -> bool {
     !value.is_empty() && text.windows(value.len()).any(|window| window == value)
 }
