@@ -1,0 +1,29 @@
+# Values that their shape gives away.
+
+[[case]]
+text = "git clone https://deploy:«hunter2»@git.example.com/app.git"
+rules = { url-login = "key" }
+
+[[case]]
+text = "postgres://app:«hunter2»@db.internal:5432/orders?sslmode=require"
+rules = { url-login = "key" }
+
+[[case]]
+text = "redis://:«hunter2»@[::1]:6379/0"
+rules = { url-login = "key" }
+
+[[case]]
+text = "주소는 amqp://worker:«hunter2»@queue:5672 입니다"
+rules = { url-login = "key" }
+
+[[case]]
+text = "Authorization: Bearer «hunter123456»"
+rules = { bearer-token = "key" }
+
+[[case]]
+text = "authorization: bearer\t«hunter123456»."
+rules = { bearer-token = "key" }
+
+[[case]]
+text = "헤더에 Bearer «hunter123456»을 넣습니다"
+rules = { bearer-token = "key" }

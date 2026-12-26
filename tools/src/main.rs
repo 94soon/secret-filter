@@ -2,6 +2,7 @@
 //! output format can change at any time.
 
 mod bench;
+mod cases;
 mod compare;
 mod snapshot;
 
@@ -18,6 +19,7 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const USAGE: &str = "usage: secret-filter-tools COMMAND
 
   scan                            count the findings in standard input
+  unpack CASES DIR                write each text of cases/ to a file of its own
   snapshot DIR                    list the findings in a folder
   changes OLD NEW                 compare two such lists
   compare DIR REPORT REASONS      compare with a JSON report of `gitleaks dir`
@@ -44,6 +46,7 @@ fn run(args: &[&str]) -> Result<ExitCode> {
             println!("{}", Filter::builtin().find(input, &FindOptions::default())?.len());
             Ok(ExitCode::SUCCESS)
         }
+        ["unpack", cases, folder] => cases::unpack(cases, folder),
         ["snapshot", folder] => snapshot::write(&Filter::builtin(), folder),
         ["changes", old, new] => snapshot::compare(old, new),
         ["compare", folder, report, reasons] => {

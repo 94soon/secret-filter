@@ -1,0 +1,17 @@
+# Values that a name nearby or their randomness gives away.
+
+[[case]]
+text = "2026-05-11 10:00:00 WARN login failed, password: «hunter2», user: app"
+rules = { generic-named-value = "guess" }
+
+[[case]]
+text = "| host | token: «hunter123456» | port |"
+rules = { generic-api-key = "guess", generic-named-value = "guess" }
+
+[[case]]
+text = "{user: root, password: «hunter2», port: 3306}"
+rules = { generic-named-value = "guess" }
+
+[[case]]
+text = '''token_ref="«c13edd7a-6b82-25b2-9c4f-4c4fc44e175e»"rest'''
+rules = { generic-joined-reference-id = "guess" }

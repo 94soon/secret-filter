@@ -1,0 +1,6 @@
+# What is found in the texts of scripts/agent-guard-texts.sh, which hold no
+# secret. The value is one ordinary word without quotes. It names a parameter of
+# a function, but it looks the same as a weak password.
+key-name-masking/arrow-parameter-and-a-literal-in-the-body generic-named-value
+key-name-masking/member-of-a-bare-arrow-parameter generic-named-value
+key-name-masking/parameter-of-the-arrow-function-before-the-field generic-named-value

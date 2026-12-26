@@ -1,0 +1,22 @@
+# References to a value that is kept elsewhere.
+
+[[case]]
+text = "GITHUB_TOKEN=$GITHUB_TOKEN"
+
+[[case]]
+text = 'DB_PASSWORD="${DB_PASSWORD:?set it in the deploy job}"'
+
+[[case]]
+text = "token: ${{ secrets.DEPLOY_TOKEN }}"
+
+[[case]]
+text = "password: {{ .Values.db.password }}"
+
+[[case]]
+text = "const apiKey = process.env.API_KEY;"
+
+[[case]]
+text = 'api_key = os.environ["API_KEY"]'
+
+[[case]]
+text = "secret = load_secret(path)"

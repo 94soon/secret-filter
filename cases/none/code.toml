@@ -1,0 +1,31 @@
+# Names in source code.
+
+[[case]]
+text = "  password: Password;"
+
+[[case]]
+text = "  accessToken: accessTokenSchema,"
+
+[[case]]
+text = "  token: string | null;"
+
+[[case]]
+text = "  credential: input.credential,"
+
+[[case]]
+text = "  client_secret: hashedClientSecret,"
+
+[[case]]
+text = "async function rotate(token: Promise<Token>, secret?: string) {}"
+
+[[case]]
+text = "self.password = password"
+
+[[case]]
+text = "export const secret = generated;"
+
+[[case]]
+text = "if token == expected:"
+
+[[case]]
+text = "src/session.rs:14:  refresh_token: Option<RefreshToken>,"

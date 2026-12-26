@@ -10,3 +10,4 @@ publish = false
 secret-filter = { path = ".." }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }

@@ -1,0 +1,28 @@
+# Prose, logs and tables.
+
+[[case]]
+text = "Tokens: 1204 in, 388 out"
+
+[[case]]
+text = "The access token expires after 15 minutes. Rotate the secret every month."
+
+[[case]]
+text = "비밀번호 재설정 문의 1958건, token 사용량 12%"
+
+[[case]]
+text = "`API_KEY=` 값은 배포 단계에서 넣습니다"
+
+[[case]]
+text = "write `password:` and leave the rest of the line empty"
+
+[[case]]
+text = "| key | requests | tokens |\n|---|---|---|\n| auth-68 | 517,695 | 211791142 |"
+
+[[case]]
+text = "secret-rotation-2027 をマージしました"
+
+[[case]]
+text = "42\n1337\n94016\n"
+
+[[case]]
+text = "bearer authentication is off, basic authentication is on"
