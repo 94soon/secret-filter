@@ -110,7 +110,7 @@ keywords = ["passw", "passphrase", "dbpass", "db_pass", "db-pass", "secret", "to
 
   [[rules.allowlists]]
   regexes = [
-    # words without a digit, and words with a number at the end
+    # words
     '''(?i)^[a-z_-]+[0-9]{0,4}$''',
     # object ids, record ids, dates
     '''(?i)^[0-9a-f-]+$''',
@@ -199,7 +199,6 @@ regexes = ['''^[\s"'`]*(?:(?:next|prev|previous)(?:PageToken|_page_token)|pageTo
 description = "Values that hold no secret"
 targetRules = ["assigned-value", "assigned-member", "assigned-line", "assigned-fallback", "generic-named-value"]
 regexes = [
-  # too short
   '''^.{0,3}$''',
   # words of a configuration, and types
   '''(?i)^[\[(<]*(?:true|false|null|none|nil|undefined|void|enabled|disabled|required|optional|missing|empty|unset|value|string|str|number|int|integer|float|bool|boolean|bytes|buffer|object|unknown|never|any)[\])>]*$''',
@@ -218,8 +217,7 @@ regexes = [
   '''^(?:this|self|opts|options|config|cfg|conf|settings|props|params|args|ctx|context|env|input|data|req|request|state|app|user|process)(?:\.[A-Za-z_$]+)+$''',
 ]
 
-# Source code names a variable, a field or a type after the secret it holds. A
-# value written directly behind `=`, without a blank, is not covered.
+# Source code names a variable, a field or a type after the secret it holds.
 [[allowlists]]
 description = "Names in source code"
 targetRules = ["assigned-value", "assigned-member", "assigned-line", "generic-named-value"]

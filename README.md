@@ -67,8 +67,8 @@ its time limit (10 seconds unless you change it), and when there are more than
 
 ## What it does not do
 
-- It does not find every secret. A password in the middle of a sentence, or a
-  value under a name that says nothing, looks like any other word.
+- It does not find every secret. A result without findings is no proof that a
+  text is clean.
 - It also finds values that are not secret, mostly in the class `Guess`.
 - It does not check whether a key is valid, and it does not use the network.
 - It does not read files, folders, archives or git history, and it ignores
