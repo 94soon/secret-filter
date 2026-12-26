@@ -1,0 +1,136 @@
+//! Turns the rule files into constant tables.
+//!
+//! The build fails when a rule does not compile, or when a gitleaks rule has no
+//! class in `rules/classes.toml`.
+
+use std::fmt::Write;
+use std::path::Path;
+use std::{env, fs};
+
+use serde::Deserialize;
+
+#[path = "src/config.rs"]
+#[allow(dead_code)]
+mod config;
+#[path = "src/syntax.rs"]
+mod syntax;
+
+use config::{Allowlist, Class, Rule, Rules, Str};
+
+const GITLEAKS_RULES: &str = "rules/gitleaks.toml";
+const CLASSES: &str = "rules/classes.toml";
+const OWN_RULES: &str = "rules/own.toml";
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Classes {
+    key: Vec<String>,
+    assigned: Vec<String>,
+    guess: Vec<String>,
+}
+
+fn main() {
+    for path in ["build.rs", "src/config.rs", "src/syntax.rs", GITLEAKS_RULES, CLASSES, OWN_RULES] {
+        println!("cargo::rerun-if-changed={path}");
+    }
+
+    let mut rules = Rules::default();
+    rules.extend(&read(GITLEAKS_RULES)).unwrap();
+    classify(&mut rules.rules, &toml::from_str(&read(CLASSES)).unwrap());
+    rules.extend(&read(OWN_RULES)).unwrap();
+    check_patterns(&rules);
+
+    let table = format!(
+        "pub(crate) static RULES: &[Rule] = &[{}];\n\
+         pub(crate) static ALLOWLISTS: &[Allowlist] = {};\n",
+        rules.rules.iter().map(rule).collect::<String>(),
+        allowlists(&rules.allowlists),
+    );
+    let out = env::var_os("OUT_DIR").unwrap();
+    fs::write(Path::new(&out).join("rules.rs"), table).unwrap();
+}
+
+fn read(path: &str) -> String {
+    fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"))
+}
+
+fn classify(rules: &mut [Rule], classes: &Classes) {
+    for rule in rules {
+        let listed = |ids: &[String]| ids.iter().any(|id| *id == rule.id);
+        rule.class = match (listed(&classes.key), listed(&classes.assigned), listed(&classes.guess))
+        {
+            (true, false, false) => Class::Key,
+            (false, true, false) => Class::Assigned,
+            (false, false, true) => Class::Guess,
+            _ => panic!("{CLASSES}: {} needs exactly one class", rule.id),
+        };
+    }
+}
+
+fn check_patterns(rules: &Rules) {
+    let of_lists = |lists: &[Allowlist]| -> Vec<Str> {
+        lists.iter().flat_map(|a| [&a.paths, &a.regexes]).flatten().cloned().collect()
+    };
+    let mut patterns = vec![("allowlists", of_lists(&rules.allowlists))];
+    for rule in &rules.rules {
+        patterns
+            .push((&rule.id, [&rule.regex, &rule.path].into_iter().flatten().cloned().collect()));
+        patterns.push((&rule.id, of_lists(&rule.allowlists)));
+    }
+    for (owner, sources) in patterns {
+        for source in sources {
+            if let Err(e) = config::compile(&source) {
+                panic!("{owner}: {e}");
+            }
+        }
+    }
+}
+
+fn rule(rule: &Rule) -> String {
+    assert!(rule.required.is_empty(), "{}: no built-in rule may use `required`", rule.id);
+    format!(
+        "Rule {{ id: {}, description: {}, class: Class::{:?}, regex: {}, path: {}, entropy: {:?}, \
+         secret_group: {}, keywords: {}, allowlists: Cow::Borrowed({}), required: Cow::Borrowed(&[]), \
+         skip_report: {} }},\n",
+        string(&rule.id),
+        string(&rule.description),
+        rule.class,
+        option(&rule.regex),
+        option(&rule.path),
+        rule.entropy,
+        rule.secret_group,
+        strings(&rule.keywords),
+        allowlists(&rule.allowlists),
+        rule.skip_report,
+    )
+}
+
+fn allowlists(lists: &[Allowlist]) -> String {
+    let mut out = String::from("&[");
+    for list in lists {
+        write!(
+            out,
+            "Allowlist {{ all: {}, target: Target::{:?}, paths: {}, regexes: {}, stopwords: {}, commits: {} }},",
+            list.all,
+            list.target,
+            option(&list.paths),
+            option(&list.regexes),
+            strings(&list.stopwords),
+            strings(&list.commits),
+        )
+        .unwrap();
+    }
+    out + "]"
+}
+
+fn string(value: &Str) -> String {
+    format!("Cow::Borrowed({value:?})")
+}
+
+fn option(value: &Option<Str>) -> String {
+    value.as_ref().map_or("None".to_owned(), |value| format!("Some({})", string(value)))
+}
+
+fn strings(values: &[Str]) -> String {
+    format!("Cow::Borrowed(&[{}])", values.iter().map(|v| string(v) + ",").collect::<String>())
+}
