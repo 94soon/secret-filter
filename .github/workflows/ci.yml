@@ -10,19 +10,146 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 jobs:
+  # The required check. It passes when all of these passed.
   ci:
     name: CI
+    needs: [test, oldest-rust, compare, fuzz]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          [ "$RESULTS" = "success success success success" ]
+
+  test:
+    name: Test
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check the hash of the gitleaks rules
+        run: echo "$(sed -n 's/^sha256=//p' rules/gitleaks.version)  rules/gitleaks.toml" | sha256sum -c -
       - name: Install the toolchain of rust-toolchain.toml
         run: rustup toolchain install
-      - run: cargo fmt --check
-      - run: cargo clippy --all-targets --locked -- -D warnings
-      - run: cargo test --locked
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo clippy -p secret-filter-wasm --target wasm32-unknown-unknown --locked -- -D warnings
+      # The time limits of the tests are meant for a release build.
+      - run: cargo test --workspace --release --locked
+      - run: cargo doc -p secret-filter --no-deps --locked
+        env:
+          RUSTDOCFLAGS: -D warnings
+
+  oldest-rust:
+    name: Oldest Rust
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TARGETS: x86_64-unknown-linux-musl aarch64-unknown-linux-musl aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the crate with the rust-version of Cargo.toml
+        run: |
+          version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+          for target in $TARGETS; do
+            rustup toolchain install "$version" --profile minimal --target "$target"
+            cargo "+$version" check -p secret-filter --target "$target" --locked
+          done
+
+  compare:
+    name: Compare
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The commit of a pull request is a merge. Its first parent is main.
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Install the tools
+        run: |
+          rustup toolchain install
+          sh scripts/ci-tools.sh "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Build
+        run: |
+          cargo build --release --locked -p secret-filter-tools
+          (cd wasm && bun install --frozen-lockfile && bun run build && bun run check)
+      - run: bun test
+        working-directory: wasm
+      - name: Build the tools of main
+        if: github.event_name == 'pull_request'
+        run: |
+          git worktree add "$RUNNER_TEMP/main" HEAD^1
+          cd "$RUNNER_TEMP/main"
+          if [ -d tools ]; then
+            cargo build --release --locked -p secret-filter-tools
+          else
+            echo "main has no program to compare with."
+          fi
+      - name: Compare the findings
+        run: |
+          set -o pipefail
+          sh scripts/texts.sh "$RUNNER_TEMP/texts"
+          set -- "$RUNNER_TEMP/texts" "$RUNNER_TEMP/bin/gitleaks"
+          main="$RUNNER_TEMP/main"
+          if [ -d "$main/tools" ]; then
+            set -- "$@" "$main/target/release/secret-filter-tools"
+            # A major version may lose findings. Before 1.0.0, a minor one may.
+            major() { sed -n 's/^version = "\(0\.[0-9]*\|[1-9][0-9]*\)\..*/\1/p' "$1/Cargo.toml"; }
+            if [ "$(major .)" != "$(major "$main")" ]; then export LOST_IS_FINE=1; fi
+          fi
+          sh scripts/compare.sh "$@" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  fuzz:
+    name: Fuzz
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the tools
+        run: |
+          rustup toolchain install
+          cargo install cargo-fuzz@0.13.2 --locked
+      - name: Fuzz each target for a minute
+        # No sanitizer: it would need a nightly toolchain, and no unsafe code of the crate runs here.
+        run: |
+          mkdir -p fuzz/corpus/find fuzz/corpus/config
+          cargo fuzz build -s none
+          cargo fuzz run -s none find fuzz/corpus/find cases -- -max_total_time=60 -max_len=4096
+          cargo fuzz run -s none config fuzz/corpus/config rules -- -max_total_time=60 -max_len=20000
+
+  time:
+    name: Time
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the tools
+        run: |
+          rustup toolchain install
+          sh scripts/ci-tools.sh "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Build
+        run: |
+          cargo build --release --locked -p secret-filter-tools
+          (cd wasm && bun install --frozen-lockfile && bun run build)
+          sh scripts/texts.sh "$RUNNER_TEMP/texts"
+      - name: Time 100 runs
+        run: |
+          set -o pipefail
+          sh scripts/bench.sh "$RUNNER_TEMP/texts" "$RUNNER_TEMP/bin/gitleaks" 100 | tee -a "$GITHUB_STEP_SUMMARY"
 
   secret-scan:
     name: Secret scan
@@ -37,6 +164,9 @@ jobs:
       GITLEAKS_CONFIG_TOML: |
         [extend]
         useDefault = true
+        [[allowlists]]
+        description = "Texts that the tests expect to be found"
+        paths = ['''^cases/''']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -21,7 +21,10 @@ fn an_unfinished_check_is_an_error() {
         error(b"", FindOptions { time_limit: Duration::ZERO, ..default }),
         FindError::TimeLimit
     );
-    assert_eq!(error(b"", FindOptions { literals: &["a", ""], ..default }), FindError::EmptyLiteral);
+    assert_eq!(
+        error(b"", FindOptions { literals: &["a", ""], ..default }),
+        FindError::EmptyLiteral
+    );
     assert_eq!(error(&vec![b'a'; MAX_INPUT_BYTES + 1], default), FindError::InputTooLarge);
     assert_eq!(
         error(&[b'a'; 200_000], FindOptions { literals: &["a"], ..default }),

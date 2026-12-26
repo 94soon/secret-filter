@@ -1,0 +1,56 @@
+#!/usr/bin/env sh
+# Compares what this checkout finds in the folder of scripts/texts.sh with what
+# is expected, with gitleaks, with the WebAssembly build and, when it is given,
+# with another build of the tools, such as that of the main branch. Prints
+# Markdown and fails when one of them does not agree.
+#
+#   sh scripts/compare.sh FOLDER GITLEAKS [OTHER_TOOLS]
+#
+# Needs jq, bun, the tools built with --release and the package in wasm/dist.
+# With LOST_IS_FINE=1 a place that OTHER_TOOLS finds and this checkout does not
+# find is listed, but is no failure.
+set -eu
+repository=$(cd "$(dirname "$0")/.." && pwd)
+tools="$repository/target/release/secret-filter-tools"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export LC_ALL=C
+failed=0
+
+cd "$1"
+"$tools" snapshot . > "$work/found"
+
+echo "## Texts without a secret"
+jq -r 'select(.file | startswith("agent-guard/")) | "\(.file[12:]) \(.rule)"' "$work/found" | sort -u > "$work/harmless"
+if grep -v '^#' "$repository/tools/expected/agent-guard.txt" | diff - "$work/harmless" > "$work/diff"; then
+  echo "As expected."
+else
+  failed=1
+  printf '```diff\n%s\n```\n' "$(cat "$work/diff")"
+fi
+
+for config in "" "$repository/rules/own.toml"; do
+  echo "## gitleaks 8.30.1${config:+ with rules/own.toml}"
+  "$2" dir . --no-banner --log-level error --exit-code 0 --report-format json \
+    --report-path "$work/report" ${config:+--config "$config"}
+  echo '```'
+  "$tools" compare . "$work/report" "$repository/tools/expected/only-gitleaks.txt" || failed=1
+  echo '```'
+done
+
+echo "## WebAssembly"
+# A string in JavaScript cannot hold the invalid bytes of the texts in bytes/.
+grep -v '"file":"bytes/' "$work/found" | sort > "$work/native"
+bun "$repository/wasm/snapshot.ts" . | sort > "$work/wasm"
+if cmp "$work/native" "$work/wasm"; then
+  echo "The same $(wc -l < "$work/native") findings."
+else
+  failed=1
+fi
+
+if [ $# -gt 2 ]; then
+  echo "## Changes"
+  "$3" snapshot . > "$work/before"
+  "$tools" changes "$work/before" "$work/found" || [ "${LOST_IS_FINE-}" = 1 ] || failed=1
+fi
+exit "$failed"

@@ -40,8 +40,7 @@ pub fn run(runs: usize, args: &[&str]) -> Result<ExitCode> {
         }
         for (program, times) in programs.iter().zip(&mut times) {
             times.sort_by(f64::total_cmp);
-            let at =
-                |share: f64| times[((times.len() as f64 * share) as usize).min(times.len() - 1)];
+            let at = |share: f64| times[(times.len() as f64 * share).ceil() as usize - 1];
             println!("| {input} | {} | {:.1} | {:.1} |", program[0], at(0.5), at(0.95));
         }
     }
