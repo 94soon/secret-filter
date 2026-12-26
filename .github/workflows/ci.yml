@@ -23,3 +23,39 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
+
+  secret-scan:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GITLEAKS_VERSION: "8.30.1"
+      # sha256 of gitleaks_8.30.1_linux_x64.tar.gz
+      GITLEAKS_CHECKSUM_LINUX_X64: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install pinned gitleaks
+        run: |
+          set -euo pipefail
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archive}" -o "$RUNNER_TEMP/$archive"
+          echo "$GITLEAKS_CHECKSUM_LINUX_X64  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" gitleaks
+      - name: Scan the commits and the files
+        env:
+          RANGE: ${{ github.event.pull_request.base.sha || github.event.before }}..${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          # gitleaks exits 0 when git rejects the range.
+          git rev-list "$RANGE" > /dev/null
+          # --diff-merges: merge commits have no diff by default. --text: nor do binary files.
+          failed=0
+          "$RUNNER_TEMP/gitleaks" git . --log-opts="--diff-merges=first-parent --text $RANGE" \
+            --redact --report-format=json --report-path="$RUNNER_TEMP/commits.json" || failed=1
+          "$RUNNER_TEMP/gitleaks" dir . \
+            --redact --report-format=json --report-path="$RUNNER_TEMP/files.json" || failed=1
+          # Locations only: the lines around a finding can hold another value.
+          jq -r '.[] | "\(.RuleID) \(.File):\(.StartLine) \(.Commit)"' "$RUNNER_TEMP/commits.json" "$RUNNER_TEMP/files.json"
+          exit "$failed"
