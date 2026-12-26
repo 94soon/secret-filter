@@ -43,6 +43,9 @@ and below.
   Copyright (c) Individual contributors
 - serde and serde_core (https://github.com/serde-rs/serde) and winnow
   (https://github.com/winnow-rs/winnow) name no copyright holder.
+- Only in the WebAssembly file, and without a named copyright holder either:
+  serde_json (https://github.com/serde-rs/json), itoa
+  (https://github.com/dtolnay/itoa) and zmij (https://github.com/dtolnay/zmij).
 
 ## agent-guard
 

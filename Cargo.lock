@@ -115,6 +115,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "secret-filter-wasm"
+version = "0.0.0"
+dependencies = [
+ "secret-filter",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "serde"
 version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"

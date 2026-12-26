@@ -1,0 +1,29 @@
+{
+  "name": "@94soon/secret-filter",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Finds and masks secrets in text",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/94soon/secret-filter.git",
+    "directory": "wasm"
+  },
+  "type": "module",
+  "exports": {
+    "types": "./dist/index.d.ts",
+    "default": "./dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "sh build.sh",
+    "check": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.4",
+    "typescript": "5.9.3"
+  }
+}
