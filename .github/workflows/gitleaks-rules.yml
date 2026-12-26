@@ -1,0 +1,85 @@
+name: gitleaks rules
+# rules/gitleaks.toml enters this repository only through the pull request that
+# this workflow opens. It is the config/gitleaks.toml of a gitleaks release.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: gitleaks release, such as 8.30.1
+        required: true
+      sha256:
+        description: expected SHA-256 of config/gitleaks.toml at that release
+        required: true
+  schedule:
+    - cron: "17 3 * * 1"
+permissions: {}
+concurrency:
+  group: ${{ github.workflow }}
+jobs:
+  fetch:
+    name: Fetch
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      before: ${{ steps.fetch.outputs.before }}
+      version: ${{ steps.fetch.outputs.version }}
+      commit: ${{ steps.fetch.outputs.commit }}
+      sha256: ${{ steps.fetch.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: rules
+      - name: Download and check the rule file
+        id: fetch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Both are empty on the weekly run.
+          VERSION: ${{ inputs.version }}
+          EXPECTED: ${{ inputs.sha256 }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            # The latest release is never a draft or a prerelease.
+            VERSION=$(gh api repos/gitleaks/gitleaks/releases/latest --jq .tag_name)
+            VERSION=${VERSION#v}
+          elif ! [[ $EXPECTED =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::sha256 must be 64 lowercase hex digits"; exit 1
+          fi
+          if ! [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::not a release version such as 8.30.1"; exit 1
+          fi
+          before=
+          if [ -f rules/gitleaks.version ]; then
+            before=$(sed -n 's/^version=//p' rules/gitleaks.version)
+          fi
+          echo "before=$before" >> "$GITHUB_OUTPUT"
+          if [ "$before" = "$VERSION" ]; then
+            echo "rules/gitleaks.toml is already at $VERSION." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # Resolves an annotated tag to its commit.
+          commit=$(gh api "repos/gitleaks/gitleaks/commits/refs/tags/v$VERSION" --jq .sha)
+          [[ $commit =~ ^[0-9a-f]{40}$ ]]
+          out="$RUNNER_TEMP/rules"
+          mkdir "$out"
+          curl -fsSL "https://raw.githubusercontent.com/gitleaks/gitleaks/$commit/config/gitleaks.toml" -o "$out/gitleaks.toml"
+          sha256=$(sha256sum "$out/gitleaks.toml" | cut -d' ' -f1)
+          if [ -n "$EXPECTED" ] && [ "$sha256" != "$EXPECTED" ]; then
+            echo "::error::SHA-256 is $sha256, expected $EXPECTED"; exit 1
+          fi
+          printf 'version=%s\ncommit=%s\nsha256=%s\n' "$VERSION" "$commit" "$sha256" > "$out/gitleaks.version"
+          {
+            echo "version=$VERSION"
+            echo "commit=$commit"
+            echo "sha256=$sha256"
+          } >> "$GITHUB_OUTPUT"
+      - if: steps.fetch.outputs.version != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rules
+          path: ${{ runner.temp }}/rules
+          retention-days: 1
