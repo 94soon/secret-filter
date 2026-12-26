@@ -7,9 +7,10 @@
 set -eu
 export LC_ALL=C
 
-case "$PR_AUTHOR" in
-  dependabot[[]bot]) echo "Dependabot PR: no ticket needed."; exit 0 ;;
-esac
+if [ "$PR_AUTHOR" = "dependabot[bot]" ]; then
+  echo "Dependabot PR: no ticket needed."
+  exit 0
+fi
 
 # No letter or digit right before 94S, and a digit after the dash.
 if printf '%s\n' "$PR_BODY" | grep -Eiq '(^|[^[:alnum:]])94S-[0-9]'; then
