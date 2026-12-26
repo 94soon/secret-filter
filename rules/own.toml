@@ -83,6 +83,13 @@ description = "Line that holds only a secret name and a value"
 regex = '''(?im)^[ \t]*(?:[-+*>][ \t]+)?[\w.-]*(?:passw(?:or)?d|passphrase|db[_-]?pass|secret|token|(?:secret|session|api|access|private|signing|encryption)[_-]?key|credential|bearer|webhook|[_-](?:pat|pwd))(?:[_-](?:ids?|val(?:ue)?|hash|b64|base64|hex|enc|encrypted|encoded|raw|str|string|pem|cert|json|prod|production|dev|development|staging|stage|test|local|old|new|current|primary|secondary|backup|main|default|[0-9]+))*:[ \t]*(?:"((?:\\[^"]|[^"\\\n])+)"|'([^'\n]+)'|`([^`\n]+)`|([^\s"'`=:,;|&<>(){}\[\]\\][^\s"'`,;|&<>(){}\[\]\\]*))[,;]?[ \t]*\r?$'''
 keywords = ["passw", "passphrase", "dbpass", "db_pass", "db-pass", "secret", "token", "sessionkey", "session_key", "session-key", "apikey", "api_key", "api-key", "accesskey", "access_key", "access-key", "privatekey", "private_key", "private-key", "signingkey", "signing_key", "signing-key", "encryptionkey", "encryption_key", "encryption-key", "credential", "bearer", "webhook", "_pat", "-pat", "_pwd", "-pwd"]
 
+[[rules]]
+id = "assigned-fallback"
+class = "assigned"
+description = "Quoted value that code uses when a secret is not set"
+regex = '''(?i)[\w.-]*(?:passw(?:or)?d|passphrase|db[_-]?pass|secret|token|(?:secret|session|api|access|private|signing|encryption)[_-]?key|credential|bearer|webhook|[_-](?:pat|pwd))(?:[_-](?:ids?|val(?:ue)?|hash|b64|base64|hex|enc|encrypted|encoded|raw|str|string|pem|cert|json|prod|production|dev|development|staging|stage|test|local|old|new|current|primary|secondary|backup|main|default|[0-9]+))*["']?[ \t]*(?::=|=|:)[ \t]*[^\s=;][^\n;]{0,80}?(?:\?\?|\|\||\)[ \t]+or[ \t])[ \t]*(?:"([^"\n]+)"|'([^'\n]+)')'''
+keywords = ["passw", "passphrase", "dbpass", "db_pass", "db-pass", "secret", "token", "sessionkey", "session_key", "session-key", "apikey", "api_key", "api-key", "accesskey", "access_key", "access-key", "privatekey", "private_key", "private-key", "signingkey", "signing_key", "signing-key", "encryptionkey", "encryption_key", "encryption-key", "credential", "bearer", "webhook", "_pat", "-pat", "_pwd", "-pwd"]
+
 # ---- Guess ----
 
 [[rules]]
@@ -189,7 +196,7 @@ regexes = ['''^[\s"'`]*(?:(?:next|prev|previous)(?:PageToken|_page_token)|pageTo
 
 [[allowlists]]
 description = "Values that hold no secret"
-targetRules = ["assigned-value", "assigned-member", "assigned-line", "generic-named-value"]
+targetRules = ["assigned-value", "assigned-member", "assigned-line", "assigned-fallback", "generic-named-value"]
 regexes = [
   # too short
   '''^.{0,3}$''',
