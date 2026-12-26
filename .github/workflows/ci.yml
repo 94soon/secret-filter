@@ -52,7 +52,7 @@ jobs:
       - name: Scan the commits and the files
         env:
           # Not the PR base: it can change without a new run.
-          RANGE: ${{ github.event_name == 'pull_request' && 'origin/main' || github.event.before }}..${{ github.event.pull_request.head.sha || github.sha }}
+          RANGE: ${{ github.event_name == 'pull_request' && 'refs/remotes/origin/main' || github.event.before }}..${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           rm -f .gitleaksignore
           # gitleaks exits 0 when git rejects the range.
