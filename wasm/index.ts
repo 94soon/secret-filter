@@ -66,7 +66,8 @@ export interface FindOptions {
   honorAllowComments?: boolean;
   /**
    * How long the search may take, in milliseconds. The default is 10,000. A slow
-   * rule of the caller can take longer in a large text. Such rules show in
+   * rule of the caller can take longer in a large text: the slowest rule that a
+   * rule file can have goes on for some seconds in 1 MB. Such rules show in
    * {@link Filter.timeRules}.
    */
   timeLimitMs?: number;
@@ -123,8 +124,8 @@ export class SecretFilterError extends Error {
     readonly code: ErrorCode,
     message: string,
     /**
-     * Everything that is wrong with the rule file, in the order of the lines.
-     * Empty unless the code is `RULE_FILE`.
+     * Everything that is wrong with the rule file, up to 100 issues in the order
+     * of the lines. Empty unless the code is `RULE_FILE`.
      */
     readonly issues: readonly RuleFileIssue[] = [],
   ) {
@@ -149,6 +150,15 @@ const encoder = new TextEncoder();
 // A byte order mark is part of the text, so it has to stay.
 const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
 let module: WebAssembly.Module | undefined;
+
+/**
+ * Writes JSON with U+FFFD for a surrogate without its partner, as
+ * {@link TextEncoder} does with a text. `JSON.stringify` writes an escape that the
+ * other side cannot read.
+ */
+function toJson(value: unknown): string {
+  return JSON.stringify(value).replace(/\\\\|\\ud[89a-f]../g, (escape) => (escape === "\\\\" ? escape : "\uFFFD"));
+}
 
 /**
  * A set of rules that finds and masks secrets.
@@ -193,7 +203,7 @@ export class Filter {
     if (!texts.every((text) => typeof text === "string")) {
       throw new TypeError("the configuration is not a string");
     }
-    this.config = JSON.stringify(config);
+    this.config = toJson(config);
     this.instance();
   }
 
@@ -239,8 +249,11 @@ export class Filter {
    * Measures how long {@link find} takes with each rule alone.
    *
    * Use it to check a rule file before you accept it, and to name the rule that is
-   * too slow or finds too much. Pass a text like those you will search, and as
-   * long. The result has the order of the file.
+   * too slow or finds too much. The result has the order of the file.
+   *
+   * The time depends on the text. Pass one that is as long as those you will
+   * search and has many places where a match could begin, such as many of the
+   * letters that the rules look for. {@link find} can take the sum of the times.
    *
    * Each rule searches the text even if none of its keywords occurs there, so that
    * its cost shows. It gets the whole `timeLimitMs` for itself. `literals` are not
@@ -279,7 +292,7 @@ export class Filter {
     if (typeof text !== "string") throw new TypeError("the text is not a string");
     return this.call((wasm) => {
       this.replacement = replacement;
-      const ok = wasm.mask(this.filter, ...this.write(wasm, text), ...this.write(wasm, JSON.stringify(found)));
+      const ok = wasm.mask(this.filter, ...this.write(wasm, text), ...this.write(wasm, toJson(found)));
       return this.result(wasm, ok);
     });
   }
@@ -323,7 +336,7 @@ export class Filter {
   private writeOptions(wasm: Wasm, options: FindOptions): [at: number, len: number] {
     const { path, literals, honorAllowComments, timeLimitMs } = options;
     const limit = timeLimitMs === undefined ? undefined : Math.min(Math.max(Math.round(timeLimitMs), 0), 0xffffffff);
-    return this.write(wasm, JSON.stringify({ path, literals, honorAllowComments, timeLimitMs: limit }));
+    return this.write(wasm, toJson({ path,literals, honorAllowComments, timeLimitMs: limit }));
   }
 
   private result(wasm: Wasm, ok: number): string {

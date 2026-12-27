@@ -87,6 +87,24 @@ test("refuses a text that is not a string", () => {
   }
 });
 
+test("reads a surrogate without its partner as U+FFFD", () => {
+  const rule = (name: string) => `[[rules]]\nid = "ticket"\ndescription = "${name}"\nregex = 'ticket-[0-9]{4}'\n`;
+  const text = "\uD83D ticket-1234 \uDE00";
+  for (const own of [
+    new Filter({ ruleFile: `version = 1\n${rule("\uD83D 😀 \uDE00")}` }),
+    new Filter(rule("\uD83D 😀 \uDE00")),
+    new Filter([rule("\uD83D 😀 \uDE00")]),
+  ]) {
+    const found = own.find(text);
+    expect(found).toMatchObject([{ name: "\uFFFD 😀 \uFFFD", start: 2 }]);
+    const names = found.map((item) => ({ ...item, name: "\uD83D" }));
+    expect(own.mask(text, names, (item) => `<${item.name}>`)).toBe("\uFFFD <\uFFFD> \uFFFD");
+  }
+  expect(filter.find(text, { path: "\uD83D", literals: ["1234 \uDE00"] })).toMatchObject([{ start: 9, end: 15 }]);
+  // The six characters of an escape are not a surrogate.
+  expect(filter.find("a \\ud83d b", { literals: ["\\ud83d"] })).toMatchObject([{ start: 2, end: 8 }]);
+});
+
 test("takes a configuration", () => {
   const own = new Filter(`
     [[rules]]
