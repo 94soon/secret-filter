@@ -5,6 +5,7 @@
 #
 #   release.sh plan               decides what is left to do for $VERSION
 #   release.sh check FILE         checks what npm needs for trusted publishing
+#   release.sh check_versions     the part of it that depends on the runner
 #   release.sh release FILE       publishes the release with this one file
 #   release.sh publish REGISTRY   copies the file of the release to this registry
 #   release.sh verify REGISTRY    waits until the registry serves the same file
@@ -54,10 +55,10 @@ check_main() {
     refuse "the workflow files on main have changed since this commit; start Release on main by hand with the version $VERSION"
 }
 
-# Prints a field of a package on a registry, or nothing when it is not there.
-published() { # REGISTRY PACKAGE FIELD
+# Prints the hash of $VERSION on a registry, or nothing when it is not there.
+published() { # REGISTRY
   local answer code
-  if answer=$(npm view "$2" "$3" --json "--@94soon:registry=$1" 2> /dev/null); then
+  if answer=$(npm view "$package@$VERSION" dist.integrity --json "--@94soon:registry=$1" 2> /dev/null); then
     [ -z "$answer" ] || jq -r . <<< "$answer"
   else
     code=$(jq -r '.error.code' <<< "$answer")
@@ -93,8 +94,8 @@ plan() {
   local next=build packages npm file check result unreleased
   [[ $VERSION =~ ^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$ ]] || fail "not a version such as 0.1.0"
   [ "$GITHUB_REF" = refs/heads/main ] || refuse "this is not main"
-  packages=$(published https://npm.pkg.github.com "$package@$VERSION" dist.integrity)
-  npm=$(published https://registry.npmjs.org "$package@$VERSION" dist.integrity)
+  packages=$(published https://npm.pkg.github.com)
+  npm=$(published https://registry.npmjs.org)
   if tag_exists; then
     if ! gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --silent; then
       refuse "the tag $tag exists without a release"
@@ -137,16 +138,23 @@ plan() {
   echo "next=$next" >> "$GITHUB_OUTPUT"
 }
 
-# npm publishes without a token only from this version on, and only when the package
-# names the repository that the workflow runs in.
-check() {
-  local npm
+# npm publishes without a token only from these versions on.
+check_versions() {
+  local npm node
   npm=$(npm --version)
-  printf '%s\n' 11.5.1 "$npm" | sort -VC || fail "npm $npm is too old for trusted publishing, which needs 11.5.1"
+  node=$(node --version)
+  printf '%s\n' 11.5.1 "$npm" | sort -VC && printf '%s\n' v22.14.0 "$node" | sort -VC ||
+    fail "npm $npm or Node $node is too old for trusted publishing, which needs 11.5.1 and v22.14.0"
+  echo "npm $npm and Node $node are new enough for trusted publishing"
+}
+
+# The package also has to name the repository that the workflow runs in.
+check() {
+  check_versions
   tar -xzOf "$1" package/package.json |
     jq -e --arg name "$package" --arg url "git+https://github.com/$GITHUB_REPOSITORY.git" \
       '.name == $name and .repository.url == $url' > /dev/null || fail "the package has another name or repository.url"
-  echo "npm $npm can publish $package from $GITHUB_REPOSITORY: $(integrity_of "$1")" | tee -a "$GITHUB_STEP_SUMMARY"
+  echo "npm can publish $package from $GITHUB_REPOSITORY: $(integrity_of "$1")" | tee -a "$GITHUB_STEP_SUMMARY"
 }
 
 release() {
@@ -176,21 +184,24 @@ release() {
 }
 
 publish() {
-  local registry=$1 file integrity there latest dist_tag=latest
+  local registry=$1 file integrity there releases dist_tag=latest log
   file=$(release_file)
   check_release "$file"
   gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" --deny-self-hosted-runners \
     --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
     --source-ref refs/heads/main --source-digest "$(tag_commit)"
   integrity=$(integrity_of "$file")
-  there=$(published "$registry" "$package@$VERSION" dist.integrity)
+  there=$(published "$registry")
   if [ -z "$there" ]; then
-    latest=$(published "$registry" "$package" dist-tags.latest)
-    # An old version that comes late must not become the latest one.
-    if [ -n "$latest" ] && [ "$(printf '%s\n' "$latest" "$VERSION" | sort -V | tail -n 1)" != "$VERSION" ]; then
-      dist_tag=previous
-    fi
-    npm publish "$file" --tag "$dist_tag" "--@94soon:registry=$registry"
+    # An old version that comes late must not become the latest one. The registry may
+    # not show a newer one yet, so the releases decide.
+    releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft | not) | .tag_name')
+    [ "$(printf '%s\n' "$tag" "$releases" | sort -V | tail -n 1)" = "$tag" ] || dist_tag=previous
+    log=$(mktemp)
+    # npm refuses a second time a version that it reviews and does not show yet.
+    # Whether that is this file is for `verify` to say.
+    npm publish "$file" --tag "$dist_tag" "--@94soon:registry=$registry" 2>&1 | tee "$log" ||
+      grep -qi "cannot publish over" "$log"
   elif [ "$there" != "$integrity" ]; then
     fail "$registry has $there, the release has $integrity"
   fi
@@ -198,20 +209,22 @@ publish() {
 }
 
 verify() {
-  local registry=$1 file folder
+  local registry=$1 file folder code
   file=$(release_file)
   folder=$(mktemp -d)
-  # npm may review a new version before anyone can download it: wait up to 30 minutes.
-  for _ in {1..60}; do
-    # Also fails when the file does not have the SHA-512 that the registry names.
-    if npm pack "$package@$VERSION" --prefer-online --pack-destination "$folder" "--@94soon:registry=$registry"; then
+  # npm may review a new version before anyone can download it: wait up to an hour.
+  for _ in {1..120}; do
+    if npm pack "$package@$VERSION" --prefer-online --fetch-retries=0 --pack-destination "$folder" \
+      "--@94soon:registry=$registry" 2>&1 | tee "$folder/log"; then
       cmp "$file" "$folder/$(basename "$file")" || fail "$registry serves another file than the release"
       echo "$registry serves $package@$VERSION with $(integrity_of "$file")" | tee -a "$GITHUB_STEP_SUMMARY"
       return
     fi
+    code=$(sed -n 's/^npm error code //p' "$folder/log")
+    [ "$code" != EINTEGRITY ] || fail "$registry serves another file than it names"
     sleep 30
   done
-  fail "$registry has taken $package@$VERSION but does not serve it yet, so it is not verified; re-run this job later"
+  fail "$registry has taken $package@$VERSION but does not serve it yet ($code), so it is not verified; re-run this job later"
 }
 
 tag=v$VERSION

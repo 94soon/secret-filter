@@ -214,7 +214,7 @@ renew. Any other merge releases nothing.
 
 When a step fails, choose *Re-run failed jobs* in that run: it finishes what is
 missing, or says why it cannot. The job *Verify npm* also fails when npm still
-reviews the version after 30 minutes; run it again later.
+reviews the version after an hour; run it again later.
 
 If a file in `.github/workflows` has changed on main since the merge, start *Release*
 on main with the same version instead: GitHub does not let the older run make the
