@@ -4,6 +4,7 @@
 mod bench;
 mod cases;
 mod compare;
+mod layers;
 mod snapshot;
 
 use std::error::Error;
@@ -23,6 +24,7 @@ const USAGE: &str = "usage: secret-filter-tools COMMAND
   snapshot DIR                    list the findings in a folder
   changes OLD NEW                 compare two such lists
   compare DIR REPORT REASONS      compare with a JSON report of `gitleaks dir`
+  layers CHAINS CASES GITLEAKS    compare configurations that extend each other
   bench RUNS INPUT... + LABEL PROGRAM [ARG...] [+ LABEL PROGRAM...]
                                   time programs that read an input on standard input";
 
@@ -52,6 +54,7 @@ fn run(args: &[&str]) -> Result<ExitCode> {
         ["compare", folder, report, reasons] => {
             compare::run(&Filter::builtin(), folder, report, reasons)
         }
+        ["layers", chains, cases, gitleaks] => layers::run(chains, cases, gitleaks),
         ["bench", runs, ref programs @ ..] => bench::run(runs.parse()?, programs),
         _ => Err(USAGE.into()),
     }
