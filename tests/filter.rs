@@ -248,6 +248,8 @@ fn only_mail_addresses_are_left_behind_a_port() {
                         (format!("{address}{name}={one}@{two}@example.com"), &two),
                         (format!("{address}{name}={one}&email={two}@example.com"), &one),
                         (format!("{address}email=me@example.com&{name}={one}@{two}@a"), &two),
+                        (format!("{address}email=me%26{name}%3D{one}%2F{two}@example.com"), &two),
+                        (format!("{address}to=a@b.com,me%26{name}%3D{one}%2F{two}@b.com"), &two),
                     ] {
                         let start_of_value = text.find(&one).unwrap();
                         let end = text.find(end.as_str()).unwrap() + end.len();

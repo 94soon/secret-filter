@@ -65,7 +65,7 @@ keywords = ["://"]
     '''(?i)@sha(?:256|512):[0-9a-f]{6,}$''',
     # Mail addresses, and nothing else, right behind the port of a host that is no
     # user name: localhost:3000&email=me@
-    '''(?i)^[^:]*://(?:localhost|[0-9]{1,3}(?:\.[0-9]{1,3}){3}|\[[0-9a-f:]*\]):[0-9]{1,5}[?&](?:[\w-]*mail|to|b?cc|from|user(?:name)?)=[\w.+%-]+(?:@[\w.-]+(?:[,;]|&(?:[\w-]*mail|to|b?cc|from|user(?:name)?)=)[\w.+%-]+)*@[^@]*$''',
+    '''(?i)^[^:]*://(?:localhost|[0-9]{1,3}(?:\.[0-9]{1,3}){3}|\[[0-9a-f:]*\]):[0-9]{1,5}[?&](?:[\w-]*mail|to|b?cc|from|user(?:name)?)=[\w.+-]+(?:@[\w.-]+(?:[,;]|&(?:[\w-]*mail|to|b?cc|from|user(?:name)?)=)[\w.+-]+)*@[^@]*$''',
   ]
 
 # A rule of its own, so that an exception for the longer value leaves the value
@@ -89,7 +89,7 @@ keywords = ["://"]
   [[rules.allowlists]]
   regexTarget = "match"
   # as for url-login
-  regexes = ['''(?i)^[^:]*://(?:localhost|[0-9]{1,3}(?:\.[0-9]{1,3}){3}|\[[0-9a-f:]*\]):[0-9]{1,5}[?&](?:[\w-]*mail|to|b?cc|from|user(?:name)?)=[\w.+%-]+(?:@[\w.-]+(?:[,;]|&(?:[\w-]*mail|to|b?cc|from|user(?:name)?)=)[\w.+%-]+)*@[^@]*$''']
+  regexes = ['''(?i)^[^:]*://(?:localhost|[0-9]{1,3}(?:\.[0-9]{1,3}){3}|\[[0-9a-f:]*\]):[0-9]{1,5}[?&](?:[\w-]*mail|to|b?cc|from|user(?:name)?)=[\w.+-]+(?:@[\w.-]+(?:[,;]|&(?:[\w-]*mail|to|b?cc|from|user(?:name)?)=)[\w.+-]+)*@[^@]*$''']
 
 # ---- Assigned: a secret name, and its value right behind it ----
 #
