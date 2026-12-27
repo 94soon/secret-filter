@@ -9,12 +9,13 @@ use serde::Deserialize;
 
 use crate::config::{self, Allowlist, List, Rule, Str, Target};
 
-/// How many more repetitions than necessary a value can have.
-const MORE: u32 = 24;
+/// How many times more often than necessary a part of a value can repeat.
+const MAX_EXTRA_REPETITIONS: u32 = 24;
 
-/// How many drafts can fail before a rule counts as one without fakes.
-const DRAFTS: usize = 10_000;
+/// How many drafts can fail before the maker gives up.
+const MAX_DRAFTS: usize = 10_000;
 
+/// Stands for the value in the text of a shape.
 const PLACE: &str = "{{ value }}";
 
 /// An entry of `shapes.toml`.
@@ -74,7 +75,7 @@ impl Maker {
 
     /// Returns `None` when the rule finds none of many drafts.
     pub fn make(&self, random: &mut Random) -> Option<Made> {
-        (0..DRAFTS).find_map(|_| {
+        (0..MAX_DRAFTS).find_map(|_| {
             let path = self.path.as_ref().map(|path| Draft::write(path, random).text);
             let Some(pattern) = &self.pattern else {
                 return Some(Made { text: String::new(), value: 0..0, path });
@@ -213,7 +214,7 @@ impl Draft<'_> {
             }
             HirKind::Repetition(repetition) => {
                 let min = repetition.min;
-                let max = repetition.max.unwrap_or(u32::MAX).min(min + MORE);
+                let max = repetition.max.unwrap_or(u32::MAX).min(min + MAX_EXTRA_REPETITIONS);
                 let more = self.choose((max - min + 1) as usize, in_value);
                 for _ in 0..min as usize + more {
                     self.push(&repetition.sub, in_value);

@@ -50,8 +50,7 @@ else
 fi
 
 echo "## Fake secrets in Rust and in TypeScript"
-FAKE_SEED=${FAKE_SEED:-$(date +%s)}
-export FAKE_SEED
+export FAKE_SEED="${FAKE_SEED:-$(date +%s)}"
 "$tools" fakes > "$work/rust"
 bun "$repository/wasm/fakes.ts" > "$work/typescript"
 if cmp "$work/rust" "$work/typescript"; then
