@@ -32,4 +32,16 @@ export const secret = generated;
 text = "if token == expected:"
 
 [[case]]
+text = '  const wantsToken = kind === "api";'
+
+[[case]]
+text = "  wantsToken = request.kind !== other;"
+
+[[case]]
+text = "let authToken = session.value"
+
+[[case]]
+text = "export const hasToken = count > 0 ? a : b"
+
+[[case]]
 text = "src/session.rs:14:  refresh_token: Option<RefreshToken>,"

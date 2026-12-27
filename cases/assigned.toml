@@ -79,3 +79,46 @@ rules = { assigned = ["assigned-value"], guess = ["generic-api-key"] }
 [[case]]
 text = "old_pwd: {{ fake word }}"
 rules = { assigned = ["assigned-line"], guess = ["generic-named-value"] }
+
+# Names that are less clear, with a value that is clear by its length.
+
+[[case]]
+text = "ci/deploy-token:{{ fake hex-key }}"
+rules = { assigned = ["assigned-hex"], guess = ["generic-api-key", "generic-named-value"] }
+
+[[case]]
+text = "GET /oauth/access-token: {{ fake hex-key }}"
+rules = { assigned = ["assigned-hex"], guess = ["generic-api-key", "generic-named-value"] }
+
+[[case]]
+text = "config/api_key: {{ fake hex-key }};"
+rules = { assigned = ["assigned-hex"], guess = ["generic-api-key", "generic-named-value"] }
+
+[[case]]
+text = "deploy_token_west={{ fake hex-key }}"
+rules = { assigned = ["assigned-hex"], guess = ["generic-api-key"] }
+
+[[case]]
+text = "{ key: '{{ fake uuid }}' }"
+rules = { assigned = ["assigned-short-name"], guess = ["generic-api-key"] }
+
+[[case]]
+text = "service.key: {{ fake uuid }}"
+rules = { assigned = ["assigned-short-name"], guess = ["generic-api-key"] }
+
+[[case]]
+text = "api={{ fake long-token }}"
+rules = { assigned = ["assigned-short-name"], guess = ["generic-api-key"] }
+
+[[case]]
+text = "curl http://api:8080/v1.2/{{ fake long-token }}"
+rules = { assigned = ["assigned-short-name"] }
+
+# The value behind a comparison.
+[[case]]
+text = "const isAdmin = kind === x; const password = '{{ fake password }}'"
+rules = { assigned = ["assigned-value"] }
+
+[[case]]
+text = "Error: token = {{ fake word }} === expected"
+rules = { assigned = ["assigned-value"] }

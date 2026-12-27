@@ -21,6 +21,10 @@ value = 'pat[A-Za-z0-9]{14}\.[a-f0-9]{64}'
 text = "password = os.environ.get('PASSWORD') or '{{ value }}'"
 value = '[A-Za-z0-9]{12,15}'
 
+[assigned-hex]
+text = 'ci/github_token: {{ value }}'
+value = '[0-9a-f]{40}'
+
 [assigned-line]
 text = 'password: {{ value }}'
 value = '[A-Za-z0-9]{12,15}'
@@ -28,6 +32,10 @@ value = '[A-Za-z0-9]{12,15}'
 [assigned-member]
 text = '{"user": "app", "password": "{{ value }}"}'
 value = '[A-Za-z0-9]{12,15}'
+
+[assigned-short-name]
+text = 'api: {{ value }}'
+value = '[A-Za-z0-9]{32,40}'
 
 [assigned-value]
 text = 'DB_PASSWORD={{ value }}'
@@ -125,6 +133,19 @@ value = '[a-z]{7} [a-z]{5} [a-z]{7} [a-z]{6}'
 
 [numbered-words]
 value = '[0-9] [a-z]{5} [a-z]{3} [a-z] [a-z]{4}'
+
+# A key of hexadecimal digits. A commit id looks the same.
+[hex-key]
+value = '[0-9bcdf]{40}'
+entropy = 3.5
+
+[uuid]
+value = '[0-9bcdf]{8}-[0-9bcdf]{4}-4[0-9bcdf]{3}-[89b][0-9bcdf]{3}-[0-9bcdf]{12}'
+entropy = 3.5
+
+[long-token]
+value = '(?:[b-df-hjknp-swxz][0-9]){16}'
+entropy = 3.5
 
 # The digest of an image, which is no secret but looks as random as one.
 [digest]
