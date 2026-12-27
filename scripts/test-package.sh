@@ -13,12 +13,13 @@ trap 'rm -rf "$work"' EXIT
 cat > "$work/use.mjs" << 'JS'
 import assert from "node:assert/strict";
 import { Filter } from "@94soon/secret-filter";
+import { fake } from "@94soon/secret-filter/fake";
 
-const text = "https://deploy:hunter2@git.example.com/app.git";
+const { text, value } = fake("url-login");
 const filter = new Filter();
 const found = filter.find(text);
 assert.equal(found.length, 1);
-assert.equal(filter.mask(text, found, () => "***"), text.replace("hunter2", "***"));
+assert.equal(filter.mask(text, found, () => "***"), text.replace(value, "***"));
 JS
 
 for tools in "bun bun" "npm node"; do

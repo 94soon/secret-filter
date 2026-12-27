@@ -1,5 +1,5 @@
 [workspace]
-members = ["fake", "tools", "wasm"]
+members = ["fake", "tools", "wasm", "wasm/fake"]
 
 [workspace.package]
 rust-version = "1.85"

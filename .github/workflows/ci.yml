@@ -75,7 +75,7 @@ jobs:
         run: rustup toolchain install
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo clippy -p secret-filter-wasm --target wasm32-unknown-unknown --locked -- -D warnings
+      - run: cargo clippy -p secret-filter-wasm -p secret-filter-fake-wasm --target wasm32-unknown-unknown --locked -- -D warnings
       # The time limits of the tests are meant for a release build.
       - run: cargo test --workspace --release --locked
       - run: cargo doc -p secret-filter --no-deps --locked
@@ -97,7 +97,7 @@ jobs:
           version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
           for target in $TARGETS; do
             rustup toolchain install "$version" --profile minimal --target "$target"
-            cargo "+$version" check -p secret-filter --target "$target" --locked
+            cargo "+$version" check -p secret-filter -p secret-filter-fake --target "$target" --locked
           done
 
   compare:

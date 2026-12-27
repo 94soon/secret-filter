@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use secret_filter::{Filter, FindOptions};
+use secret_filter_fake::{fake, rules, seed, shapes};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -24,6 +25,7 @@ const USAGE: &str = "usage: secret-filter-tools COMMAND
   snapshot DIR                    list the findings in a folder
   changes OLD NEW                 compare two such lists
   compare DIR REPORT REASONS      compare with a JSON report of `gitleaks dir`
+  fakes                           print the fake for each rule and shape as JSON
   proof                           test each rule with fakes, once with the rule and
                                   once without it
   bench RUNS INPUT... + LABEL PROGRAM [ARG...] [+ LABEL PROGRAM...]
@@ -55,7 +57,13 @@ fn run(args: &[&str]) -> Result<ExitCode> {
         ["compare", folder, report, reasons] => {
             compare::run(&Filter::builtin(), folder, report, reasons)
         }
-        ["proof"] => proof::run(secret_filter_fake::seed()),
+        ["fakes"] => {
+            for name in rules().chain(shapes()) {
+                println!("{}", serde_json::to_string(&fake(name, seed()))?);
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        ["proof"] => proof::run(seed()),
         ["bench", runs, ref programs @ ..] => bench::run(runs.parse()?, programs),
         _ => Err(USAGE.into()),
     }

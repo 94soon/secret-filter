@@ -115,6 +115,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "secret-filter-fake-wasm"
+version = "0.0.0"
+dependencies = [
+ "secret-filter-fake",
+ "serde_json",
+]
+
+[[package]]
 name = "secret-filter-tools"
 version = "0.0.0"
 dependencies = [
