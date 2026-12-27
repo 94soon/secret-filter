@@ -46,7 +46,7 @@ keywords = ["bearer"]
 id = "url-login"
 class = "key"
 description = "Password in the address of a server"
-regex = '''(?i)\b[a-z][a-z0-9+.-]*://[^\s/:@"'`<>]*:([^\s/"'`<>]+)@[\w\[]'''
+regex = '''(?i)\b[a-z][a-z0-9+.-]*://[^\s/:@"'`<>]*:([^\s/@"'`<>]+)@[\w\[]'''
 keywords = ["://"]
 
   [[rules.allowlists]]
@@ -55,6 +55,19 @@ keywords = ["://"]
     # references: $NAME, $env:NAME, ${NAME}, {name}, {{ name }}, [name]
     '''^(?:\$(?:env:)?[A-Za-z_]\w*|\$?\{[\w.]*\}|\$?\{\{[^{}]*\}\}|\[[^\[\]]*\])$''',
   ]
+
+# A rule of its own, so that an exception for the longer value leaves the value
+# of url-login in place.
+[[rules]]
+id = "url-login-with-at"
+class = "key"
+description = "Password with an @ in the address of a server"
+regex = '''(?i)\b[a-z][a-z0-9+.-]*://[^\s/:@"'`<>]*:([^\s/@"'`<>]*@[^\s/"'`<>]{0,256})@[\w\[]'''
+keywords = ["://"]
+
+  [[rules.allowlists]]
+  # references: {{ name }}, [name]
+  regexes = ['''^(?:\$?\{\{[^{}]*\}\}|\[[^\[\]]*\])$''']
 
 # ---- Assigned: a secret name, and its value right behind it ----
 #

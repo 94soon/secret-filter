@@ -2,6 +2,14 @@
 
 [[case]]
 text = "https://deploy:«P@ssw0rd$1»@git.example.com/app.git"
+rules = { url-login-with-at = "key" }
+
+[[case]]
+text = "https://deploy:«hunter2»@git.example.com,false,me@example.com"
+rules = { url-login = "key" }
+
+[[case]]
+text = "https://deploy:«hunter2»@git.example.com,me,null@example.com"
 rules = { url-login = "key" }
 
 [[case]]

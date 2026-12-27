@@ -95,6 +95,13 @@ fn a_configuration_reports_the_commits_it_excludes() {
 }
 
 #[test]
+fn a_password_in_an_address_has_a_limited_length() {
+    let text = "https://localhost:8080,".to_owned() + &"me@example.com,".repeat(70_000);
+    let found = find(&text, &FindOptions::default());
+    assert!(found.iter().all(|item| item.end - item.start < 300), "{found:?}");
+}
+
+#[test]
 fn a_configuration_error_does_not_quote_a_pattern() {
     let message = |toml| Filter::with_config(toml).unwrap_err().to_string();
     for toml in [
