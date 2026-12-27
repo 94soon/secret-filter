@@ -86,13 +86,24 @@ fn fail(code: &'static str, message: &impl ToString) {
     set_result(&Error { code, message: message.to_string() });
 }
 
-/// Creates a filter with the built-in rules and, unless it is empty, the given
-/// configuration. Returns null on failure.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Config {
+    One(String),
+    Layers(Vec<String>),
+}
+
+/// Creates a filter from a [`Config`]. An empty text means the built-in rules.
+/// Returns null on failure.
 #[unsafe(no_mangle)]
 extern "C" fn filter_new(at: *mut u8, len: usize) -> *mut Filter {
-    let filter = match take_text(at, len).as_str() {
-        "" => Ok(Filter::builtin()),
-        config => Filter::with_config(config),
+    let config = serde_json::from_slice(&take(at, len)).expect("index.ts checks the types");
+    let filter = match config {
+        Config::One(text) if text.is_empty() => Ok(Filter::builtin()),
+        Config::One(text) => Filter::with_config(&text),
+        Config::Layers(texts) => {
+            Filter::with_configs(&texts.iter().map(String::as_str).collect::<Vec<_>>())
+        }
     };
     match filter {
         Ok(filter) => Box::into_raw(Box::new(filter)),
@@ -107,6 +118,33 @@ extern "C" fn filter_new(at: *mut u8, len: usize) -> *mut Filter {
 extern "C" fn filter_free(filter: *mut Filter) {
     // SAFETY: the host passes what `filter_new` returned, once.
     drop(unsafe { Box::from_raw(filter) });
+}
+
+/// The result is `true` or `false`.
+#[unsafe(no_mangle)]
+extern "C" fn excludes_path(filter: *const Filter, at: *mut u8, len: usize) -> bool {
+    // SAFETY: the host passes a filter that it has not freed.
+    let filter = unsafe { &*filter };
+    match filter.excludes_path(&take_text(at, len)) {
+        Ok(excluded) => {
+            set_result(&excluded);
+            true
+        }
+        Err(e) => {
+            fail(code_of(&e), &e);
+            false
+        }
+    }
+}
+
+fn code_of(error: &FindError) -> &'static str {
+    match error {
+        FindError::InputTooLarge => "INPUT_TOO_LARGE",
+        FindError::TimeLimit => "TIME_LIMIT",
+        FindError::TooManyFindings => "TOO_MANY_FINDINGS",
+        FindError::EmptyLiteral => "EMPTY_LITERAL",
+        _ => "RULE_TOO_LARGE",
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -138,14 +176,7 @@ extern "C" fn find(
             true
         }
         Err(e) => {
-            let code = match e {
-                FindError::InputTooLarge => "INPUT_TOO_LARGE",
-                FindError::TimeLimit => "TIME_LIMIT",
-                FindError::TooManyFindings => "TOO_MANY_FINDINGS",
-                FindError::EmptyLiteral => "EMPTY_LITERAL",
-                _ => "RULE_TOO_LARGE",
-            };
-            fail(code, &e);
+            fail(code_of(&e), &e);
             false
         }
     }

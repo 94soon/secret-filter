@@ -83,3 +83,15 @@ test("takes a configuration", () => {
   expect(own.find("see ticket-1234")).toMatchObject([{ rule: "ticket", class: "guess", start: 4, end: 15 }]);
   expect(codeOf(() => new Filter("[[rules]"))).toBe("CONFIG");
 });
+
+test("lays configurations over each other", () => {
+  const base = "[[rules]]\nid = 'ticket'\nregex = 'ticket-[0-9]{4}'";
+  const user = "[extend]\npath = 'base.toml'\n[[allowlists]]\npaths = ['^docs$']\n[[rules]]\nid = 'ticket'\nregex = 'ticket-[0-9]{6}'";
+  const layered = new Filter([base, user]);
+  expect(layered.find(`ticket-1234 ticket-123456 ${url}`)).toMatchObject([{ rule: "ticket", start: 12 }]);
+  expect([layered.excludesPath("docs"), layered.excludesPath("src")]).toEqual([true, false]);
+  expect(codeOf(() => new Filter(user))).toBe("CONFIG");
+  expect(new Filter([]).find(url)).toHaveLength(1);
+  expect(() => new Filter([1] as unknown as string[])).toThrow(TypeError);
+  expect(() => layered.excludesPath(undefined as unknown as string)).toThrow(TypeError);
+});
