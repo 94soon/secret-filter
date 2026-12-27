@@ -7,6 +7,19 @@ The section of a version becomes the text of its release.
 
 ## Unreleased
 
+### Breaking
+
+- A configuration with a repetition above 1000, such as `[a-z]{1001}` or
+  `(a{100}){11}`, is refused when it is read. Go has the same limit, so gitleaks
+  does not load such a configuration either.
+
+### Improved
+
+- The time limit also ends the search of a single rule.
+- A rule file can have several thousand rules. It can have 1 MiB, and its regular
+  expressions 400,000 parts together. The [limits](README.md#limits) for the number
+  of rules, allowlists, keywords and stopwords are gone.
+
 ## 0.5.0
 
 ### Breaking
@@ -15,24 +28,20 @@ The section of a version becomes the text of its release.
   (`"personal"` and `"rule-file"` in TypeScript). Code that lists all values has
   to handle them. Only a rule file leads to them, and what the built-in rules find
   stays the same.
-- A configuration with a repetition above 1000, such as `[a-z]{1001}` or
-  `(a{100}){11}`, is refused when it is read. Go has the same limit, so gitleaks
-  does not load such a configuration either.
 
 ### Improved
 
 - `Filter::from_rule_file` reads a [rule file](README.md#rule-files) with the keys
   and the personal data of an organization. It makes a filter of its own, so the
   file can only add to the built-in rules. An error lists everything that is wrong
-  with the file, with the lines. A file can have several thousand rules, within the
-  [limits](README.md#limits) for its size and for its regular expressions.
+  with the file, with the lines. The size of a file and of its regular expressions
+  has [limits](README.md#limits).
 - `Filter::time_rules` tells how long each rule takes, to name one that is too
   slow or finds too much.
 - Both are in the TypeScript package too: `new Filter({ ruleFile })` and
   `filter.timeRules(text)`.
 - `RULE_FILE_EXAMPLES`, or `@94soon/secret-filter/rule-file-examples.json`, has
   rule files with their answers for the tests of other programs.
-- The time limit also ends the search of a single rule.
 
 ### Other
 

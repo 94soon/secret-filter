@@ -255,8 +255,8 @@ with all rules can take the sum of the times. The search for the keywords comes 
 top and is not measured. To see what a rule finds, search the sample with `find`.
 
 The time limit also ends the search of a single rule. On an Apple M5 Max a call ended
-at most 0.1 seconds after its limit, in Rust and in WebAssembly, for texts of 100 KB
-and 1 MB with the slowest rules that we tried. An ordinary rule takes about 1 ms for
+within about 0.1 seconds after its limit, in Rust and in WebAssembly, for texts of
+100 KB and 1 MB with the slowest rules that we tried. An ordinary rule takes about 1 ms for
 40 KB. A slow rule that matches often looks for a match many times, and a text with
 encoded parts is searched again after each decoding. Then `find` can take up to the
 time limit, even for 40 KB.
