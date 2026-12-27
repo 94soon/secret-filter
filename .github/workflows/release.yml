@@ -1,8 +1,11 @@
 name: Release
-# Started by hand on main. The tag comes last, together with the release, so a
-# version that fails a check leaves nothing behind. A pull request that changes
-# the release files runs it without the jobs that publish.
+# Starts on every merge and goes on only when it was the release pull request. The
+# tag comes last, together with the release, so a version that fails a check
+# leaves nothing behind. A pull request that changes the release files runs it
+# without the jobs that publish. By hand, it finishes a release that stopped.
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       version:
@@ -15,6 +18,7 @@ on:
   pull_request:
     paths:
       - .github/scripts/release.sh
+      - .github/scripts/version.sh
       - .github/workflows/release.yml
       - CHANGELOG.md
       - Cargo.toml
@@ -30,14 +34,16 @@ on:
       - wasm/tsconfig*.json
 permissions: {}
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  # One group for all of main would drop a waiting release for the merge after it.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   # Never stop a release halfway.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   plan:
     name: Plan
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # It waits for CI on the commit of the release.
+    timeout-minutes: 60
     permissions:
       checks: read
       contents: read
@@ -48,16 +54,23 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # A merge is compared with its first parent.
+          fetch-depth: 2
           persist-credentials: false
       - name: Take the version
         id: version
         env:
           VERSION: ${{ inputs.version }}
         run: |
-          [ -n "$VERSION" ] || VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
+          case $GITHUB_EVENT_NAME in
+            push) VERSION=$(bash .github/scripts/version.sh merged) ;;
+            pull_request) VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml) ;;
+          esac
+          [ -n "$VERSION" ] || echo "Not the merge of a release pull request." | tee -a "$GITHUB_STEP_SUMMARY"
           printf 'version=%s\n' "$VERSION" | head -n 1 >> "$GITHUB_OUTPUT"
       - name: Check what is left to do
         id: plan
+        if: steps.version.outputs.version != ''
         env:
           DRY_RUN: ${{ github.event_name == 'pull_request' || inputs.dry_run }}
           GH_TOKEN: ${{ github.token }}
@@ -104,7 +117,7 @@ jobs:
   attest:
     name: Attest
     needs: build
-    if: github.event_name == 'workflow_dispatch' && !inputs.dry_run
+    if: github.event_name != 'pull_request' && !inputs.dry_run
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -145,7 +158,7 @@ jobs:
     needs: [plan, release]
     # Also when the release is out and only this job is left.
     if: >-
-      !cancelled() && github.event_name == 'workflow_dispatch' && !inputs.dry_run &&
+      !cancelled() && github.event_name != 'pull_request' && !inputs.dry_run &&
       (needs.release.result == 'success' || needs.plan.outputs.next == 'package')
     runs-on: ubuntu-latest
     timeout-minutes: 5
