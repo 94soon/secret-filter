@@ -19,10 +19,14 @@ text = "  client_secret: hashedClientSecret,"
 text = "async function rotate(token: Promise<Token>, secret?: string) {}"
 
 [[case]]
-text = "self.password = password"
+text = '''
+self.password = password
+'''
 
 [[case]]
-text = "export const secret = generated;"
+text = '''
+export const secret = generated;
+'''
 
 [[case]]
 text = "if token == expected:"

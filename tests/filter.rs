@@ -1,8 +1,12 @@
 use std::time::Duration;
 
 use secret_filter::{Class, Filter, FindError, FindOptions, Found, MAX_INPUT_BYTES, Origin};
+use secret_filter_fake::{fake, seed};
 
-const URL: &str = "https://deploy:hunter2@git.example.com/app.git";
+/// The address of a server with a password in it.
+fn url() -> String {
+    fake("url-login", seed()).text
+}
 
 fn find(text: &str, options: &FindOptions) -> Vec<Found> {
     Filter::builtin().find(text, options).unwrap()
@@ -60,7 +64,7 @@ fn literals_are_found_everywhere() {
 
 #[test]
 fn allow_comments_count_only_on_request() {
-    let text = format!("{URL} # gitleaks:allow\n{URL}");
+    let text = format!("{0} # gitleaks:allow\n{0}", url());
     let lines = |honor_allow_comments| -> Vec<usize> {
         let options = FindOptions { honor_allow_comments, ..Default::default() };
         find(&text, &options).iter().map(|f| f.line).collect()
@@ -81,10 +85,27 @@ fn a_rule_about_the_path_finds_an_empty_range() {
 #[test]
 fn a_configuration_changes_and_removes_built_in_rules() {
     let filter = with_rule("[extend]\ndisabledRules = ['url-login']");
-    assert_eq!(filter.find(URL, &FindOptions::default()), Ok(vec![]));
+    assert_eq!(filter.find(url(), &FindOptions::default()), Ok(vec![]));
 
     let filter = with_rule("[[rules]]\nid = 'url-login'\nclass = 'guess'");
-    assert_eq!(filter.find(URL, &FindOptions::default()).unwrap()[0].class, Class::Guess);
+    assert_eq!(filter.find(url(), &FindOptions::default()).unwrap()[0].class, Class::Guess);
+}
+
+#[test]
+fn a_value_is_the_whole_match_until_a_configuration_changes_the_pattern() {
+    let token = fake("jwt-base64", seed());
+    let text = format!(r#"{{"code":"use(\"{}\")"}}"#, token.value());
+    let mask = |filter: Filter| {
+        let mut found = filter.find(&text, &FindOptions::default()).unwrap();
+        found.retain(|item| item.rule == "jwt-base64");
+        filter.mask(&text, &found, |_| "***")
+    };
+    assert_eq!(mask(Filter::builtin()), r#"{"code":"use(\"***\")"}"#);
+    let described = with_rule("[[rules]]\nid = 'jwt-base64'\ndescription = 'A token'");
+    assert_eq!(mask(described), r#"{"code":"use(\"***\")"}"#);
+    let changed =
+        with_rule("[[rules]]\nid = 'jwt-base64'\nregex = '(ZXlK[0-9A-Za-z]{20})[0-9A-Za-z]+'");
+    assert_eq!(mask(changed), text.replacen(&token.value()[..24], "***", 1));
 }
 
 #[test]
@@ -97,7 +118,7 @@ fn a_configuration_reports_the_commits_it_excludes() {
 #[test]
 fn a_finding_says_where_its_rule_comes_from() {
     let origins = |filter: Filter| -> Vec<Origin> {
-        let text = format!("{URL} ticket-1234 people");
+        let text = format!("{} ticket-1234 people", url());
         let options =
             FindOptions { path: Some("server.p12"), literals: &["people"], ..Default::default() };
         filter.find(text, &options).unwrap().iter().map(|item| item.origin).collect()
@@ -123,7 +144,8 @@ fn configurations_are_laid_over_each_other() {
     let over = "[extend]\npath = 'base.toml'\n";
     let found = |tomls: &[&str]| -> Vec<String> {
         let filter = Filter::with_configs(tomls).unwrap();
-        let found = filter.find(format!("ticket-1234 {URL}"), &FindOptions::default()).unwrap();
+        let text = format!("ticket-1234 {}", url());
+        let found = filter.find(text, &FindOptions::default()).unwrap();
         found.iter().map(|item| item.rule.to_string()).collect()
     };
     let default = format!("[extend]\nuseDefault = true\n{ticket}");
@@ -169,31 +191,16 @@ fn a_password_in_an_address_has_a_limited_length() {
     assert!(found.iter().all(|item| item.end - item.start < 300), "{found:?}");
 }
 
-/// `count` hexadecimal digits that follow from the seed (SplitMix64).
-fn hex(seed: &mut u64, count: usize) -> String {
-    let mut digits = String::new();
-    while digits.len() < count {
-        *seed = seed.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = *seed;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        digits += &format!("{:016x}", z ^ (z >> 31));
-    }
-    digits.truncate(count);
-    digits
-}
-
 #[test]
 fn a_digest_and_a_reference_id_are_not_found() {
     let filter = Filter::builtin();
-    for start in 0..200 {
-        let seed = &mut start.clone();
-        let digest = hex(seed, 64);
-        let id = [8, 4, 4, 4, 12].map(|count| hex(seed, count)).join("-");
-        for text in
-            [format!("docker://alpine:3.22@sha256:{digest}"), format!("`credentialsId: '{id}'`,")]
-        {
-            assert_eq!(filter.find(&text, &FindOptions::default()), Ok(vec![]), "seed {start}");
+    for seed in (seed()..).take(200) {
+        let [digest, id] = ["digest", "generic-joined-reference-id"].map(|name| fake(name, seed));
+        for text in [
+            format!("docker://alpine:3.22@{}", digest.value()),
+            format!("`credentialsId: '{}'`,", id.value()),
+        ] {
+            assert_eq!(filter.find(&text, &FindOptions::default()), Ok(vec![]), "seed {seed}");
         }
     }
 }
@@ -202,11 +209,9 @@ fn a_digest_and_a_reference_id_are_not_found() {
 fn a_value_keeps_the_origins_of_all_its_rules() {
     let builtin = Filter::builtin();
     let acme = with_rule("[[rules]]\nid = 'acme-generic-token'\nregex = 'acme: (\\S+)'");
-    for start in 0..200 {
-        let seed = &mut start.clone();
-        let jwt = format!("eyJ{}.eyJ{}.{}", hex(seed, 10), hex(seed, 20), hex(seed, 43));
-        let key = format!("sk-proj-{}", hex(seed, 40));
-        for value in [jwt, key] {
+    for seed in (seed()..).take(200) {
+        for made in ["short-json-web-token", "short-openai-key"].map(|name| fake(name, seed)) {
+            let value = made.value();
             for (filter, before, origin) in
                 [(&builtin, "api_key = ", Origin::Gitleaks), (&acme, "acme: ", Origin::Config)]
             {
@@ -216,7 +221,7 @@ fn a_value_keeps_the_origins_of_all_its_rules() {
                     let whole = |item: &Found| {
                         (item.origin, item.start, item.end) == (origin, before.len(), text.len())
                     };
-                    assert!(found.iter().any(whole), "seed {start}, {before}{origin:?}: {found:?}");
+                    assert!(found.iter().any(whole), "{made:?},{before}{origin:?}: {found:?}");
                 }
             }
         }
@@ -227,23 +232,23 @@ fn a_value_keeps_the_origins_of_all_its_rules() {
 fn a_rule_file_does_not_change_what_the_built_in_rules_find() {
     let builtin = Filter::builtin();
     let options = FindOptions::default();
-    let password = hex(&mut 1, 12);
-    let text = format!("https://deploy:{password}@git.example.com/app.git");
-    let before = builtin.find(&text, &options).unwrap();
+    let made = fake("url-login", seed());
+    let text = &made.text;
+    let before = builtin.find(text, &options).unwrap();
     assert_eq!(before[0].rule, "url-login");
     let company = |rule: &str| {
         Filter::from_rule_file(&format!("version = 1\n[[rules]]\nid = 'url-login'\n{rule}"))
             .unwrap()
-            .find(&text, &options)
+            .find(text, &options)
     };
     let mask = |more: Vec<Found>| {
         let found = [before.clone(), more].concat();
-        builtin.mask(&text, &found, |item| format!("<{:?}>", item.class))
+        builtin.mask(text, &found, |item| format!("<{:?}>", item.class))
     };
 
-    let same_place = company("class = 'personal'\nregex = 'y:([0-9a-f]+)'").unwrap();
+    let same_place = company("class = 'personal'\nregex = 'y:([0-9A-Za-z]+)'").unwrap();
     assert_eq!((same_place[0].start, same_place[0].end), (before[0].start, before[0].end));
-    assert_eq!(mask(same_place), text.replace(&password, "<Key>"));
+    assert_eq!(mask(same_place), text.replace(made.value(), "<Key>"));
     let whole_text = company("regex = '.+'\nclass = 'personal'").unwrap();
     assert_eq!(mask(whole_text), "<Key>");
 
@@ -256,9 +261,9 @@ fn a_rule_file_does_not_change_what_the_built_in_rules_find() {
 fn only_mail_addresses_are_left_behind_a_port() {
     let filter = Filter::builtin();
     let find = |text: &str| filter.find(text, &FindOptions::default()).unwrap();
-    for start in 0..50 {
-        let seed = &mut start.clone();
-        let [one, two] = [(); 2].map(|()| hex(seed, 12));
+    for seed in (seed()..).take(50) {
+        let made = [seed, seed + 1].map(|seed| fake("token", seed));
+        let [one, two] = [made[0].value(), made[1].value()];
         for host in ["localhost", "127.0.0.1", "[::1]"] {
             for sign in ['?', '&'] {
                 let address = format!("redis://{host}:6379{sign}");
@@ -268,24 +273,24 @@ fn only_mail_addresses_are_left_behind_a_port() {
                         format!("{address}{name}={one}@example.com,{two}@example.com"),
                         format!("{address}{name}={one}@example.com&cc={two}@example.com"),
                     ] {
-                        assert_eq!(find(&text), [], "seed {start}, {host}{sign}{name}");
+                        assert_eq!(find(&text), [], "seed {seed},{host}{sign}{name}");
                     }
                 }
                 for name in ["password", "pass", "pwd", "auth", "sig", "code"] {
                     for (text, end) in [
-                        (format!("{address}{name}={one}@{two}"), &one),
-                        (format!("{address}{name}={one}@{two}@example.com"), &two),
-                        (format!("{address}{name}={one}&email={two}@example.com"), &one),
-                        (format!("{address}email=me@example.com&{name}={one}@{two}@a"), &two),
-                        (format!("{address}email=me%26{name}%3D{one}%2F{two}@example.com"), &two),
-                        (format!("{address}to=a@b.com,me%26{name}%3D{one}%2F{two}@b.com"), &two),
+                        (format!("{address}{name}={one}@{two}"), one),
+                        (format!("{address}{name}={one}@{two}@example.com"), two),
+                        (format!("{address}{name}={one}&email={two}@example.com"), one),
+                        (format!("{address}email=me@example.com&{name}={one}@{two}@a"), two),
+                        (format!("{address}email=me%26{name}%3D{one}%2F{two}@example.com"), two),
+                        (format!("{address}to=a@b.com,me%26{name}%3D{one}%2F{two}@b.com"), two),
                     ] {
-                        let start_of_value = text.find(&one).unwrap();
-                        let end = text.find(end.as_str()).unwrap() + end.len();
+                        let start = text.find(one).unwrap();
+                        let end = text.find(end).unwrap() + end.len();
                         let found = find(&text);
                         assert!(
-                            found.iter().any(|f| f.start <= start_of_value && f.end >= end),
-                            "seed {start}, {host}{sign}{name}: {found:?}"
+                            found.iter().any(|f| f.start <= start && f.end >= end),
+                            "seed {seed}, {host}{sign}{name}: {found:?}"
                         );
                     }
                 }
@@ -322,10 +327,10 @@ fn a_keyword_can_have_letters_beyond_ascii() {
 
 #[test]
 fn options_do_not_show_the_literals() {
-    let options = FindOptions { literals: &["hunter2", "swordfish"], ..Default::default() };
-    let shown = format!("{options:?}");
+    let literals = ["first literal", "second literal"];
+    let shown = format!("{:?}", FindOptions { literals: &literals, ..Default::default() });
     assert!(shown.contains("literals: 2 values"), "{shown}");
-    assert!(!shown.contains("hunter2") && !shown.contains("swordfish"));
+    assert!(literals.iter().all(|literal| !shown.contains(literal)), "{shown}");
 }
 
 #[test]
@@ -355,9 +360,9 @@ fn a_rule_can_need_another_one_nearby() {
 #[test]
 fn mask_refuses_places_that_do_not_fit_without_quoting_the_text() {
     let filter = Filter::builtin();
-    let found = find(URL, &FindOptions::default());
+    let found = find(&url(), &FindOptions::default());
     // The first text is too short, the other one has no character that starts there.
-    for text in ["hunter2", &"값".repeat(30)] {
+    for text in ["short", &format!("a{}", "값".repeat(30))] {
         let panic = std::panic::catch_unwind(|| filter.mask(text, &found, |_| "")).unwrap_err();
         let message = panic.downcast_ref::<&str>().copied();
         assert_eq!(message, Some("a finding does not fit the text"));

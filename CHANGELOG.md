@@ -27,6 +27,11 @@ The section of a version becomes the text of its release.
   `filter.timeRules(text)`.
 - `RULE_FILE_EXAMPLES`, or `@94soon/secret-filter/rule-file-examples.json`, has
   rule files with their answers for the tests of other programs.
+- The found range covers the whole value for every rule.
+- `fake("github-pat", seed())` makes a fake secret when a test runs, so that no file
+  has to hold one. It works for all rules, in Rust with the crate
+  `secret-filter-fake`, in TypeScript with `@94soon/secret-filter/fake` and in the
+  shell with the program `secret-filter-fake`.
 
 ### Other
 

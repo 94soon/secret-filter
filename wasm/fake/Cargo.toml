@@ -1,0 +1,16 @@
+[package]
+name = "secret-filter-fake-wasm"
+version = "0.0.0"
+edition = "2024"
+rust-version.workspace = true
+license = "MIT"
+publish = false
+
+[lib]
+name = "secret_filter_fake_wasm"
+path = "lib.rs"
+crate-type = ["cdylib"]
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+secret-filter-fake = { path = "../../fake" }
+serde_json = "1"

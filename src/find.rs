@@ -456,7 +456,11 @@ impl Search<'_> {
             let hit = Hit {
                 rule: Some(index),
                 secret: value.to_vec(),
-                range: self.in_input(secret),
+                range: self.in_input(if rule.whole_match {
+                    unescaped(text, matched)
+                } else {
+                    secret
+                }),
                 match_start: in_input.start,
             };
             self.push(&mut hits, hit)?;
@@ -597,6 +601,12 @@ fn trim_newlines(text: &[u8], mut range: Range<usize>) -> Range<usize> {
         range.end -= 1;
     }
     range
+}
+
+/// The range without the backslash at its end, which belongs to a quote behind it.
+fn unescaped(text: &[u8], range: Range<usize>) -> Range<usize> {
+    let value = &text[range.clone()];
+    range.start..range.end - usize::from(value.ends_with(b"\\"))
 }
 
 /// The lines that hold `range`, without the last line break.

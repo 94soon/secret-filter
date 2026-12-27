@@ -1,5 +1,5 @@
 [workspace]
-members = ["tools", "wasm"]
+members = ["fake", "tools", "wasm", "wasm/fake"]
 
 [workspace.package]
 rust-version = "1.85"
@@ -21,6 +21,9 @@ regex = { version = "1.11", default-features = false, features = ["std", "perf",
 regex-syntax = { version = "0.8", default-features = false, features = ["std", "unicode-case", "unicode-gencat", "unicode-script"] }
 serde = { version = "1", features = ["derive"] }
 toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
+
+[dev-dependencies]
+secret-filter-fake = { path = "fake" }
 
 [build-dependencies]
 regex = { version = "1.11", default-features = false, features = ["std", "unicode-case", "unicode-gencat", "unicode-script"] }

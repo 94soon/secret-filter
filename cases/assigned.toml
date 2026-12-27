@@ -1,81 +1,81 @@
 # Values right behind a secret name.
 
 [[case]]
-text = '  credential: credentialOverride ?? "«hunter2»",'
-rules = { assigned-fallback = "assigned" }
+text = '  credential: credentialOverride ?? "{{ fake password }}",'
+rules = { assigned = ["assigned-fallback"] }
 
 [[case]]
-text = "  credential: credentialOverride || «hunter2»"
-rules = { assigned-fallback = "assigned" }
+text = "  credential: credentialOverride || {{ fake password }}"
+rules = { assigned = ["assigned-fallback"] }
 
 [[case]]
-text = "password = os.environ.get('PASSWORD') or '«swordfish»'"
-rules = { assigned-fallback = "assigned" }
+text = "password = os.environ.get('PASSWORD') or '{{ fake word }}'"
+rules = { assigned = ["assigned-fallback"] }
 
 [[case]]
-text = "DB_PASSWORD=«hunter2»"
-rules = { assigned-value = "assigned" }
+text = "DB_PASSWORD={{ fake password }}"
+rules = { assigned = ["assigned-value"] }
 
 [[case]]
-text = "export API_TOKEN=«hunter123456» # staging"
-rules = { assigned-value = "assigned", generic-api-key = "guess" }
+text = "export API_TOKEN={{ fake token }} # staging"
+rules = { assigned = ["assigned-value"], guess = ["generic-api-key"] }
 
 [[case]]
-text = 'client_secret = "«correct horse battery staple»"'
-rules = { assigned-value = "assigned" }
+text = 'client_secret = "{{ fake passphrase }}"'
+rules = { assigned = ["assigned-value"] }
 
 [[case]]
-text = "mysql -u root --password='«hunter2»' orders"
-rules = { assigned-value = "assigned" }
+text = "mysql -u root --password='{{ fake password }}' orders"
+rules = { assigned = ["assigned-value"] }
 
 [[case]]
-text = "https://api.example.com/v1/items?access_token=«hunter123456»&page=2"
-rules = { assigned-value = "assigned" }
+text = "https://api.example.com/v1/items?access_token={{ fake token }}&page=2"
+rules = { assigned = ["assigned-value"] }
 
 [[case]]
-text = "Server=db;User=app;Password=«hunter2»;Timeout=30"
-rules = { assigned-value = "assigned" }
+text = "Server=db;User=app;Password={{ fake password }};Timeout=30"
+rules = { assigned = ["assigned-value"] }
 
 [[case]]
-text = "SESSION_KEY=«[hunter123456]»"
-rules = { assigned-value = "assigned" }
+text = "SESSION_KEY=«[{{ fake token }}]»"
+rules = { assigned = ["assigned-value"] }
 
 [[case]]
-text = "PASSWORD_PROD=«<hunter123456 Summer>»"
-rules = { assigned-value = "assigned" }
+text = "PASSWORD_PROD=«<{{ fake token }} Summer>»"
+rules = { assigned = ["assigned-value"] }
 
 [[case]]
-text = '{"user": "app", "password": "«hunter2»", "port": 5432}'
-rules = { assigned-member = "assigned", generic-named-value = "guess" }
+text = '{"user": "app", "password": "{{ fake password }}", "port": 5432}'
+rules = { assigned = ["assigned-member"], guess = ["generic-named-value"] }
 
 [[case]]
-text = '''{"log": "{\"token\": \"«hunter123456»\"}"}'''
-rules = { assigned-member = "assigned", generic-named-value = "guess" }
+text = '''{"log": "{\"token\": \"{{ fake token }}\"}"}'''
+rules = { assigned = ["assigned-member"], guess = ["generic-named-value"] }
 
 [[case]]
-text = "$config = ['api_key' => '«hunter123456»'];"
-rules = { assigned-member = "assigned", generic-api-key = "guess" }
+text = "$config = ['api_key' => '{{ fake token }}'];"
+rules = { assigned = ["assigned-member"], guess = ["generic-api-key"] }
 
 [[case]]
-text = "password: «hunter2»"
-rules = { assigned-line = "assigned", generic-named-value = "guess" }
+text = "password: {{ fake password }}"
+rules = { assigned = ["assigned-line"], guess = ["generic-named-value"] }
 
 [[case]]
-text = "  - webhook: «hunter123456»\r"
-rules = { assigned-line = "assigned", generic-named-value = "guess" }
+text = "  - webhook: {{ fake token }}\r"
+rules = { assigned = ["assigned-line"], guess = ["generic-named-value"] }
 
 [[case]]
-text = "db:\n  user: app\n  passphrase: '«correct horse battery staple»'\n  port: 5432"
-rules = { assigned-line = "assigned", generic-named-value = "guess" }
+text = "db:\n  user: app\n  passphrase: '{{ fake passphrase }}'\n  port: 5432"
+rules = { assigned = ["assigned-line"], guess = ["generic-named-value"] }
 
 [[case]]
-text = "비밀번호는 DB_PASSWORD=«hunter2» 입니다"
-rules = { assigned-value = "assigned" }
+text = "비밀번호는 DB_PASSWORD={{ fake password }} 입니다"
+rules = { assigned = ["assigned-value"] }
 
 [[case]]
-text = "設定は api_key=«hunter123456» です"
-rules = { assigned-value = "assigned", generic-api-key = "guess" }
+text = "設定は api_key={{ fake token }} です"
+rules = { assigned = ["assigned-value"], guess = ["generic-api-key"] }
 
 [[case]]
-text = "old_pwd: «swordfish»"
-rules = { assigned-line = "assigned", generic-named-value = "guess" }
+text = "old_pwd: {{ fake word }}"
+rules = { assigned = ["assigned-line"], guess = ["generic-named-value"] }

@@ -52,6 +52,16 @@ else
   failed=1
 fi
 
+echo "## Fake secrets in Rust and in TypeScript"
+export FAKE_SEED="${FAKE_SEED:-$(date +%s)}"
+"$tools" fakes > "$work/rust"
+bun "$repository/wasm/fakes.ts" > "$work/typescript"
+if cmp "$work/rust" "$work/typescript"; then
+  echo "The same $(wc -l < "$work/rust") texts with FAKE_SEED=$FAKE_SEED."
+else
+  failed=1
+fi
+
 if [ $# -gt 2 ]; then
   echo "## Changes"
   "$3" snapshot . > "$work/before"

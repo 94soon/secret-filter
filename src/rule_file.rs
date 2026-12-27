@@ -226,6 +226,7 @@ impl<'t> Reader {
             path: None,
             entropy: 0.0,
             secret_group: 0,
+            whole_match: false,
             keywords: Cow::default(),
             allowlists: Cow::default(),
             required: Cow::default(),

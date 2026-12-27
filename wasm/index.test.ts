@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
+import { fake } from "./dist/fake.js";
 import { type ErrorCode, Filter, SecretFilterError } from "./dist/index.js";
 import ruleFiles from "./dist/rule-file-examples.json" with { type: "json" };
 
 const filter = new Filter();
-const url = "https://deploy:hunter2@git.example.com/app.git";
+const { text: url, value: password } = fake("url-login");
 
 function errorOf(run: () => unknown): SecretFilterError | undefined {
   try {
@@ -23,7 +24,7 @@ describe("find", () => {
     const found = filter.find(text);
     expect(found).toHaveLength(1);
     const { start, end, ...rest } = found[0]!;
-    expect(text.slice(start, end)).toBe("hunter2");
+    expect(text.slice(start, end)).toBe(password);
     expect(rest).toEqual({
       rule: "url-login",
       name: "Password in the address of a server",
@@ -58,7 +59,7 @@ describe("mask", () => {
   test("changes nothing but the secrets", () => {
     const text = `\uFEFF한국어 😀\n${url}\n日本語`;
     const masked = filter.mask(text, filter.find(text), (item) => `<${item.class} ${item.end - item.start} 가려짐>`);
-    expect(masked).toBe(text.replace("hunter2", "<key 7 가려짐>"));
+    expect(masked).toBe(text.replace(password, `<key ${password.length} 가려짐>`));
   });
 
   test("throws when the findings belong to another text", () => {
@@ -73,7 +74,7 @@ describe("mask", () => {
       throw new TypeError("from the caller");
     };
     expect(() => filter.mask(url, found, fail)).toThrow(TypeError);
-    expect(filter.mask(url, found, () => "***")).toBe(url.replace("hunter2", "***"));
+    expect(filter.mask(url, found, () => "***")).toBe(url.replace(password, "***"));
   });
 });
 
