@@ -24,6 +24,9 @@ The section of a version becomes the text of its release.
   the text. A filter keeps prepared rules up to about 512 MiB, or 128 MiB for a rule
   file. With a configuration that needs more, later calls are slower than before,
   because they prepare some rules again.
+- A finding never begins or ends inside a character. An empty match inside of one does
+  not count, as in gitleaks, and a match of single bytes becomes the whole character. In
+  JavaScript both were the error `CRASH`.
 - A rule file can have several thousand rules. It can have 1 MiB, and its regular
   expressions 400,000 parts together. The [limits](README.md#limits) for the number
   of rules, allowlists, keywords and stopwords are gone.
