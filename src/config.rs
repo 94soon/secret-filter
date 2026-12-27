@@ -36,6 +36,22 @@ pub enum Class {
     Guess,
 }
 
+/// Where the rule behind a finding comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Origin {
+    /// A default rule of gitleaks. This crate adds some exceptions and patterns
+    /// to `generic-api-key`, which still counts as a rule of gitleaks.
+    Gitleaks,
+    /// A rule of this crate that gitleaks does not have.
+    SecretFilter,
+    /// A rule of the caller's configuration. This includes a built-in rule that
+    /// the configuration changes with a `[[rules]]` entry of the same id,
+    /// whatever the entry sets. An allowlist with `targetRules` is no such entry.
+    Config,
+    /// No rule, but one of [`FindOptions::literals`](crate::FindOptions::literals).
+    Literal,
+}
+
 /// What a configuration contains, with patterns in the syntax of the `regex`
 /// crate.
 #[derive(Clone, Debug, Default)]
@@ -50,6 +66,7 @@ pub(crate) struct Rule {
     pub id: Str,
     pub description: Str,
     pub class: Class,
+    pub origin: Origin,
     pub regex: Option<Str>,
     pub path: Option<Str>,
     pub entropy: f64,
@@ -189,7 +206,7 @@ impl Rules {
     /// A rule whose id exists already changes that rule the way `[extend]` does
     /// in gitleaks: what the new rule sets replaces the old value, and keywords
     /// and allowlists are added.
-    pub fn extend(&mut self, toml: &str) -> Result<(), ConfigError> {
+    pub fn extend(&mut self, toml: &str, origin: Origin) -> Result<(), ConfigError> {
         let file = parse(toml)?;
         if !file.extend.path.is_empty() || !file.extend.url.is_empty() {
             return error("extend.path and extend.url are not followed, pass one merged file");
@@ -199,7 +216,7 @@ impl Rules {
         let mut index = self.index();
         for rule in file.rules {
             let class = rule.class;
-            let rule = Rule::from_file(rule)?;
+            let rule = Rule::from_file(rule, origin)?;
             if !index.contains_key(&rule.id) {
                 rule.check_matches_something()?;
             }
@@ -269,7 +286,7 @@ impl Rules {
         let mut rules: Vec<(Rule, Option<Class>)> = Vec::new();
         for rule in file.rules {
             let class = rule.class;
-            let rule = Rule::from_file(rule)?;
+            let rule = Rule::from_file(rule, Origin::Config)?;
             match own.get(&*rule.id) {
                 Some(&i) => rules[i] = (rule, class),
                 None => {
@@ -334,6 +351,9 @@ impl Rules {
     fn add(&mut self, rule: Rule, class: Option<Class>, index: &mut HashMap<Str, usize>) {
         match index.get(&rule.id) {
             Some(&i) => {
+                if rule.origin == Origin::Config {
+                    self.rules[i].origin = Origin::Config;
+                }
                 self.rules[i].merge(rule);
                 self.rules[i].class = class.unwrap_or(self.rules[i].class);
             }
@@ -385,7 +405,7 @@ fn one_or_many(
 }
 
 impl Rule {
-    fn from_file(file: FileRule) -> Result<Rule, ConfigError> {
+    fn from_file(file: FileRule, origin: Origin) -> Result<Rule, ConfigError> {
         let id = file.id;
         if id.trim().is_empty() {
             return error("a rule has no id");
@@ -399,6 +419,7 @@ impl Rule {
             path: pattern(&[file.path], &id)?,
             description: file.description.into(),
             class: file.class.unwrap_or(Class::Key),
+            origin,
             entropy: file.entropy,
             secret_group: file.secret_group,
             keywords: strings(file.keywords, |word| word.to_ascii_lowercase()),

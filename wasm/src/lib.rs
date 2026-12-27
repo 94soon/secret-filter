@@ -11,7 +11,7 @@ use std::cell::{Cell, RefCell};
 use std::ptr;
 use std::time::Duration;
 
-use secret_filter::{Class, Filter, FindError, FindOptions, Found};
+use secret_filter::{Class, Filter, FindError, FindOptions, Found, Origin};
 use serde::{Deserialize, Serialize};
 
 #[link(wasm_import_module = "secret_filter")]
@@ -37,6 +37,7 @@ struct Item {
     rule: String,
     name: String,
     class: String,
+    origin: String,
     start: usize,
     end: usize,
     line: usize,
@@ -238,6 +239,13 @@ fn to_utf16(text: &str, found: &[Found]) -> Vec<Item> {
                 Class::Guess => "guess",
             }
             .to_owned(),
+            origin: match item.origin {
+                Origin::Gitleaks => "gitleaks",
+                Origin::SecretFilter => "secret-filter",
+                Origin::Config => "config",
+                Origin::Literal => "literal",
+            }
+            .to_owned(),
             start: unit(item.start),
             end: unit(item.end),
             line: item.line,
@@ -271,11 +279,18 @@ fn to_utf8(text: &str, items: Vec<Item>) -> Option<Vec<Found>> {
                 "assigned" => Class::Assigned,
                 _ => Class::Guess,
             };
+            let origin = match item.origin.as_str() {
+                "gitleaks" => Origin::Gitleaks,
+                "secret-filter" => Origin::SecretFilter,
+                "literal" => Origin::Literal,
+                _ => Origin::Config,
+            };
             let (start, end) = (byte(item.start), byte(item.end));
             (start <= end).then(|| Found {
                 rule: item.rule.into(),
                 name: item.name.into(),
                 class,
+                origin,
                 start,
                 end,
                 line: item.line,

@@ -12,6 +12,13 @@ version becomes the text of its release.
   beside the paths excludes none, while `gitleaks dir` 8.30.1 skips its paths.
 - Both are in the TypeScript package too: `new Filter([base, user])` and
   `filter.excludesPath(path)`.
+- `Found::origin` tells whether a rule comes from gitleaks, from this package or
+  from the caller's configuration, or whether the caller asked for the value.
+  Code that builds a `Found` has to set it.
+- Fewer texts are masked by mistake: an image with a tag and a digest, more text
+  behind the port of `localhost` or an IP address, a regular expression with a
+  class such as `[:alnum:]` in an address, and a UUID in quotes under a name such
+  as `credentialsId`.
 - Masking a value between escaped quotes, as in code inside JSON, keeps the
   backslash of the closing quote, so the JSON can still be read.
 

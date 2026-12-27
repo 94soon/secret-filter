@@ -9,7 +9,7 @@ use memchr::{memchr, memchr_iter, memmem, memrchr};
 
 use crate::Filter;
 use crate::clock::Deadline;
-use crate::config::{Class, Str, Target};
+use crate::config::{Class, Origin, Str, Target};
 use crate::decode::{self, Segment};
 use crate::filter::{Allowlist, Rule, exclude};
 
@@ -83,6 +83,8 @@ pub struct Found {
     pub name: Str,
     /// How sure the rule is.
     pub class: Class,
+    /// Where the rule comes from.
+    pub origin: Origin,
     /// The first byte of the secret. For a value found by decoding, the first
     /// byte of the whole encoded value.
     pub start: usize,
@@ -433,15 +435,20 @@ impl Search<'_> {
         Ok(hits
             .into_iter()
             .map(|hit| {
-                let (rule, name, class) = match hit.rule {
-                    None => ("literal".into(), "A value the caller asked for".into(), Class::Key),
+                let (rule, name, class, origin) = match hit.rule {
+                    None => (
+                        "literal".into(),
+                        "A value the caller asked for".into(),
+                        Class::Key,
+                        Origin::Literal,
+                    ),
                     Some(index) => {
                         let rule = &self.filter.rules[index];
-                        (rule.id.clone(), rule.description.clone(), rule.class)
+                        (rule.id.clone(), rule.description.clone(), rule.class, rule.origin)
                     }
                 };
                 let Range { start, end } = hit.range;
-                Found { rule, name, class, start, end, line: line(start) + 1 }
+                Found { rule, name, class, origin, start, end, line: line(start) + 1 }
             })
             .collect())
     }

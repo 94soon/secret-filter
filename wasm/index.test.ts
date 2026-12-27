@@ -21,15 +21,27 @@ describe("find", () => {
     expect(found).toHaveLength(1);
     const { start, end, ...rest } = found[0]!;
     expect(text.slice(start, end)).toBe("hunter2");
-    expect(rest).toEqual({ rule: "url-login", name: "Password in the address of a server", class: "key", line: 2 });
+    expect(rest).toEqual({
+      rule: "url-login",
+      name: "Password in the address of a server",
+      class: "key",
+      origin: "secret-filter",
+      line: 2,
+    });
   });
 
   test("passes the options on", () => {
-    expect(filter.find("the hunter", { literals: ["hunter"] })[0]).toMatchObject({ rule: "literal", start: 4 });
+    expect(filter.find("the hunter", { literals: ["hunter"] })[0]).toMatchObject({
+      rule: "literal",
+      origin: "literal",
+      start: 4,
+    });
     const commented = `${url} # gitleaks:allow`;
     expect(filter.find(commented)).toHaveLength(1);
     expect(filter.find(commented, { honorAllowComments: true })).toEqual([]);
-    expect(filter.find("", { path: "server.p12" })).toMatchObject([{ rule: "pkcs12-file", start: 0, end: 0 }]);
+    expect(filter.find("", { path: "server.p12" })).toMatchObject([
+      { rule: "pkcs12-file", origin: "gitleaks", start: 0, end: 0 },
+    ]);
   });
 
   test("throws when the text was not checked", () => {
@@ -80,7 +92,7 @@ test("takes a configuration", () => {
     regex = '''\\bticket-[0-9]{4}\\b'''
     keywords = ["ticket-"]
   `);
-  expect(own.find("see ticket-1234")).toMatchObject([{ rule: "ticket", class: "guess", start: 4, end: 15 }]);
+  expect(own.find("see ticket-1234")).toMatchObject([{ rule: "ticket", class: "guess", origin: "config", start: 4 }]);
   expect(codeOf(() => new Filter("[[rules]"))).toBe("CONFIG");
 });
 

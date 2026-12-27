@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use secret_filter::{Class, Filter, FindError, FindOptions, Found, MAX_INPUT_BYTES};
+use secret_filter::{Class, Filter, FindError, FindOptions, Found, MAX_INPUT_BYTES, Origin};
 
 const URL: &str = "https://deploy:hunter2@git.example.com/app.git";
 
@@ -92,6 +92,28 @@ fn a_configuration_reports_the_commits_it_excludes() {
     let filter = with_rule("[[allowlists]]\ncommits = ['ABCDEF0']");
     let commit = filter.allowed_commits().last().unwrap();
     assert_eq!((commit.rule.as_deref(), &*commit.commit), (None, "abcdef0"));
+}
+
+#[test]
+fn a_finding_says_where_its_rule_comes_from() {
+    let origins = |filter: Filter| -> Vec<Origin> {
+        let text = format!("{URL} ticket-1234 people");
+        let options =
+            FindOptions { path: Some("server.p12"), literals: &["people"], ..Default::default() };
+        filter.find(text, &options).unwrap().iter().map(|item| item.origin).collect()
+    };
+    use Origin::{Config, Gitleaks, Literal, SecretFilter};
+    // The rule about the path, the login, the ticket and the literal.
+    assert_eq!(origins(Filter::builtin()), [Gitleaks, SecretFilter, Literal]);
+    let ticket = "[[rules]]\nid = 'ticket'\nregex = 'ticket-[0-9]{4}'\n";
+    assert_eq!(origins(with_rule(ticket)), [Gitleaks, SecretFilter, Config, Literal]);
+    let changed = "[[rules]]\nid = 'url-login'\nclass = 'guess'\n[[rules]]\nid = 'pkcs12-file'";
+    assert_eq!(origins(with_rule(changed)), [Config, Config, Literal]);
+    let targeted = "[[allowlists]]\ntargetRules = ['url-login']\nstopwords = ['swordfish']";
+    assert_eq!(origins(with_rule(targeted)), [Gitleaks, SecretFilter, Literal]);
+    let default = format!("[extend]\nuseDefault = true\n{ticket}");
+    let layers = Filter::with_configs(&[&default, "[[rules]]\nid = 'url-login'"]).unwrap();
+    assert_eq!(origins(layers), [Gitleaks, Config, Config, Literal]);
 }
 
 // `tools/layers.toml` compares more of this with gitleaks.
@@ -223,6 +245,7 @@ fn mask_merges_what_overlaps() {
         rule: format!("{start}").into(),
         name: "".into(),
         class,
+        origin: Origin::SecretFilter,
         start,
         end,
         line: 1,

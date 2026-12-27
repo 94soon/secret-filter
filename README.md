@@ -67,7 +67,8 @@ The same file is on GitHub Packages, where every download needs a token.
 
 ## What a finding says
 
-A finding holds the id and the name of the rule, a class, the range and the line.
+A finding holds the id and the name of the rule, a class, the origin of the rule,
+the range and the line.
 It never holds the secret, so it can be logged. The class says how sure the rule
 is:
 
@@ -79,6 +80,10 @@ is:
 
 The caller chooses what to do with each class. Blocking a command may call for
 `Key` only, masking a log for all three.
+
+The origin says whose rule it is: `Gitleaks`, `SecretFilter`, `Config` for the
+caller's configuration, or `Literal` for a value the caller asked for. A built-in
+rule that the configuration changes under the same id counts as `Config`.
 
 A check that could not be finished is an error and never an empty result. This
 happens when the input is larger than 32 MiB, when the search takes longer than

@@ -4,11 +4,11 @@ use std::sync::OnceLock;
 use aho_corasick::{AhoCorasick, AhoCorasickBuilder};
 use regex::bytes::Regex;
 
-use crate::config::{self, Class, ConfigError, List, Rules, Str, Target};
+use crate::config::{self, Class, ConfigError, List, Origin, Rules, Str, Target};
 use crate::find::FindError;
 
 mod builtin {
-    use crate::config::{Allowlist, Class, Rule, Target};
+    use crate::config::{Allowlist, Class, Origin, Rule, Target};
     use std::borrow::Cow;
 
     include!(concat!(env!("OUT_DIR"), "/rules.rs"));
@@ -45,6 +45,7 @@ pub(crate) struct Rule {
     pub id: Str,
     pub description: Str,
     pub class: Class,
+    pub origin: Origin,
     pub regex: Option<Pattern>,
     pub path: Option<Pattern>,
     pub entropy: f64,
@@ -152,7 +153,7 @@ impl Filter {
     /// ```
     pub fn with_config(toml: &str) -> Result<Filter, ConfigError> {
         let mut rules = Filter::builtin_rules();
-        rules.extend(toml)?;
+        rules.extend(toml, Origin::Config)?;
         Ok(Filter::new(rules))
     }
 
@@ -284,6 +285,7 @@ impl Filter {
                 id: rule.id.clone(),
                 description: rule.description.clone(),
                 class: rule.class,
+                origin: rule.origin,
                 regex: rule.regex.clone().map(Pattern::new),
                 path: rule.path.clone().map(Pattern::new),
                 entropy: rule.entropy,

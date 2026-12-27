@@ -11,6 +11,19 @@ import { readFileSync } from "node:fs";
  */
 export type Class = "key" | "assigned" | "guess";
 
+/**
+ * Where the rule behind a finding comes from.
+ *
+ * - `gitleaks`: a default rule of gitleaks. This package adds some exceptions and
+ *   patterns to `generic-api-key`, which still counts as a rule of gitleaks.
+ * - `secret-filter`: a rule of this package that gitleaks does not have.
+ * - `config`: a rule of the caller's configuration. This includes a built-in rule
+ *   that the configuration changes with a `[[rules]]` entry of the same id,
+ *   whatever the entry sets. An allowlist with `targetRules` is no such entry.
+ * - `literal`: no rule, but one of {@link FindOptions.literals}.
+ */
+export type Origin = "gitleaks" | "secret-filter" | "config" | "literal";
+
 /** One secret, described by its place. It never contains the value. */
 export interface Found {
   /** The id of the rule, or `literal` for one of {@link FindOptions.literals}. */
@@ -18,6 +31,7 @@ export interface Found {
   /** What the rule looks for, in words. */
   name: string;
   class: Class;
+  origin: Origin;
   /** The range in the string, as {@link String.slice} takes it. */
   start: number;
   end: number;
