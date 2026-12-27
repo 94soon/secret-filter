@@ -114,6 +114,24 @@ jobs:
           path: ${{ runner.temp }}/package
           if-no-files-found: error
 
+  # Shows the dry run that release-pr.yml starts in its pull request.
+  report:
+    name: Report
+    needs: build
+    if: always() && inputs.dry_run && github.ref == 'refs/heads/release-pr'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          STATE: ${{ needs.build.result == 'success' && 'success' || 'failure' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" --silent \
+            -f context="Release dry run" -f state="$STATE" -f target_url="$RUN_URL"
+
   attest:
     name: Attest
     needs: build
