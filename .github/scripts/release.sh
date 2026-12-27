@@ -37,9 +37,15 @@ tag_exists() {
   esac
 }
 
-# The commit of tags/NAME or heads/NAME.
-commit_of() {
-  gh api "repos/$GITHUB_REPOSITORY/commits/$1" --jq .sha
+tag_commit() {
+  gh api "repos/$GITHUB_REPOSITORY/commits/tags/$tag" --jq .sha
+}
+
+# Main may move while a release runs, but an old run started again must not
+# publish once main has the next version.
+main_has_version() {
+  [ "$(gh api -H "Accept: application/vnd.github.raw" "repos/$GITHUB_REPOSITORY/contents/Cargo.toml?ref=main" |
+    sed -n 's/^version = "\(.*\)"/\1/p')" = "$VERSION" ]
 }
 
 # Prints a field of a published package, or nothing when there is no such package.
@@ -78,7 +84,7 @@ changes() {
 }
 
 plan() {
-  local next=build integrity file
+  local next=build integrity file check result
   [[ $VERSION =~ ^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$ ]] || fail "not a version such as 0.1.0"
   [ "$GITHUB_REF" = refs/heads/main ] || refuse "this is not main"
   integrity=$(published "$package@$VERSION" dist.integrity)
@@ -102,12 +108,18 @@ plan() {
     [ "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)" = "$VERSION" ] || fail "Cargo.toml has another version"
     [ "$(jq -r .version wasm/package.json)" = "$VERSION" ] || fail "wasm/package.json has another version"
     [[ $(changes) =~ [^[:space:]] ]] || fail "CHANGELOG.md has no text under \"## $VERSION\""
-    [ "$(commit_of heads/main)" = "$GITHUB_SHA" ] || refuse "$GITHUB_SHA is not the latest commit of main"
+    main_has_version || refuse "main does not have the version $VERSION"
     # The third required check, PR ticket, runs on pull requests only.
     for check in CI "Secret scan"; do
-      [ "$(gh api -X GET "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs" -f check_name="$check" \
-        --jq '[.check_runs[] | select(.app.slug == "github-actions") | .conclusion // "running"] | unique | join(" ")')" = success ] ||
-        refuse "the check $check has not passed on $GITHUB_SHA"
+      # A merge starts CI together with the release, and the check CI appears only
+      # when its jobs have ended: wait up to 45 minutes.
+      for _ in {1..90}; do
+        result=$(gh api -X GET "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs" -f check_name="$check" \
+          --jq '[.check_runs[] | select(.app.slug == "github-actions") | .conclusion // "running"] | unique | join(" ")')
+        [ "${DRY_RUN-}" != true ] && [[ -z $result || $result = *running* ]] || break
+        sleep 30
+      done
+      [ "$result" = success ] || refuse "the check $check has not passed on $GITHUB_SHA"
     done
   fi
   echo "Next for $VERSION: $next" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -130,13 +142,12 @@ release() {
       changes
       printf '\nSHA-256 of `%s`: `%s`\n' "$(basename "$file")" "$(sha256sum "$file" | cut -d' ' -f1)"
     } > "$notes"
-    # Main can have moved since the plan, or this can be an old run started again.
-    [ "$(commit_of heads/main)" = "$GITHUB_SHA" ] || fail "$GITHUB_SHA is not the latest commit of main"
+    main_has_version || fail "main does not have the version $VERSION"
     # Makes a draft, uploads the file, and then publishes.
     gh release create "$tag" "$file" --target "$GITHUB_SHA" --title "$tag" --notes-file "$notes"
   fi
   # Also reached by a second run of this job after the release was published.
-  [ "$(commit_of "tags/$tag")" = "$GITHUB_SHA" ] || fail "$tag is another commit"
+  [ "$(tag_commit)" = "$GITHUB_SHA" ] || fail "$tag is another commit"
   check_release "$file"
   echo "Released $tag" | tee -a "$GITHUB_STEP_SUMMARY"
 }
@@ -147,7 +158,7 @@ package() {
   check_release "$file"
   gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" --deny-self-hosted-runners \
     --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
-    --source-ref refs/heads/main --source-digest "$(commit_of "tags/$tag")"
+    --source-ref refs/heads/main --source-digest "$(tag_commit)"
   integrity=$(integrity_of "$file")
   there=$(published "$package@$VERSION" dist.integrity)
   if [ -z "$there" ]; then

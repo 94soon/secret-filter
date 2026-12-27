@@ -122,24 +122,37 @@ reason.
 
 ## Versions
 
-Versions follow [SemVer](https://semver.org):
+Versions follow [SemVer](https://semver.org). A pull request writes what it changes
+under "Unreleased" in the [changelog](CHANGELOG.md), below the heading for its kind,
+and the highest step among these entries gives the next version:
 
-| Change | From 1.0.0 | Before 1.0.0 |
-|---|---|---|
-| Something that was found is no longer found, or the interface changes | major | minor |
-| More is found, or fewer texts are masked by mistake | minor | minor |
-| Anything else | patch | patch |
+| Change | Heading | From 1.0.0 | Before 1.0.0 |
+|---|---|---|---|
+| Something that was found is no longer found, or a call that worked changes | `### Breaking` | major | minor |
+| More is found, fewer texts are masked by mistake, or there is a new call | `### Improved` | minor | minor |
+| Anything else that a user notices | `### Other` | patch | patch |
+
+No entry leads from 0.x to 1.0.0. A change that no user notices needs no entry.
 
 CI lists for each pull request which findings are new, lost, weaker (a smaller
 range or a less certain class) or moved compared with main. A lost or weaker one
-fails unless the pull request raises the version in the first row. See the
-[changelog](CHANGELOG.md).
+fails unless the pull request adds an entry under `### Breaking`. CI also fails
+when a pull request sets a version itself.
 
-To release, set the version in `Cargo.toml` and `wasm/package.json`, write its
-section in the changelog, and start the workflow *Release* on main once CI has
-passed there. It builds and tests the package, attests it, publishes the release
-with its tag, and copies the file to GitHub Packages. When a step fails, start it
-again with the same version: it finishes what is missing, or says why it cannot.
+To release, merge the pull request of the branch `release-pr`. The workflow
+*Release PR* keeps it open while there are unreleased entries, and renews it with
+each merge. It sets the version and does nothing else; to change the text of an
+entry, change it on main.
+
+The merge starts the workflow *Release*. It waits for CI on main, builds and tests
+the package, attests it, publishes the release with its tag, and copies the file to
+GitHub Packages. Any other merge releases nothing.
+
+When a step fails, choose *Re-run failed jobs* in that run: it finishes what is
+missing, or says why it cannot. If the workflow itself needed a fix, start *Release*
+on main with the same version instead. Do this before the next release pull request
+is merged. If the merge did not match the entries on main, because another one came
+in between, nothing is released: revert it, and the pull request comes again.
 
 ## Build
 

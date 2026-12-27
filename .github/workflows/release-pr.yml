@@ -1,0 +1,70 @@
+name: Release PR
+# Keeps one pull request open that gives the unreleased entries of the changelog
+# their version. Merging it starts release.yml.
+on:
+  push:
+    branches: [main]
+permissions: {}
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+jobs:
+  release-pr:
+    name: Release PR
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
+      statuses: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Also when an old run is started again.
+          ref: main
+          persist-credentials: false
+      - name: Open or update the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          version=$(bash .github/scripts/version.sh next)
+          if [ -z "$version" ]; then
+            echo "The changelog has no unreleased entry." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          bash .github/scripts/version.sh prepare
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -qam "chore: release $version"
+          sha=$(git rev-parse HEAD)
+          gh auth setup-git
+          git push --force origin HEAD:refs/heads/release-pr
+
+          title="chore: $version 릴리스"
+          body="$RUNNER_TEMP/body.md"
+          cat > "$body" <<BODY
+          이 PR을 병합하면 $version 릴리스가 나옵니다. 버전은 CHANGELOG.md의 "Unreleased" 항목으로 정해졌습니다.
+
+          - main이 바뀔 때마다 이 브랜치를 새로 만듭니다. 여기에 직접 올린 커밋은 사라지고, 다른 변경이 섞이면 릴리스가 나오지 않습니다. 문구는 main의 CHANGELOG.md에서 고칩니다.
+          - CI, Secret scan, PR ticket과 릴리스의 dry run은 이 브랜치에서 실행되고 결과가 commit status로 표시됩니다. **Approve workflows to run**은 누르지 않아도 됩니다.
+
+          Refs 94S-4053
+          BODY
+          # A fork can have a branch of the same name.
+          number=$(gh pr list --head release-pr --base main --state open --json number,isCrossRepository \
+            --jq 'map(select(.isCrossRepository | not)) | .[0].number // empty')
+          if [ -n "$number" ]; then
+            gh pr edit "$number" --title "$title" --body-file "$body"
+          else
+            gh pr create --head release-pr --base main --title "$title" --body-file "$body"
+          fi
+
+          # The checks of a pull request opened with this token wait for an approval.
+          # So they run here and on the branch, and report their result as a status.
+          PR_AUTHOR='github-actions[bot]' PR_BODY=$(cat "$body") sh .github/scripts/pr-ticket.sh
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$sha" --silent \
+            -f context="PR ticket" -f state=success -f target_url="$RUN_URL"
+          gh workflow run ci.yml --ref release-pr
+          gh workflow run release.yml --ref release-pr -f version="$version" -f dry_run=true

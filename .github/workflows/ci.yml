@@ -3,6 +3,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # release-pr.yml starts it on the branch of the release pull request.
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -24,6 +26,31 @@ jobs:
           echo "$RESULTS"
           [ "$RESULTS" = "success success success success" ]
 
+  # GitHub does not count the checks of a started run for a pull request, but it
+  # counts a status of the same name.
+  report:
+    name: Report
+    needs: [ci, secret-scan]
+    if: always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/release-pr'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          CI: ${{ needs.ci.result }}
+          SECRET_SCAN: ${{ needs.secret-scan.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          report() {
+            [ "$2" = success ] && state=success || state=failure
+            gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" --silent \
+              -f context="$1" -f state="$state" -f target_url="$RUN_URL"
+          }
+          report CI "$CI"
+          report "Secret scan" "$SECRET_SCAN"
+
   test:
     name: Test
     runs-on: ubuntu-latest
@@ -31,11 +58,19 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The version is compared with the one of the first parent.
+          fetch-depth: 2
           persist-credentials: false
       - name: Check the hash of the gitleaks rules
         run: echo "$(sed -n 's/^sha256=//p' rules/gitleaks.version)  rules/gitleaks.toml" | sha256sum -c -
       - name: Test the steps of the release workflow
-        run: bash .github/scripts/release-test.sh
+        run: |
+          bash .github/scripts/version-test.sh
+          bash .github/scripts/release-test.sh
+      - name: Check the changelog and that only a release pull request sets a version
+        run: |
+          bash .github/scripts/version.sh next
+          bash .github/scripts/version.sh merged
       - name: Install the toolchain of rust-toolchain.toml
         run: rustup toolchain install
       - run: cargo fmt --all --check
@@ -72,7 +107,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The commit of a pull request is a merge. Its first parent is main.
+          # The commit of a pull request is a merge. Its first parent is main, as is
+          # the one of the only commit on the branch of a release.
           fetch-depth: 2
           persist-credentials: false
       - name: Install the tools
@@ -87,7 +123,7 @@ jobs:
       - run: bun test
         working-directory: wasm
       - name: Build the tools of main
-        if: github.event_name == 'pull_request'
+        if: github.event_name != 'push'
         run: |
           git worktree add "$RUNNER_TEMP/main" HEAD^1
           cd "$RUNNER_TEMP/main"
@@ -104,9 +140,11 @@ jobs:
           main="$RUNNER_TEMP/main"
           if [ -d "$main/tools" ]; then
             set -- "$@" "$main/target/release/secret-filter-tools"
-            # A major version may lose findings. Before 1.0.0, a minor one may.
-            major() { sed -n 's/^version = "\(0\.[0-9]*\|[1-9][0-9]*\)\..*/\1/p' "$1/Cargo.toml"; }
-            if [ "$(major .)" != "$(major "$main")" ]; then export LOST_IS_FINE=1; fi
+            # Findings may be lost with a new entry that makes the next version a major
+            # one. Before 1.0.0, a minor one.
+            if bash .github/scripts/version.sh breaking | grep -vxFf "$main/CHANGELOG.md"; then
+              export LOST_IS_FINE=1
+            fi
           fi
           sh scripts/compare.sh "$@" | tee -a "$GITHUB_STEP_SUMMARY"
 
@@ -181,7 +219,7 @@ jobs:
       - name: Scan the commits and the files
         env:
           # Not the PR base: it can change without a new run.
-          RANGE: ${{ github.event_name == 'pull_request' && 'refs/remotes/origin/main' || github.event.before }}..${{ github.event.pull_request.head.sha || github.sha }}
+          RANGE: ${{ github.event_name == 'push' && github.event.before || 'refs/remotes/origin/main' }}..${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           rm -f .gitleaksignore
           # gitleaks exits 0 when git rejects the range.
