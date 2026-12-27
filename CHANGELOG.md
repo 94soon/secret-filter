@@ -16,6 +16,8 @@ The section of a version becomes the text of its release.
   `targetRules` need more than 64 MiB, or those of a rule id for the commits of its
   rules. `TooManyFindings` now also means that the ids and descriptions of all
   findings need more than 32 MiB.
+- A comparison in source code and a field that a declaration reads are no longer
+  findings.
 
 ### Improved
 
@@ -27,7 +29,6 @@ The section of a version becomes the text of its release.
 - The new rules `assigned-hex` and `assigned-short-name` find long random values behind
   a secret name in a path or with more words, a UUID behind the name `key`, and long
   random values behind the name `api`. They have the class `Assigned`.
-- A comparison in source code and a field that a declaration reads are no findings.
 - `fake` knows the shapes `hex-key`, `uuid` and `long-token`.
 - A finding never begins or ends inside a character. An empty match inside of one does
   not count, as in gitleaks, and a match of single bytes becomes the whole character. In
