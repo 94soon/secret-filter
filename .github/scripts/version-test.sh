@@ -67,20 +67,29 @@ start 0.2.3 '\n- Something.\n'
 expect fail "is not under" next
 start 0.2.3 "$other\n### Fixed\n\n- Something.\n"
 expect fail "is not under" next
+expect fail "is not under" prepare
 
 name="no heading for the entries"
 echo "# Changelog" > CHANGELOG.md
 expect fail "needs one heading" next
 
 name="breaking entries"
+start 0.2.3 "$other"
 start 0.2.3 "$breaking$other"
-expect pass "- A call is gone." breaking
+expect pass more breaking
+start 0.2.3 "${breaking/is gone/\n  went away}$other"
+expect pass "" breaking
+start 0.2.3 "$breaking- Another one is gone.\n$other"
+expect pass more breaking
+start 0.2.3 "$breaking$other- Another one is gone.\n"
+expect fail "stays there until it is released" breaking
 
 name="the merge of a release pull request"
 start 0.2.3 "$breaking$other"
 bash "$script" prepare
 merge
 expect pass 0.3.0 merged
+expect pass "" breaking
 expect pass "" next
 [ "$(cat Cargo.toml Cargo.lock fuzz/Cargo.lock wasm/package.json | grep -Ec '^version = "0.3.0"$|^  "version": "0.3.0",$')" = 4 ] ||
   { echo "FAILED: $name: a file has another version"; failed=1; }
@@ -104,7 +113,7 @@ expect pass "" merged
 name="a release with something else in it"
 start 0.2.3 "$other"
 bash "$script" prepare
-echo "more code" > code
+chmod +x code
 merge
 expect fail "0.2.4 does not come from a release pull request alone" merged
 
