@@ -111,7 +111,9 @@ struct Judge {
 
 impl Judge {
     fn of_rule(rule: &Rule, for_every_rule: &[Allowlist]) -> Judge {
-        let compile = |source: &str| config::compile(source).expect("build.rs compiled it too");
+        let compile = |source: &str| {
+            config::compile(source, config::PATTERN_LIMIT).expect("build.rs compiled it too")
+        };
         Judge {
             regex: rule.regex.as_deref().map(compile),
             secret_group: rule.secret_group,

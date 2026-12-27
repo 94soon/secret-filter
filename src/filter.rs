@@ -4,8 +4,14 @@ use std::sync::OnceLock;
 use aho_corasick::{AhoCorasick, AhoCorasickBuilder, AhoCorasickKind};
 use regex::bytes::Regex;
 
+use crate::clock::Deadline;
 use crate::config::{self, Class, ConfigError, List, Origin, Rules, Str, Target};
 use crate::find::FindError;
+use crate::rule_file::{self, RuleFileError};
+
+/// The largest compiled pattern of a rule file, in bytes. The reader refuses
+/// patterns long before they reach it, by their number of parts.
+const RULE_FILE_PATTERN_LIMIT: usize = 4 << 20;
 
 mod builtin {
     use crate::config::{Allowlist, Class, Origin, Rule, Target};
@@ -78,17 +84,19 @@ pub(crate) struct Allowlist {
 #[derive(Debug)]
 pub(crate) struct Pattern {
     source: Str,
+    /// The largest compiled size, in bytes.
+    size_limit: usize,
     regex: OnceLock<Option<Regex>>,
 }
 
 impl Pattern {
-    fn new(source: Str) -> Pattern {
-        Pattern { source, regex: OnceLock::new() }
+    fn new(source: Str, size_limit: usize) -> Pattern {
+        Pattern { source, size_limit, regex: OnceLock::new() }
     }
 
     pub fn get(&self, owner: &str) -> Result<&Regex, FindError> {
         self.regex
-            .get_or_init(|| config::compile(&self.source).ok())
+            .get_or_init(|| config::compile(&self.source, self.size_limit).ok())
             .as_ref()
             .ok_or_else(|| FindError::RuleTooLarge(owner.to_owned().into()))
     }
@@ -221,6 +229,72 @@ impl Filter {
         Ok(Filter::new(Rules::layered(tomls, Filter::builtin_rules)?))
     }
 
+    /// Creates a filter with the rules of a rule file, and no others.
+    ///
+    /// A rule file holds the rules of an organization, such as the shape of its
+    /// own keys and customer numbers. Use this filter next to
+    /// [`Filter::builtin`]: search with both and join the findings. The rule file
+    /// can only add findings then. Whatever its rules are called, find or cost,
+    /// the built-in filter gives the same answer.
+    ///
+    /// The [README] explains the format. Its rules look like those of gitleaks,
+    /// with these differences:
+    ///
+    /// - The file starts with `version = 1`.
+    /// - A rule can have the class `"personal"` for data that is no secret.
+    /// - Everything that this format does not know is an error, and so is a regular
+    ///   expression that matches an empty text.
+    /// - An allowlist belongs to one rule. The allowlists that gitleaks has for
+    ///   every rule do not apply.
+    ///
+    /// A finding has the origin [`Origin::RuleFile`]. Its `name` is the
+    /// `description` of the rule, or the id of a rule without one.
+    ///
+    /// The README also lists the limits for the size of a file and of a regular
+    /// expression. No rule within them is too large for a search. How long a rule
+    /// takes depends on its regular expression and on the text. Measure the rules
+    /// with [`Filter::time_rules`] before you accept a file.
+    ///
+    /// [README]: https://github.com/94soon/secret-filter#rule-files
+    ///
+    /// # Errors
+    ///
+    /// The error lists what is wrong with the file, with the lines, up to 100
+    /// issues. For text that is not TOML it lists only what breaks the syntax.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use secret_filter::{Class, Filter, FindOptions};
+    ///
+    /// let builtin = Filter::builtin();
+    /// let company = Filter::from_rule_file(
+    ///     r#"
+    ///     version = 1
+    ///
+    ///     [[rules]]
+    ///     id = "customer-number"
+    ///     description = "Customer number"
+    ///     regex = '''\bCUST-[0-9]{6}\b'''
+    ///     keywords = ["cust-"]
+    ///     class = "personal"
+    ///     "#,
+    /// )?;
+    ///
+    /// let text = "refund CUST-123456";
+    /// let options = FindOptions::default();
+    /// let mut found = builtin.find(text, &options)?;
+    /// found.extend(company.find(text, &options)?);
+    ///
+    /// assert_eq!(found[0].class, Class::Personal);
+    /// let masked = builtin.mask(text, &found, |item| format!("[{}]", item.name));
+    /// assert_eq!(masked, "refund [Customer number]");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn from_rule_file(toml: &str) -> Result<Filter, RuleFileError> {
+        Ok(Filter::with_size_limit(rule_file::read(toml)?, RULE_FILE_PATTERN_LIMIT))
+    }
+
     /// Whether the configuration excludes a file or a folder as a whole.
     ///
     /// This asks the allowlists that apply to every rule, as gitleaks does while
@@ -263,6 +337,11 @@ impl Filter {
     }
 
     fn new(rules: Rules) -> Filter {
+        Filter::with_size_limit(rules, config::PATTERN_LIMIT)
+    }
+
+    fn with_size_limit(rules: Rules, size_limit: usize) -> Filter {
+        let pattern = |source: &Str| Pattern::new(source.clone(), size_limit);
         let index_of = |id: &str| rules.rules.iter().position(|rule| rule.id == id);
         let mut keyword_rules = Vec::new();
         let mut allowed_commits = Vec::new();
@@ -289,12 +368,12 @@ impl Filter {
                 description: rule.description.clone(),
                 class: rule.class,
                 origin: rule.origin,
-                regex: rule.regex.clone().map(Pattern::new),
-                path: rule.path.clone().map(Pattern::new),
+                regex: rule.regex.as_ref().map(pattern),
+                path: rule.path.as_ref().map(pattern),
                 entropy: rule.entropy,
                 secret_group: rule.secret_group,
                 whole_match: rule.whole_match,
-                allowlists: prepare(&rule.allowlists),
+                allowlists: prepare(&rule.allowlists, pattern),
                 required: rule
                     .required
                     .iter()
@@ -313,7 +392,7 @@ impl Filter {
             .collect();
         Filter {
             rules: compiled,
-            allowlists: prepare(&rules.allowlists),
+            allowlists: prepare(&rules.allowlists, pattern),
             keywords,
             keyword_rules,
             allowed_commits,
@@ -322,12 +401,20 @@ impl Filter {
 
     /// The rules that can match `text`: those with a word in it, and those
     /// without words.
-    pub(crate) fn candidates(&self, text: &[u8]) -> Vec<usize> {
+    pub(crate) fn candidates(
+        &self,
+        text: &[u8],
+        deadline: &Deadline,
+    ) -> Result<Vec<usize>, FindError> {
         let mut candidate: Vec<bool> = self.rules.iter().map(|rule| !rule.has_keywords).collect();
-        for word in self.keywords.find_overlapping_iter(text) {
+        for (count, word) in self.keywords.find_overlapping_iter(text).enumerate() {
+            // Reading the clock costs more than finding a word.
+            if count % 1000 == 0 {
+                deadline.check()?;
+            }
             candidate[self.keyword_rules[word.pattern()]] = true;
         }
-        (0..candidate.len()).filter(|&index| candidate[index]).collect()
+        Ok((0..candidate.len()).filter(|&index| candidate[index]).collect())
     }
 }
 
@@ -349,14 +436,14 @@ impl Allowlist {
     }
 }
 
-fn prepare(lists: &[config::Allowlist]) -> Vec<Allowlist> {
+fn prepare(lists: &[config::Allowlist], pattern: impl Fn(&Str) -> Pattern) -> Vec<Allowlist> {
     lists
         .iter()
         .map(|list| Allowlist {
             all: list.all,
             target: list.target,
-            paths: list.paths.clone().map(Pattern::new),
-            regexes: list.regexes.clone().map(Pattern::new),
+            paths: list.paths.as_ref().map(&pattern),
+            regexes: list.regexes.as_ref().map(&pattern),
             stopwords: (!list.stopwords.is_empty()).then(|| Stopwords {
                 words: match &list.stopwords {
                     Cow::Borrowed(words) => Cow::Borrowed(*words),

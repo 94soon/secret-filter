@@ -3,7 +3,7 @@ use std::time::Duration;
 use crate::find::FindError;
 
 #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
-fn now() -> Duration {
+pub(crate) fn now() -> Duration {
     use std::sync::LazyLock;
     use std::time::Instant;
     static START: LazyLock<Instant> = LazyLock::new(Instant::now);
@@ -13,7 +13,7 @@ fn now() -> Duration {
 /// `wasm32-unknown-unknown` has no clock of its own. The host provides one as
 /// the import `secret_filter.now`, in milliseconds.
 #[cfg(all(target_family = "wasm", target_os = "unknown"))]
-fn now() -> Duration {
+pub(crate) fn now() -> Duration {
     #[link(wasm_import_module = "secret_filter")]
     unsafe extern "C" {
         safe fn now() -> f64;

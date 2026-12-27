@@ -17,7 +17,8 @@
     "./fake": {
       "types": "./dist/fake.d.ts",
       "default": "./dist/fake.js"
-    }
+    },
+    "./rule-file-examples.json": "./dist/rule-file-examples.json"
   },
   "files": [
     "dist"

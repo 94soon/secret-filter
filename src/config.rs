@@ -8,6 +8,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt;
 
+use regex_syntax::hir::Hir;
 use serde::Deserialize;
 
 use crate::syntax;
@@ -19,9 +20,10 @@ pub(crate) type List<T> = Cow<'static, [T]>;
 /// `[extend]` of the last one.
 const MAX_LAYERS: usize = 3;
 
-/// How sure a rule is that what it finds is a secret.
+/// What a rule finds: a secret, with how sure the rule is, or personal data.
 ///
-/// The order is from the most to the least certain.
+/// The order is from the most to the least certain secret, and then personal
+/// data. [`Filter::mask`](crate::Filter::mask) prefers the first of two classes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Class {
@@ -34,6 +36,11 @@ pub enum Class {
     Assigned,
     /// A secret word nearby and a value that looks random.
     Guess,
+    /// No secret, but personal data such as a customer number. Only a rule file
+    /// can have rules of this class. See
+    /// [`Filter::from_rule_file`](crate::Filter::from_rule_file).
+    #[serde(skip_deserializing)]
+    Personal,
 }
 
 /// Where the rule behind a finding comes from.
@@ -48,6 +55,9 @@ pub enum Origin {
     /// the configuration changes with a `[[rules]]` entry of the same id,
     /// whatever the entry sets. An allowlist with `targetRules` is no such entry.
     Config,
+    /// A rule of a rule file. See
+    /// [`Filter::from_rule_file`](crate::Filter::from_rule_file).
+    RuleFile,
     /// No rule, but one of [`FindOptions::literals`](crate::FindOptions::literals).
     Literal,
 }
@@ -519,7 +529,7 @@ impl Allowlist {
     }
 }
 
-fn strings(values: Vec<String>, normalize: fn(&str) -> String) -> List<Str> {
+pub(crate) fn strings(values: Vec<String>, normalize: fn(&str) -> String) -> List<Str> {
     values.iter().map(|value| normalize(value).into()).collect()
 }
 
@@ -531,26 +541,51 @@ fn pattern(sources: &[String], owner: &str) -> Result<Option<Str>, ConfigError> 
     }
     let mut translated = Vec::with_capacity(sources.len());
     for source in sources {
-        let source = syntax::from_go(source);
-        if let Err(e) = regex_syntax::ParserBuilder::new().utf8(false).build().parse(&source) {
-            let kind = match e {
-                regex_syntax::Error::Parse(e) => e.kind().to_string(),
-                regex_syntax::Error::Translate(e) => e.kind().to_string(),
-                _ => "unknown error".to_owned(),
-            };
-            return error(format!("{owner}: a regular expression does not parse: {kind}"));
+        match translate(source) {
+            Ok((source, _)) => translated.push(source),
+            Err(kind) => {
+                return error(format!("{owner}: a regular expression does not parse: {kind}"));
+            }
         }
-        translated.push(source);
     }
-    Ok(Some(match translated.as_slice() {
-        [one] => one.clone().into(),
-        many => format!("(?:{})", many.join(")|(?:")).into(),
-    }))
+    Ok(Some(alternation(&translated)))
 }
 
-/// Compiles a translated pattern. The limits bound the memory of one rule.
-pub(crate) fn compile(pattern: &str) -> Result<regex::bytes::Regex, regex::Error> {
-    regex::bytes::RegexBuilder::new(pattern).size_limit(64 << 20).dfa_size_limit(2 << 20).build()
+/// Translates a Go pattern and parses the result. The error says what is wrong
+/// with the pattern and does not quote it.
+pub(crate) fn translate(source: &str) -> Result<(String, Hir), String> {
+    let source = syntax::from_go(source);
+    match regex_syntax::ParserBuilder::new().utf8(false).build().parse(&source) {
+        Ok(hir) => Ok((source, hir)),
+        Err(regex_syntax::Error::Parse(e)) => Err(e.kind().to_string()),
+        Err(regex_syntax::Error::Translate(e)) => Err(e.kind().to_string()),
+        Err(_) => Err("unknown error".to_owned()),
+    }
+}
+
+/// Joins translated patterns into one.
+pub(crate) fn alternation(patterns: &[String]) -> Str {
+    match patterns {
+        [one] => one.clone().into(),
+        many => format!("(?:{})", many.join(")|(?:")).into(),
+    }
+}
+
+/// The largest compiled pattern of the built-in rules and of a configuration in
+/// the format of gitleaks, in bytes.
+pub(crate) const PATTERN_LIMIT: usize = 64 << 20;
+
+/// Compiles a translated pattern. The limits bound the memory of one rule. A search
+/// can fill its cache whatever the size of the pattern, so the cache of a rule file
+/// with many rules has to be small.
+pub(crate) fn compile(
+    pattern: &str,
+    size_limit: usize,
+) -> Result<regex::bytes::Regex, regex::Error> {
+    regex::bytes::RegexBuilder::new(pattern)
+        .size_limit(size_limit)
+        .dfa_size_limit(size_limit >> 5)
+        .build()
 }
 
 fn capture_groups(pattern: &str) -> usize {

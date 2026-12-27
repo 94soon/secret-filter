@@ -29,7 +29,7 @@ for tools in "bun bun" "npm node"; do
   "${tools% *}" install "$file"
   cp ../use.mjs .
   "${tools#* }" use.mjs
-  for text in LICENSE THIRD_PARTY_NOTICES; do
+  for text in LICENSE THIRD_PARTY_NOTICES rule-file-examples.json; do
     [ -s "node_modules/@94soon/secret-filter/dist/$text" ]
   done
   if grep -rlF -e "$HOME" -e "$repository" -e "${CARGO_HOME:-$HOME/.cargo}" "node_modules/@94soon/secret-filter/"; then

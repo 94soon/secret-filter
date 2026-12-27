@@ -11,7 +11,7 @@ use std::cell::{Cell, RefCell};
 use std::ptr;
 use std::time::Duration;
 
-use secret_filter::{Class, Filter, FindError, FindOptions, Found, Origin};
+use secret_filter::{Class, Filter, FindError, FindOptions, Found, Origin, RuleFileIssue};
 use serde::{Deserialize, Serialize};
 
 #[link(wasm_import_module = "secret_filter")]
@@ -47,6 +47,23 @@ struct Item {
 struct Error {
     code: &'static str,
     message: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    issues: Vec<Issue>,
+}
+
+#[derive(Serialize)]
+struct Issue {
+    line: usize,
+    message: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Time {
+    rule: String,
+    time_ms: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<&'static str>,
 }
 
 thread_local! {
@@ -84,7 +101,7 @@ fn set_result(value: &impl Serialize) {
 }
 
 fn fail(code: &'static str, message: &impl ToString) {
-    set_result(&Error { code, message: message.to_string() });
+    set_result(&Error { code, message: message.to_string(), issues: Vec::new() });
 }
 
 #[derive(Deserialize)]
@@ -92,6 +109,10 @@ fn fail(code: &'static str, message: &impl ToString) {
 enum Config {
     One(String),
     Layers(Vec<String>),
+    #[serde(rename_all = "camelCase")]
+    RuleFile {
+        rule_file: String,
+    },
 }
 
 /// Creates a filter from a [`Config`]. An empty text means the built-in rules.
@@ -101,18 +122,21 @@ extern "C" fn filter_new(at: *mut u8, len: usize) -> *mut Filter {
     let config = serde_json::from_slice(&take(at, len)).expect("index.ts checks the types");
     let filter = match config {
         Config::One(text) if text.is_empty() => Ok(Filter::builtin()),
-        Config::One(text) => Filter::with_config(&text),
+        Config::One(text) => Filter::with_config(&text).map_err(|e| fail("CONFIG", &e)),
         Config::Layers(texts) => {
             Filter::with_configs(&texts.iter().map(String::as_str).collect::<Vec<_>>())
+                .map_err(|e| fail("CONFIG", &e))
         }
+        Config::RuleFile { rule_file } => Filter::from_rule_file(&rule_file).map_err(|e| {
+            let issue = |i: &RuleFileIssue| Issue { line: i.line, message: i.message.clone() };
+            set_result(&Error {
+                code: "RULE_FILE",
+                message: e.to_string(),
+                issues: e.issues().iter().map(issue).collect(),
+            });
+        }),
     };
-    match filter {
-        Ok(filter) => Box::into_raw(Box::new(filter)),
-        Err(e) => {
-            fail("CONFIG", &e);
-            ptr::null_mut()
-        }
-    }
+    filter.map_or(ptr::null_mut(), |filter| Box::into_raw(Box::new(filter)))
 }
 
 #[unsafe(no_mangle)]
@@ -159,8 +183,45 @@ extern "C" fn find(
     // SAFETY: the host passes a filter that it has not freed.
     let filter = unsafe { &*filter };
     let text = take_text(text_at, text_len);
-    let given: Options =
-        serde_json::from_slice(&take(options_at, options_len)).expect("index.ts checks the types");
+    match with_options(&take(options_at, options_len), |options| filter.find(&text, options)) {
+        Ok(found) => {
+            set_result(&to_utf16(&text, &found));
+            true
+        }
+        Err(e) => {
+            fail(code_of(&e), &e);
+            false
+        }
+    }
+}
+
+/// The result is a list of [`Time`]. This cannot fail.
+#[unsafe(no_mangle)]
+extern "C" fn time_rules(
+    filter: *const Filter,
+    text_at: *mut u8,
+    text_len: usize,
+    options_at: *mut u8,
+    options_len: usize,
+) {
+    // SAFETY: the host passes a filter that it has not freed.
+    let filter = unsafe { &*filter };
+    let text = take_text(text_at, text_len);
+    let times =
+        with_options(&take(options_at, options_len), |options| filter.time_rules(&text, options));
+    let times: Vec<Time> = times
+        .into_iter()
+        .map(|item| Time {
+            rule: item.rule.into(),
+            time_ms: item.time.as_secs_f64() * 1000.0,
+            error: item.error.as_ref().map(code_of),
+        })
+        .collect();
+    set_result(&times);
+}
+
+fn with_options<T>(json: &[u8], run: impl FnOnce(&FindOptions) -> T) -> T {
+    let given: Options = serde_json::from_slice(json).expect("index.ts checks the types");
     let literals: Vec<&str> = given.literals.iter().map(String::as_str).collect();
     let mut options = FindOptions {
         path: given.path.as_deref(),
@@ -171,16 +232,7 @@ extern "C" fn find(
     if let Some(limit) = given.time_limit_ms {
         options.time_limit = Duration::from_millis(limit.into());
     }
-    match filter.find(&text, &options) {
-        Ok(found) => {
-            set_result(&to_utf16(&text, &found));
-            true
-        }
-        Err(e) => {
-            fail(code_of(&e), &e);
-            false
-        }
-    }
+    run(&options)
 }
 
 #[unsafe(no_mangle)]
@@ -237,12 +289,14 @@ fn to_utf16(text: &str, found: &[Found]) -> Vec<Item> {
                 Class::Key => "key",
                 Class::Assigned => "assigned",
                 Class::Guess => "guess",
+                Class::Personal => "personal",
             }
             .to_owned(),
             origin: match item.origin {
                 Origin::Gitleaks => "gitleaks",
                 Origin::SecretFilter => "secret-filter",
                 Origin::Config => "config",
+                Origin::RuleFile => "rule-file",
                 Origin::Literal => "literal",
             }
             .to_owned(),
@@ -277,11 +331,13 @@ fn to_utf8(text: &str, items: Vec<Item>) -> Option<Vec<Found>> {
             let class = match item.class.as_str() {
                 "key" => Class::Key,
                 "assigned" => Class::Assigned,
+                "personal" => Class::Personal,
                 _ => Class::Guess,
             };
             let origin = match item.origin.as_str() {
                 "gitleaks" => Origin::Gitleaks,
                 "secret-filter" => Origin::SecretFilter,
+                "rule-file" => Origin::RuleFile,
                 "literal" => Origin::Literal,
                 _ => Origin::Config,
             };

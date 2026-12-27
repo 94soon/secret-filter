@@ -2,18 +2,21 @@ import { describe, expect, test } from "bun:test";
 
 import { fake } from "./dist/fake.js";
 import { type ErrorCode, Filter, SecretFilterError } from "./dist/index.js";
+import ruleFiles from "./dist/rule-file-examples.json" with { type: "json" };
 
 const filter = new Filter();
 const { text: url, value: password } = fake("url-login");
 
-function codeOf(run: () => unknown): ErrorCode | undefined {
+function errorOf(run: () => unknown): SecretFilterError | undefined {
   try {
     run();
   } catch (error) {
-    if (error instanceof SecretFilterError) return error.code;
+    if (error instanceof SecretFilterError) return error;
     throw error;
   }
 }
+
+const codeOf = (run: () => unknown): ErrorCode | undefined => errorOf(run)?.code;
 
 describe("find", () => {
   test("returns ranges for String.slice", () => {
@@ -85,6 +88,24 @@ test("refuses a text that is not a string", () => {
   }
 });
 
+test("reads a surrogate without its partner as U+FFFD", () => {
+  const rule = (name: string) => `[[rules]]\nid = "ticket"\ndescription = "${name}"\nregex = 'ticket-[0-9]{4}'\n`;
+  const text = "\uD83D ticket-1234 \uDE00";
+  for (const own of [
+    new Filter({ ruleFile: `version = 1\n${rule("\uD83D 😀 \uDE00")}` }),
+    new Filter(rule("\uD83D 😀 \uDE00")),
+    new Filter([rule("\uD83D 😀 \uDE00")]),
+  ]) {
+    const found = own.find(text);
+    expect(found).toMatchObject([{ name: "\uFFFD 😀 \uFFFD", start: 2 }]);
+    const names = found.map((item) => ({ ...item, name: "\uD83D" }));
+    expect(own.mask(text, names, (item) => `<${item.name}>`)).toBe("\uFFFD <\uFFFD> \uFFFD");
+  }
+  expect(filter.find(text, { path: "\uD83D", literals: ["1234 \uDE00"] })).toMatchObject([{ start: 9, end: 15 }]);
+  // The six characters of an escape are not a surrogate.
+  expect(filter.find("a \\ud83d b", { literals: ["\\ud83d"] })).toMatchObject([{ start: 2, end: 8 }]);
+});
+
 test("takes a configuration", () => {
   const own = new Filter(`
     [[rules]]
@@ -95,6 +116,80 @@ test("takes a configuration", () => {
   `);
   expect(own.find("see ticket-1234")).toMatchObject([{ rule: "ticket", class: "guess", origin: "config", start: 4 }]);
   expect(codeOf(() => new Filter("[[rules]"))).toBe("CONFIG");
+});
+
+describe("a rule file", () => {
+  test.each(ruleFiles.examples)("$name", ({ file, issues, texts }) => {
+    if (issues) {
+      const error = errorOf(() => new Filter({ ruleFile: file }));
+      expect(error).toMatchObject({ code: "RULE_FILE", issues });
+      return;
+    }
+    const company = new Filter({ ruleFile: file });
+    for (const { path, text, found } of texts!) {
+      const actual = company.find(text, { path }).map(({ start, end, ...rest }) => ({
+        ...rest,
+        value: text.slice(start, end),
+      }));
+      expect(actual).toEqual(found.map((item) => ({ ...item, origin: "rule-file" }) as (typeof actual)[number]));
+    }
+  });
+
+  test("adds to the built-in rules", () => {
+    const company = new Filter({
+      ruleFile: `
+        version = 1
+        [[rules]]
+        id = "customer-number"
+        description = "Customer number"
+        regex = 'CUST-[0-9]{6}'
+        class = "personal"
+      `,
+    });
+    const text = `고객 CUST-123456 ${url}`;
+    const found = [...filter.find(text), ...company.find(text)];
+    const masked = filter.mask(text, found, (item) => `<${item.class} ${item.origin} ${item.name}>`);
+    expect(masked).toStartWith("고객 <personal rule-file Customer number> https://deploy:<key secret-filter ");
+  });
+
+  test("names the rules that are slow or find too much", () => {
+    const company = new Filter({
+      ruleFile: `
+        version = 1
+        rules = [
+          { id = "quick", regex = 'CUST-[0-9]{6}' },
+          { id = "slow", regex = '.{0,400}#' },
+          { id = "wide", regex = '[a-z]' },
+        ]
+      `,
+    });
+    const times = company.timeRules("the quick brown fox ".repeat(8_000), { literals: ["fox"] });
+    expect(times).toMatchObject([{ rule: "quick" }, { rule: "slow" }, { rule: "wide", error: "TOO_MANY_FINDINGS" }]);
+    expect(times[0]).not.toHaveProperty("error");
+    expect(times[1]!.timeMs).toBeGreaterThan(5 * times[0]!.timeMs);
+  });
+
+  test("has no rule that takes a second for 40 KB", () => {
+    let state = 1;
+    const letter = () => {
+      state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
+      return state >>> 31 ? "a" : "b";
+    };
+    const text = Array.from({ length: 40_000 }, letter).join("");
+    for (const regex of ["[ab]{0,490}c", ".{0,490}c", "a.{0,490}c", "a.{490}c"]) {
+      const company = new Filter({ ruleFile: `version = 1\nrules = [{ id = "a", regex = '${regex}' }]` });
+      expect(company.timeRules(text)[0]!.timeMs).toBeLessThan(1_000);
+      expect(company.timeRules(text, { timeLimitMs: 1 })[0]!.timeMs).toBeLessThan(1_000);
+    }
+    const large = errorOf(() => new Filter({ ruleFile: `version = 1\nrules = [{ id = "a", regex = '[ab]{0,9359}c' }]` }));
+    expect(large?.code).toBe("RULE_FILE");
+  });
+
+  test("is refused when it is not a string", () => {
+    for (const ruleFile of [undefined, ["version = 1"]]) {
+      expect(() => new Filter({ ruleFile: ruleFile as unknown as string })).toThrow(TypeError);
+    }
+  });
 });
 
 test("lays configurations over each other", () => {

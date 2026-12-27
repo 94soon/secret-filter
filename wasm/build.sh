@@ -23,3 +23,6 @@ bun x tsc -p tsconfig.build.json
 cp "$target/wasm32-unknown-unknown/release/secret_filter_wasm.wasm" dist/secret_filter.wasm
 cp "$target/wasm32-unknown-unknown/release/secret_filter_fake_wasm.wasm" dist/fake.wasm
 cp ../LICENSE ../THIRD_PARTY_NOTICES dist/
+# Node has no reader for TOML.
+bun -e 'console.log(JSON.stringify(Bun.TOML.parse(await Bun.stdin.text()), null, 2))' \
+  < ../rule-files/examples.toml > dist/rule-file-examples.json

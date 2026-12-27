@@ -23,6 +23,9 @@
 //! the place: a program that blocks a command may want only [`Class::Key`], and
 //! one that masks a log may want all of them.
 //!
+//! An organization can add rules for its own keys and for personal data in a rule
+//! file. See [`Filter::from_rule_file`].
+//!
 //! [gitleaks]: https://github.com/gitleaks/gitleaks
 
 mod clock;
@@ -31,11 +34,20 @@ mod decode;
 mod filter;
 mod find;
 mod mask;
+mod rule_file;
 mod syntax;
 
 pub use config::{Class, ConfigError, Origin};
 pub use filter::{AllowedCommit, Filter};
-pub use find::{FindError, FindOptions, Found, MAX_FINDINGS, MAX_INPUT_BYTES};
+pub use find::{FindError, FindOptions, Found, MAX_FINDINGS, MAX_INPUT_BYTES, RuleTime};
+pub use rule_file::{RuleFileError, RuleFileIssue};
+
+/// Examples of rule files, with what [`Filter::from_rule_file`] answers and what
+/// the filter finds.
+///
+/// A program that uses rule files can read them in its own tests. The text is
+/// TOML, and the comment at its start explains the fields.
+pub const RULE_FILE_EXAMPLES: &str = include_str!("../rule-files/examples.toml");
 
 /// The licenses of the work this crate contains. A program that embeds the crate
 /// has to ship this text.
