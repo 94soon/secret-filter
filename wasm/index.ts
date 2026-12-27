@@ -65,10 +65,9 @@ export interface FindOptions {
   /** Whether a `gitleaks:allow` comment hides what rules find on its line. */
   honorAllowComments?: boolean;
   /**
-   * How long the search may take, in milliseconds. The default is 10,000. A slow
-   * rule of the caller can take longer in a large text: the slowest rule that a
-   * rule file can have goes on for some seconds in 1 MB. Such rules show in
-   * {@link Filter.timeRules}.
+   * How long the search may take, in milliseconds. The default is 10,000. A call
+   * ends within about 0.4 seconds after this limit. Rules that need much of it show
+   * in {@link Filter.timeRules}.
    */
   timeLimitMs?: number;
 }

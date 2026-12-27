@@ -199,24 +199,38 @@ valid TOML, only the places that break the syntax are listed.
 
 ### Limits
 
-A file above one of these limits is refused with an error. A hundred ordinary rules
-fit, also with an allowlist for each.
+A file above one of these limits is refused with an error. Several thousand ordinary
+rules fit, for example 9,000 with about 40 parts each.
 
 | What | Limit |
 |---|---|
-| The file | 256 KiB |
-| Rules and allowlists together | 300 |
+| The file | 1 MiB |
 | One regular expression | 500 parts |
-| All regular expressions together | 20,000 parts |
-| Keywords and stopwords together | 5,000 |
+| All regular expressions together | 400,000 parts |
 
-An error lists the first 100 issues at most. A word that comes again in the same
-list counts once.
+An error lists the first 100 issues at most.
 
 The parts of a regular expression are its characters, classes and assertions, with
 every repetition written out: `\bacme_[0-9a-z]{32}\b` has 39. A Unicode class such
 as `\pL` counts as 80, and a group that captures adds 20. The `regexes` of one
 allowlist count as one regular expression, and so do its `paths`.
+
+The time to read a file grows with the number of its rules. These are the times for
+ordinary rules with keywords on an Apple M5 Max:
+
+| Rules | Rust | TypeScript |
+|---|---|---|
+| 100 | 0.5 ms | 8 ms |
+| 1,000 | 5 ms | 20 ms |
+| 9,000 | 52 ms | 98 ms |
+
+The slowest file that we found within the limits takes 0.6 seconds. It has 4,900 rules
+with a Unicode class that ignores the case.
+
+Give each rule keywords. A regular expression is prepared for the search only when
+one of its keywords is in a text, so the number of rules hardly changes the time of
+a search. A filter keeps the prepared ones for the next text, up to about 128 MiB. Above
+that it drops the oldest and prepares them again when it needs them.
 
 ### Check a file before you accept it
 
@@ -243,18 +257,13 @@ rule above. An allowlist takes time only where its rule finds something. A searc
 with all rules can take the sum of the times. The search for the keywords comes on
 top and is not measured. To see what a rule finds, search the sample with `find`.
 
-A rule looks for one match after the other. The time limit is checked between them,
-but not while it looks for the next one. So the time to look for one match is also
-how far a call can pass its time limit. On an Apple M5 Max it was about:
-
-| Text | Ordinary rule | Slowest rule in Rust | Slowest rule in WebAssembly |
-|---|---|---|---|
-| 40 KB | 1 ms | 0.3 s | 0.5 s |
-| 1 MB | 4 ms | 5 s | 8 s |
-
-This is not the time of a whole `find`. A slow rule that matches often looks for a
-match many times, and a text with encoded parts is searched again after each
-decoding. Then `find` can take up to the time limit, even for 40 KB.
+The time limit also ends the search of a single rule. On an Apple M5 Max a call ended
+within about 0.4 seconds after its limit, in Rust and in WebAssembly, for texts up to
+1 MB with the slowest rules that we tried. Most of that is the time to prepare a very
+large regular expression, which cannot be stopped. An ordinary rule takes about 1 ms
+for 40 KB. A slow rule that matches often looks for a match many times, and a text
+with encoded parts is searched again after each decoding. Then `find` can take up to
+the time limit, even for 40 KB.
 
 ### Test your program
 

@@ -38,17 +38,39 @@ fn an_unfinished_check_is_an_error() {
 
 #[test]
 fn a_rule_that_does_not_fit_in_memory_is_an_error() {
-    let filter = with_rule(
-        r"
-        [[rules]]
-        id = 'huge'
-        regex = '((\pL{1000}){1000}){1000}'
-        keywords = ['huge']
-        ",
-    );
+    let filter = with_rule(&format!(
+        "[[rules]]\nid = 'huge'\nregex = '{}'\nkeywords = ['huge']",
+        r"\pL{1000}".repeat(20)
+    ));
     let options = FindOptions::default();
-    assert_eq!(filter.find("huge", &options), Err(FindError::RuleTooLarge("huge".into())));
+    // A match has at least 20,000 letters, so nothing is compiled for a short text.
+    assert_eq!(filter.find("huge", &options), Ok(vec![]));
+    let long = "huge".repeat(5_000);
+    assert_eq!(filter.find(&long, &options), Err(FindError::RuleTooLarge("huge".into())));
     assert_eq!(filter.find("small", &options), Ok(vec![]));
+}
+
+#[test]
+fn a_repetition_has_the_limit_of_go() {
+    let read = |regex: &str| {
+        let rule = format!("[[rules]]\nid = 'a'\nregex = '''{regex}'''");
+        let list = format!("[[allowlists]]\nregexes = ['''{regex}''']");
+        let results = [rule, list].map(|config| Filter::with_config(&config).map(|_| ()));
+        assert_eq!(results[0].is_ok(), results[1].is_ok(), "{regex}");
+        results.into_iter().next().unwrap().map_err(|e| e.to_string())
+    };
+    for regex in
+        ["a{1000}", "a{1000}b{1000}", "(a{10}){100}", "(a{2,}){500}", "(a+){1000}", "(a{1000})*"]
+    {
+        assert_eq!(read(regex), Ok(()), "{regex}");
+    }
+    for regex in ["a{1001}", "a{0,1001}", "a{1001,}", "(a{10}b){101}", "(a{2,}|b){501}"] {
+        let message = read(regex).unwrap_err();
+        assert!(
+            message.ends_with("a repetition is larger than 1000, the limit of Go"),
+            "{message}"
+        );
+    }
 }
 
 #[test]
@@ -161,6 +183,31 @@ fn a_finding_says_where_its_rule_comes_from() {
     assert_eq!(origins(layers), [Gitleaks, Config, Config, Literal]);
 }
 
+#[test]
+fn a_configuration_whose_copies_need_too_much_memory_is_refused() {
+    let rule = |id: &str| format!("[[rules]]\nid = '{id}'\nregex = 'a'\n");
+    let targets = |count: usize| {
+        let long = "s".repeat(300_000);
+        let targets = "'a',".repeat(count);
+        format!("{}[[allowlists]]\ntargetRules = [{targets}]\nstopwords = ['{long}']", rule("a"))
+    };
+    let commits = |count: usize| {
+        let commits = "'c',".repeat(count);
+        format!("{}[[rules.allowlists]]\ncommits = [{commits}]", rule(&"i".repeat(300_000)))
+    };
+    for (toml, message) in [
+        (targets(1_000), "too large for the number of target rules"),
+        (commits(1_000), "too long for the number of commits"),
+    ] {
+        for result in [Filter::with_config(&toml), Filter::with_configs(&[&toml])] {
+            let error = result.unwrap_err().to_string();
+            assert!(error.contains(message), "{error}");
+        }
+    }
+    assert!(Filter::with_config(&targets(100)).is_ok());
+    assert_eq!(Filter::with_config(&commits(100)).unwrap().allowed_commits().len(), 100);
+}
+
 // `tools/layers.toml` compares more of this with gitleaks.
 #[test]
 fn configurations_are_laid_over_each_other() {
@@ -201,10 +248,7 @@ fn an_allowlist_excludes_a_path_only_without_other_conditions() {
 
     let filter = with_rule("[[allowlists]]\npaths = ['']\n[[allowlists]]\npaths = ['^$']");
     assert!(!filter.excludes_path("").unwrap());
-    let filter = with_rule(
-        r"[[allowlists]]
-        paths = ['((\pL{1000}){1000}){1000}']",
-    );
+    let filter = with_rule(&format!("[[allowlists]]\npaths = ['{}']", r"\pL{1000}".repeat(20)));
     assert_eq!(filter.excludes_path("a"), Err(FindError::RuleTooLarge("allowlists".into())));
 }
 

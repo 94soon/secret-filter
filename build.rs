@@ -7,6 +7,7 @@ use std::fmt::Write;
 use std::path::Path;
 use std::{env, fs};
 
+use regex::bytes::RegexBuilder;
 use serde::Deserialize;
 
 #[path = "src/config.rs"]
@@ -81,7 +82,8 @@ fn check_patterns(rules: &Rules) {
     }
     for (owner, sources) in patterns {
         for source in sources {
-            if let Err(e) = config::compile(&source, config::PATTERN_LIMIT) {
+            let mut regex = RegexBuilder::new(&source);
+            if let Err(e) = regex.size_limit(config::PATTERN_LIMIT).build() {
                 panic!("{owner}: {e}");
             }
         }

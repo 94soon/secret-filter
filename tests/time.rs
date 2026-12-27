@@ -108,34 +108,41 @@ fn no_rule_that_a_rule_file_can_have_takes_a_second_for_40_kb() {
 }
 
 #[test]
-fn a_rule_file_is_read_within_a_second() {
+fn a_rule_file_is_read_within_two_seconds() {
     let fields = |count: usize| (0..count).map(|i| format!("a{i} = 1\n")).collect::<String>();
-    let rules = |regex: &str| {
+    let rules = |count: usize, regex: &str| {
         let rule = |i| format!("[[rules]]\nid = '{i}'\nregex = '{regex}'\n");
-        (0..300).map(rule).collect::<String>()
+        (0..count).map(rule).collect::<String>()
     };
     let keywords =
         |words: &str| format!("rules = [{{ id = 'a', regex = 'a', keywords = [{words}] }}]");
-    let long_words: String = (0..5_000).map(|i| format!("'{i:045}',")).collect();
+    let long_words: String = (0..21_000).map(|i| format!("'{i:045}',")).collect();
+    let letters: Vec<String> = ('a'..='t').map(|c| format!("'{c}'")).collect();
+    let with_letters = format!("regex = 'a'\nkeywords = [{}]", letters.join(","));
+    let same_keywords = rules(8_000, "a").replace("regex = 'a'", &with_letters);
     for (name, accepted, file) in [
-        ("fields that are unknown", false, fields(20_000)),
+        ("fields that are unknown", false, fields(80_000)),
         ("far too many of them", false, fields(300_000)),
-        ("lines that are no TOML", false, "a\n".repeat(100_000)),
-        ("large classes", false, rules(r"(?i)\pL")),
+        ("lines that are no TOML", false, "a\n".repeat(500_000)),
+        ("ordinary rules", true, rules(9_000, "key_[0-9a-z]{36}")),
+        ("as many rules as fit", true, rules(24_000, "a")),
+        ("large classes", true, rules(4_900, r"(?i)\pL")),
+        ("too many of them", false, rules(20_000, r"(?i)\pL")),
         (
             "one long regular expression",
             false,
-            format!("rules = [{{ regex = '{}' }}]", r"(?i)\pL".repeat(35_000)),
+            format!("rules = [{{ regex = '{}' }}]", r"(?i)\pL".repeat(145_000)),
         ),
-        ("one keyword again and again", true, keywords(&"'a',".repeat(60_000))),
+        ("the same keywords in many rules", true, same_keywords),
+        ("one keyword again and again", true, keywords(&"'a',".repeat(250_000))),
         ("many long keywords", true, keywords(&long_words)),
-        ("one long keyword", true, keywords(&format!("'{}'", "ab".repeat(130_000)))),
+        ("one long keyword", true, keywords(&format!("'{}'", "ab".repeat(520_000)))),
     ] {
         let start = Instant::now();
         let result = Filter::from_rule_file(&format!("version = 1\n{file}"));
         let took = start.elapsed();
         println!("{took:>12.1?}  {name}");
-        assert!(took < A_SECOND, "{name}: {took:?}");
+        assert!(took < 2 * A_SECOND, "{name}: {took:?}");
         assert_eq!(result.is_ok(), accepted, "{name}: {:?}", result.err());
     }
 }
@@ -144,10 +151,10 @@ fn a_rule_file_is_read_within_a_second() {
 fn keywords_that_match_everywhere_keep_the_time_limit() {
     let same =
         format!("[[rules]]\nid = 'same'\nregex = 'b'\nkeywords = [{}]\n", "'a',".repeat(60_000));
-    // Sixteen words match at each place, for every one of 300 rules.
+    // Sixteen words match at each place, for every one of 4,000 rules.
     let words: Vec<String> = (1..=16).map(|len| format!("'{}'", "a".repeat(len))).collect();
     let words = words.join(",");
-    let different: String = (0..300)
+    let different: String = (0..4_000)
         .map(|i| format!("[[rules]]\nid = '{i}'\nregex = 'b'\nkeywords = [{words}]\n"))
         .collect();
     let text = "a".repeat(1_000_000);
@@ -161,6 +168,76 @@ fn keywords_that_match_everywhere_keep_the_time_limit() {
             println!("{took:>12.1?}  {name}, {} bytes: {result:?}", text.len());
             assert!(result == Ok(Vec::new()) || result == Err(FindError::TimeLimit), "{result:?}");
             assert!(took < A_SECOND, "{name}, {} bytes: {took:?}", text.len());
+        }
+    }
+}
+
+/// Each configuration or rule file needs far longer than the limit for one search.
+#[test]
+fn the_search_of_a_single_rule_keeps_the_time_limit() {
+    let config = |toml: &str| Filter::with_config(toml).unwrap();
+    let file = |toml: &str| Filter::from_rule_file(&format!("version = 1\n{toml}")).unwrap();
+    let rule = |regex: &str| format!("[[rules]]\nid = 'a'\nregex = '{regex}'\n");
+    let letters = "[a-z]{1000}".repeat(10);
+    // Nearly all the work is between the bytes.
+    let nested = |open: &str, close: &str| {
+        format!("(?:{}a?b?{}){{1000}}[0-9]", open.repeat(50), close.repeat(50))
+    };
+    let groups = nested("(", ")");
+    let unicode = r"(?:\pL{0,100})+";
+    // It finds the whole text, so that an allowlist and a group have it all.
+    let whole = rule("(?s).+");
+    let filters = [
+        ("config, nested groups", config(&rule(&groups))),
+        ("config, nested options", config(&rule(&nested("(?:", ")?")))),
+        ("config, both", config(&rule(&nested("(", ")?")))),
+        (
+            "config, nested groups in an allowlist",
+            config(&format!("{whole}[[allowlists]]\nregexes = ['{groups}']")),
+        ),
+        (
+            "config, nested groups in the allowlist of a rule",
+            config(&format!("{whole}[[rules.allowlists]]\nregexes = ['{groups}']")),
+        ),
+        ("config, limited", config(&rule(&format!("{letters}[0-9]")))),
+        ("config, unlimited", config(&rule(&format!("{letters}.*[0-9]")))),
+        ("config, every byte", config(&rule(r"(?s)a.{1000}b.*c.{1000}d"))),
+        ("config, group", config(&rule(r"(?s)((?:.{0,900}a){1,1}.{0,900}a.{0,900}a)*.*"))),
+        (
+            "config, allowlist",
+            config(&format!("{whole}[[allowlists]]\nregexes = ['{letters}[0-9]']")),
+        ),
+        ("file, limited", file(&rule(".{0,490}#"))),
+        ("file, unlimited", file(&rule(r"(?s)a.{0,480}b.*#"))),
+        (
+            "file, allowlist",
+            file(&format!("{whole}[[rules.allowlists]]\nregexes = ['.{{0,490}}#']")),
+        ),
+        ("config, Unicode class", config(&rule(unicode))),
+        (
+            "config, Unicode class in an allowlist",
+            config(&format!("{whole}[[allowlists]]\nregexes = ['{unicode}']")),
+        ),
+        (
+            "config, Unicode class in the allowlist of a rule",
+            config(&format!("{whole}[[rules.allowlists]]\nregexes = ['{unicode}']")),
+        ),
+    ];
+    // Letters without a pattern, by a linear congruential generator.
+    let mut state = 1_u32;
+    let mut letter = || {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        if state >> 31 == 0 { 'a' } else { 'b' }
+    };
+    let text: String = (0..1_000_000).map(|_| letter()).collect();
+    let time_limit = Duration::from_millis(100);
+    for (name, filter) in &filters {
+        for text in [&text[..100_000], &text] {
+            let start = Instant::now();
+            let result = filter.find(text, &FindOptions { time_limit, ..Default::default() });
+            let took = start.elapsed();
+            println!("{took:>12.1?}  {name}, {} bytes: {:?}", text.len(), result.as_ref().err());
+            assert!(took < time_limit + A_SECOND / 2, "{name}, {} bytes: {took:?}", text.len());
         }
     }
 }
@@ -192,7 +269,8 @@ fn a_megabyte_takes_seconds_at_most() {
         let name: String = piece.chars().take(30).collect();
         println!("{took:>12.1?}  {name:?} {:?}", result.as_ref().map(Vec::len));
         assert!(matches!(result, Ok(_) | Err(FindError::TooManyFindings)), "{name:?}: {result:?}");
-        // Far above what a release build needs, so that a debug build passes.
-        assert!(took < Duration::from_secs(10), "{name:?} took {took:?}");
+        // Far above what is needed, which is 0.4 seconds in a release build.
+        let limit = Duration::from_secs(if cfg!(debug_assertions) { 10 } else { 3 });
+        assert!(took < limit, "{name:?} took {took:?}");
     }
 }

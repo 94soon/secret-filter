@@ -35,6 +35,7 @@ mod filter;
 mod find;
 mod mask;
 mod rule_file;
+mod search;
 mod syntax;
 
 pub use config::{Class, ConfigError, Origin};

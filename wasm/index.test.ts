@@ -192,6 +192,61 @@ describe("a rule file", () => {
   });
 });
 
+test("keeps the time limit with one rule and with many", () => {
+  const letters = "[a-z]{1000}".repeat(10);
+  const manyRules = Array.from(
+    { length: 800 },
+    (_, i) => `[[rules]]\nid = "${i}"\nregex = 'a.{0,480}${i}#'\nkeywords = ["a"]\n`,
+  ).join("");
+  const nested = (open: string, close: string) => `(?:${open.repeat(50)}a?b?${close.repeat(50)}){1000}[0-9]`;
+  const unicode = String.raw`(?:\pL{0,100})+`;
+  const filters = [
+    new Filter(`[[rules]]\nid = "a"\nregex = '${nested("(", ")")}'`),
+    new Filter(`[[rules]]\nid = "a"\nregex = '${nested("(", ")?")}'`),
+    new Filter(`[[rules]]\nid = "a"\nregex = '(?s).+'\n[[allowlists]]\nregexes = ['${nested("(", ")")}']`),
+    new Filter(`[[rules]]\nid = "a"\nregex = '(?s).+'\n[[rules.allowlists]]\nregexes = ['${nested("(", ")")}']`),
+    new Filter(`[[rules]]\nid = "a"\nregex = '${unicode}'`),
+    new Filter(`[[rules]]\nid = "a"\nregex = '(?s).+'\n[[allowlists]]\nregexes = ['${unicode}']`),
+    new Filter(`[[rules]]\nid = "a"\nregex = '(?s).+'\n[[rules.allowlists]]\nregexes = ['${unicode}']`),
+    new Filter({ ruleFile: `version = 1\n${manyRules}` }),
+    new Filter(`[[rules]]\nid = "a"\nregex = '${letters}[0-9]'`),
+    new Filter(`[[rules]]\nid = "a"\nregex = '${letters}.*[0-9]'`),
+    new Filter(`[[rules]]\nid = "a"\nregex = '(?s).+'\n[[allowlists]]\nregexes = ['${letters}[0-9]']`),
+    new Filter({ ruleFile: `version = 1\nrules = [{ id = "a", regex = '.{0,490}#' }]` }),
+    new Filter({ ruleFile: `version = 1\nrules = [{ id = "a", regex = '(?s)a.{0,480}b.*#' }]` }),
+  ];
+  let state = 1;
+  const letter = () => {
+    state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
+    return state >>> 31 ? "a" : "b";
+  };
+  const text = Array.from({ length: 1_000_000 }, letter).join("");
+  for (const filter of filters) {
+    for (const size of [100_000, 1_000_000]) {
+      const start = performance.now();
+      expect(codeOf(() => filter.find(text.slice(0, size), { timeLimitMs: 100 }))).toBe("TIME_LIMIT");
+      expect(performance.now() - start).toBeLessThan(600);
+    }
+  }
+});
+
+test("needs no more memory for many rules that find a long text", () => {
+  const rules = Array.from({ length: 8_000 }, (_, i) => `[[rules]]\nid = "${i}"\nregex = '(?s)^.+'\n`).join("");
+  for (const filter of [new Filter({ ruleFile: `version = 1\n${rules}` }), new Filter([rules])]) {
+    expect(filter.find("ab".repeat(50_000), { timeLimitMs: 60_000 })).toHaveLength(8_000);
+    const { wasm } = filter as unknown as { wasm: { memory: WebAssembly.Memory } };
+    expect(wasm.memory.buffer.byteLength).toBeLessThan(200 << 20);
+  }
+}, 60_000);
+
+test("reads many rules with the same keywords in less than 2 seconds", () => {
+  const keywords = JSON.stringify([..."abcdefghijklmnopqrst"]);
+  const rules = Array.from({ length: 8_000 }, (_, i) => `[[rules]]\nid = "${i}"\nregex = "a"\nkeywords = ${keywords}\n`);
+  const start = performance.now();
+  new Filter({ ruleFile: `version = 1\n${rules.join("")}` });
+  expect(performance.now() - start).toBeLessThan(2_000);
+});
+
 test("lays configurations over each other", () => {
   const base = "[[rules]]\nid = 'ticket'\nregex = 'ticket-[0-9]{4}'";
   const user = "[extend]\npath = 'base.toml'\n[[allowlists]]\npaths = ['^docs$']\n[[rules]]\nid = 'ticket'\nregex = 'ticket-[0-9]{6}'";

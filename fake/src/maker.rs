@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use regex::bytes::Regex;
+use regex::bytes::{Regex, RegexBuilder};
 use regex_syntax::hir::{Class, Hir, HirKind};
 use serde::Deserialize;
 
@@ -112,7 +112,8 @@ struct Judge {
 impl Judge {
     fn of_rule(rule: &Rule, for_every_rule: &[Allowlist]) -> Judge {
         let compile = |source: &str| {
-            config::compile(source, config::PATTERN_LIMIT).expect("build.rs compiled it too")
+            let mut regex = RegexBuilder::new(source);
+            regex.size_limit(config::PATTERN_LIMIT).build().expect("build.rs compiled it too")
         };
         Judge {
             regex: rule.regex.as_deref().map(compile),

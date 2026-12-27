@@ -166,6 +166,7 @@ dependencies = [
  "aho-corasick",
  "memchr",
  "regex",
+ "regex-automata",
  "regex-syntax",
  "serde",
  "toml",
