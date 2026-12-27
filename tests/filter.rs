@@ -92,6 +92,23 @@ fn a_configuration_changes_and_removes_built_in_rules() {
 }
 
 #[test]
+fn a_value_is_the_whole_match_until_a_configuration_changes_the_pattern() {
+    let token = fake("jwt-base64", seed());
+    let text = format!(r#"{{"code":"use(\"{}\")"}}"#, token.value());
+    let mask = |filter: Filter| {
+        let mut found = filter.find(&text, &FindOptions::default()).unwrap();
+        found.retain(|item| item.rule == "jwt-base64");
+        filter.mask(&text, &found, |_| "***")
+    };
+    assert_eq!(mask(Filter::builtin()), r#"{"code":"use(\"***\")"}"#);
+    let described = with_rule("[[rules]]\nid = 'jwt-base64'\ndescription = 'A token'");
+    assert_eq!(mask(described), r#"{"code":"use(\"***\")"}"#);
+    let changed =
+        with_rule("[[rules]]\nid = 'jwt-base64'\nregex = '(ZXlK[0-9A-Za-z]{20})[0-9A-Za-z]+'");
+    assert_eq!(mask(changed), text.replacen(&token.value()[..24], "***", 1));
+}
+
+#[test]
 fn a_configuration_reports_the_commits_it_excludes() {
     let filter = with_rule("[[allowlists]]\ncommits = ['ABCDEF0']");
     let commit = filter.allowed_commits().last().unwrap();

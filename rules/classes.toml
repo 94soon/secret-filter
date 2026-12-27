@@ -1,6 +1,10 @@
 # The class of every rule in gitleaks.toml. The build fails when a rule is
 # missing here, so a new gitleaks release cannot add a rule without a class.
 
+# Rules whose value is the whole match. The groups in their patterns only structure
+# them.
+whole_match = ["jwt-base64", "microsoft-teams-webhook"]
+
 # The value has a fixed prefix, frame or place of its own.
 key = [
   "1password-secret-key",

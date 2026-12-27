@@ -36,13 +36,23 @@ use std::sync::{LazyLock, OnceLock};
 
 use config::{Origin, Rules};
 use maker::{Maker, Random, Shape};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+
+#[derive(Deserialize)]
+struct Classes {
+    whole_match: Vec<String>,
+}
 
 static RULES: LazyLock<Rules> = LazyLock::new(|| {
     let mut rules = Rules::default();
     for file in [include_str!("../../rules/gitleaks.toml"), include_str!("../../rules/own.toml")] {
         // The origin makes no difference to a fake.
         rules.extend(file, Origin::SecretFilter).expect("build.rs reads the same files");
+    }
+    let classes: Classes =
+        toml::from_str(include_str!("../../rules/classes.toml")).expect("build.rs reads it too");
+    for rule in &mut rules.rules {
+        rule.whole_match = classes.whole_match.iter().any(|id| *id == rule.id);
     }
     rules
 });

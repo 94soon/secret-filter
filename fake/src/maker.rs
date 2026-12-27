@@ -76,12 +76,14 @@ impl Maker {
     /// Returns `None` when the rule finds none of many drafts.
     pub fn make(&self, random: &mut Random) -> Option<Made> {
         (0..MAX_DRAFTS).find_map(|_| {
-            let path = self.path.as_ref().map(|path| Draft::write(path, random).text);
+            let path = self.path.as_ref().map(|path| Draft::write(path, random, false).text);
             let Some(pattern) = &self.pattern else {
                 return Some(Made { text: String::new(), value: 0..0, path });
             };
-            let Draft { text, mut groups, .. } = Draft::write(pattern, random);
+            let whole = self.judge.whole_match;
+            let Draft { text, mut groups, .. } = Draft::write(pattern, random, whole);
             let group = match self.judge.secret_group {
+                _ if whole => None,
                 n if n > 0 && n <= groups.len() => groups.swap_remove(n - 1),
                 _ => groups.into_iter().flatten().find(|group| !group.is_empty()),
             };
@@ -100,6 +102,7 @@ struct Judge {
     /// `None` for a shape without a rule.
     regex: Option<Regex>,
     secret_group: usize,
+    whole_match: bool,
     entropy: f64,
     /// Words in lowercase, one of which has to be in the text.
     keywords: List<Str>,
@@ -112,6 +115,7 @@ impl Judge {
         Judge {
             regex: rule.regex.as_deref().map(compile),
             secret_group: rule.secret_group,
+            whole_match: rule.whole_match,
             entropy: rule.entropy,
             keywords: rule.keywords.clone(),
             allowlists: for_every_rule
@@ -132,6 +136,8 @@ impl Judge {
             return false;
         }
         let mut matched = 0..text.len();
+        // What entropy and allowlists judge.
+        let mut judged = value.clone();
         if let Some(regex) = &self.regex {
             let Some(groups) = regex.captures(text.as_bytes()) else { return false };
             let group = match self.secret_group {
@@ -139,12 +145,13 @@ impl Judge {
                 n => groups.get(n),
             };
             matched = groups.get_match().range();
-            if group.map_or(matched.clone(), |group| group.range()) != *value {
+            judged = group.map_or(matched.clone(), |group| group.range());
+            if *value != if self.whole_match { matched.clone() } else { judged.clone() } {
                 return false;
             }
         }
-        let lowercase = &lowercase[value.clone()];
-        let value = &text[value.clone()];
+        let lowercase = &lowercase[judged.clone()];
+        let value = &text[judged];
         let excluded = self.allowlists.iter().any(|(list, regex)| {
             let target = match list.target {
                 Target::Secret => value,
@@ -192,10 +199,12 @@ struct Draft<'r> {
 }
 
 impl Draft<'_> {
-    fn write<'r>(pattern: &Hir, random: &'r mut Random) -> Draft<'r> {
+    /// The value is what stands in a group, or all of it when `whole` is set or
+    /// there is no group.
+    fn write<'r>(pattern: &Hir, random: &'r mut Random, whole: bool) -> Draft<'r> {
         let count = pattern.properties().explicit_captures_len();
         let mut draft = Draft { random, text: String::new(), groups: vec![None; count] };
-        draft.push(pattern, count == 0);
+        draft.push(pattern, whole || count == 0);
         draft
     }
 

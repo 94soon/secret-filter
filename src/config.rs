@@ -71,6 +71,9 @@ pub(crate) struct Rule {
     pub path: Option<Str>,
     pub entropy: f64,
     pub secret_group: usize,
+    /// Whether the place of the secret is that of the whole match. Entropy and
+    /// allowlists still judge the group.
+    pub whole_match: bool,
     /// Words, one of which has to occur in the text. Their ASCII letters are
     /// lowercase.
     pub keywords: List<Str>,
@@ -422,6 +425,7 @@ impl Rule {
             origin,
             entropy: file.entropy,
             secret_group: file.secret_group,
+            whole_match: false,
             keywords: strings(file.keywords, |word| word.to_ascii_lowercase()),
             allowlists: Cow::Owned(allowlists),
             required: file
@@ -448,6 +452,8 @@ impl Rule {
         if new.secret_group != 0 {
             self.secret_group = new.secret_group;
         }
+        // Another pattern or group says itself where the secret is.
+        self.whole_match &= new.regex.is_none() && new.secret_group == 0;
         self.regex = new.regex.or(self.regex.take());
         self.path = new.path.or(self.path.take());
         self.keywords.to_mut().extend(new.keywords.into_owned());

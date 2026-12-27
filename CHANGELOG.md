@@ -9,6 +9,7 @@ The section of a version becomes the text of its release.
 
 ### Improved
 
+- The found range covers the whole value for every rule.
 - `fake("github-pat", seed())` makes a fake secret when a test runs, so that no file
   has to hold one. It works for all rules, in Rust with the crate
   `secret-filter-fake`, in TypeScript with `@94soon/secret-filter/fake` and in the

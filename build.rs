@@ -27,6 +27,7 @@ struct Classes {
     key: Vec<String>,
     assigned: Vec<String>,
     guess: Vec<String>,
+    whole_match: Vec<String>,
 }
 
 fn main() {
@@ -64,6 +65,7 @@ fn classify(rules: &mut [Rule], classes: &Classes) {
             (false, false, true) => Class::Guess,
             _ => panic!("{CLASSES}: {} needs exactly one class", rule.id),
         };
+        rule.whole_match = listed(&classes.whole_match);
     }
 }
 
@@ -90,7 +92,7 @@ fn rule(rule: &Rule) -> String {
     assert!(rule.required.is_empty(), "{}: no built-in rule may use `required`", rule.id);
     format!(
         "Rule {{ id: {}, description: {}, class: Class::{:?}, origin: Origin::{:?}, regex: {}, \
-         path: {}, entropy: {:?}, secret_group: {}, keywords: {}, allowlists: Cow::Borrowed({}), required: Cow::Borrowed(&[]), \
+         path: {}, entropy: {:?}, secret_group: {}, whole_match: {}, keywords: {}, allowlists: Cow::Borrowed({}), required: Cow::Borrowed(&[]), \
          skip_report: {} }},\n",
         string(&rule.id),
         string(&rule.description),
@@ -100,6 +102,7 @@ fn rule(rule: &Rule) -> String {
         option(&rule.path),
         rule.entropy,
         rule.secret_group,
+        rule.whole_match,
         strings(&rule.keywords),
         allowlists(&rule.allowlists),
         rule.skip_report,

@@ -65,6 +65,10 @@ value = '[A-Za-z0-9]{12,15}'
 text = 'token: new {{ value }}'
 value = '[A-Za-z0-9]{24,40}'
 
+# The Base64 of a token starts with that of the header {"alg":"HS256"}.
+[jwt-base64]
+value = 'ZXlKaGJHY2lPaUpJVXpJMU5pSjku[A-Za-z0-9]{100,160}'
+
 [kubernetes-secret-yaml]
 text = """
 apiVersion: v1
