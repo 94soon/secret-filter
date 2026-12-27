@@ -185,6 +185,7 @@ fn hex(seed: &mut u64, count: usize) -> String {
 
 #[test]
 fn a_digest_and_a_reference_id_are_not_found() {
+    let filter = Filter::builtin();
     for start in 0..200 {
         let seed = &mut start.clone();
         let digest = hex(seed, 64);
@@ -192,7 +193,72 @@ fn a_digest_and_a_reference_id_are_not_found() {
         for text in
             [format!("docker://alpine:3.22@sha256:{digest}"), format!("`credentialsId: '{id}'`,")]
         {
-            assert_eq!(find(&text, &FindOptions::default()), [], "seed {start}");
+            assert_eq!(filter.find(&text, &FindOptions::default()), Ok(vec![]), "seed {start}");
+        }
+    }
+}
+
+#[test]
+fn a_value_keeps_the_origins_of_all_its_rules() {
+    let builtin = Filter::builtin();
+    let acme = with_rule("[[rules]]\nid = 'acme-generic-token'\nregex = 'acme: (\\S+)'");
+    for start in 0..200 {
+        let seed = &mut start.clone();
+        let jwt = format!("eyJ{}.eyJ{}.{}", hex(seed, 10), hex(seed, 20), hex(seed, 43));
+        let key = format!("sk-proj-{}", hex(seed, 40));
+        for value in [jwt, key] {
+            for (filter, before, origin) in
+                [(&builtin, "api_key = ", Origin::Gitleaks), (&acme, "acme: ", Origin::Config)]
+            {
+                let text = format!("{before}{value}");
+                let found = filter.find(&text, &FindOptions::default()).unwrap();
+                for origin in [origin, Origin::SecretFilter] {
+                    let whole = |item: &Found| {
+                        (item.origin, item.start, item.end) == (origin, before.len(), text.len())
+                    };
+                    assert!(found.iter().any(whole), "seed {start}, {before}{origin:?}: {found:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn only_mail_addresses_are_left_behind_a_port() {
+    let filter = Filter::builtin();
+    let find = |text: &str| filter.find(text, &FindOptions::default()).unwrap();
+    for start in 0..50 {
+        let seed = &mut start.clone();
+        let [one, two] = [(); 2].map(|()| hex(seed, 12));
+        for host in ["localhost", "127.0.0.1", "[::1]"] {
+            for sign in ['?', '&'] {
+                let address = format!("redis://{host}:6379{sign}");
+                for name in ["mail", "email", "to", "cc", "from", "user"] {
+                    for text in [
+                        format!("{address}{name}={one}@example.com"),
+                        format!("{address}{name}={one}@example.com,{two}@example.com"),
+                        format!("{address}{name}={one}@example.com&cc={two}@example.com"),
+                    ] {
+                        assert_eq!(find(&text), [], "seed {start}, {host}{sign}{name}");
+                    }
+                }
+                for name in ["password", "pass", "pwd", "auth", "sig", "code"] {
+                    for (text, end) in [
+                        (format!("{address}{name}={one}@{two}"), &one),
+                        (format!("{address}{name}={one}@{two}@example.com"), &two),
+                        (format!("{address}{name}={one}&email={two}@example.com"), &one),
+                        (format!("{address}email=me@example.com&{name}={one}@{two}@a"), &two),
+                    ] {
+                        let start_of_value = text.find(&one).unwrap();
+                        let end = text.find(end.as_str()).unwrap() + end.len();
+                        let found = find(&text);
+                        assert!(
+                            found.iter().any(|f| f.start <= start_of_value && f.end >= end),
+                            "seed {start}, {host}{sign}{name}: {found:?}"
+                        );
+                    }
+                }
+            }
         }
     }
 }

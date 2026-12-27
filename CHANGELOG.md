@@ -9,10 +9,10 @@ The section of a version becomes the text of its release.
 
 ### Breaking
 
-- Fewer texts are masked by mistake: an image with a tag and a digest, more text
-  behind the port of `localhost` or an IP address, a regular expression with a
-  class such as `[:alnum:]` in an address, and a UUID in quotes under a name such
-  as `credentialsId`.
+- Fewer texts are masked by mistake: an image with a tag and a digest, a mail
+  address in a setting such as `email=` right behind the port of `localhost` or an
+  IP address, a regular expression with a class such as `[:alnum:]` in an address,
+  and a UUID in quotes under a name such as `credentialsId`.
 - Masking a value between escaped quotes, as in code inside JSON, keeps the
   backslash of the closing quote, so the JSON can still be read.
 - Code that builds a `Found` has to set its new field `origin`.
@@ -28,6 +28,8 @@ The section of a version becomes the text of its release.
   `filter.excludesPath(path)`.
 - `Found::origin` tells whether a rule comes from gitleaks, from this package or
   from the caller's configuration, or whether the caller asked for the value.
+- `Filter::find` also returns what a rule of gitleaks or of the caller with
+  `generic` in its id found, when a rule of this package found the same value.
 
 ## 0.2.0
 

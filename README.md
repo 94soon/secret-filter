@@ -31,7 +31,7 @@ a release; `Cargo.lock` then holds its commit:
 
 ```toml
 [dependencies]
-secret-filter = { git = "https://github.com/94soon/secret-filter", tag = "v0.3.0" }
+secret-filter = { git = "https://github.com/94soon/secret-filter", tag = "v0.1.0" }
 ```
 
 ## TypeScript
@@ -48,8 +48,8 @@ The package runs in Bun and in Node. Install the file of a release, which needs 
 token:
 
 ```sh
-bun add https://github.com/94soon/secret-filter/releases/download/v0.3.0/94soon-secret-filter-0.3.0.tgz
-npm install https://github.com/94soon/secret-filter/releases/download/v0.3.0/94soon-secret-filter-0.3.0.tgz
+bun add https://github.com/94soon/secret-filter/releases/download/v0.1.0/94soon-secret-filter-0.1.0.tgz
+npm install https://github.com/94soon/secret-filter/releases/download/v0.1.0/94soon-secret-filter-0.1.0.tgz
 ```
 
 `bun.lock` or `package-lock.json` then holds the SHA-512 of the file, and an
@@ -58,7 +58,7 @@ To check that the release workflow built it on the main branch of this
 repository:
 
 ```sh
-gh attestation verify 94soon-secret-filter-0.3.0.tgz --repo 94soon/secret-filter \
+gh attestation verify 94soon-secret-filter-0.1.0.tgz --repo 94soon/secret-filter \
   --signer-workflow 94soon/secret-filter/.github/workflows/release.yml \
   --source-ref refs/heads/main
 ```
@@ -83,7 +83,9 @@ The caller chooses what to do with each class. Blocking a command may call for
 
 The origin says whose rule it is: `Gitleaks`, `SecretFilter`, `Config` for the
 caller's configuration, or `Literal` for a value the caller asked for. A built-in
-rule that the configuration changes under the same id counts as `Config`.
+rule that the configuration changes under the same id counts as `Config`. Rules of
+several origins can find one value. To decide by origin, look at all results of
+`find`: `mask` hands over only the most certain of those that overlap.
 
 A check that could not be finished is an error and never an empty result. This
 happens when the input is larger than 32 MiB, when the search takes longer than
