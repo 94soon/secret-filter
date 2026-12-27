@@ -17,5 +17,9 @@ text = "{user: root, password: «hunter2», port: 3306}"
 rules = { generic-named-value = "guess" }
 
 [[case]]
+text = '''{"code":"login({user:\"bob\",password:\" «3 boats and a lamp\»"})"}'''
+rules = { generic-named-value = "guess" }
+
+[[case]]
 text = '''token_ref="«c13edd7a-6b82-25b2-9c4f-4c4fc44e175e»"rest'''
 rules = { generic-joined-reference-id = "guess" }
