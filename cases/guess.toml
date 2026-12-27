@@ -1,6 +1,10 @@
 # Values that a name nearby or their randomness gives away.
 
 [[case]]
+text = "답에 \"token:\"이라고 적고 password: \"«3 boats and a lamp»\"를 넣습니다"
+rules = { generic-named-value = "guess" }
+
+[[case]]
 text = "2026-05-11 10:00:00 WARN login failed, password: «hunter2», user: app"
 rules = { generic-named-value = "guess" }
 

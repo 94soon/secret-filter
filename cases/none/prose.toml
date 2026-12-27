@@ -7,6 +7,33 @@ text = "Tokens: 1204 in, 388 out"
 text = "The access token expires after 15 minutes. Rotate the secret every month."
 
 [[case]]
+text = "답에 \"token:\"이라고 적힌 글과 표 3개, 그림 2개를 봅니다.\n아래에는 문단 4개가 더 있습니다."
+
+[[case]]
+text = "표에서 \"비밀 token: \"이라고 적힌 칸은 3개, \"secret:\"은 2개, 'password:'는 1개입니다"
+
+[[case]]
+text = "제목은 **\"token:\"**이고 **`secret:`**은 **2번째** 줄입니다"
+
+[[case]]
+text = "| \"token:\" | 글 3개 | \"메모\" |\n| `secret:` | 글 2개 | `그림` |"
+
+[[case]]
+text = "欄に\"password:\"と書かれた文と表3つを見ます。次は\"token:\"、その次は\"表2\"です。"
+
+[[case]]
+text = "“token:” 3개, ‘secret:’ 2개, 「password:」 1개, 『token:』 4개"
+
+[[case]]
+text = "Write \"token:\" and then 3 words, then \"done\". The label ('password:') has 2 words, then 'more'."
+
+[[case]]
+text = "The line starts with `secret:`, then come 3 words and `done`."
+
+[[case]]
+text = '''{"note": "답에 \"token:\"이라고 적힌 글과 표 3개"}'''
+
+[[case]]
 text = "비밀번호 재설정 문의 1958건, token 사용량 12%"
 
 [[case]]
