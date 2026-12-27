@@ -105,6 +105,8 @@ jobs:
           npm pack --pack-destination "$RUNNER_TEMP/package"
           sha256sum "$RUNNER_TEMP"/package/*.tgz | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Test the file
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
         run: |
           sh scripts/test-package.sh "$RUNNER_TEMP"/package/*.tgz
           bash .github/scripts/release.sh check "$RUNNER_TEMP"/package/*.tgz
