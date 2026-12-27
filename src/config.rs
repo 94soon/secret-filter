@@ -568,12 +568,17 @@ pub(crate) fn alternation(patterns: &[String]) -> Str {
 /// the format of gitleaks, in bytes.
 pub(crate) const PATTERN_LIMIT: usize = 64 << 20;
 
-/// Compiles a translated pattern. The limits bound the memory of one rule.
+/// Compiles a translated pattern. The limits bound the memory of one rule. A search
+/// can fill its cache whatever the size of the pattern, so the cache of a rule file
+/// with many rules has to be small.
 pub(crate) fn compile(
     pattern: &str,
     size_limit: usize,
 ) -> Result<regex::bytes::Regex, regex::Error> {
-    regex::bytes::RegexBuilder::new(pattern).size_limit(size_limit).dfa_size_limit(2 << 20).build()
+    regex::bytes::RegexBuilder::new(pattern)
+        .size_limit(size_limit)
+        .dfa_size_limit(size_limit >> 5)
+        .build()
 }
 
 fn capture_groups(pattern: &str) -> usize {

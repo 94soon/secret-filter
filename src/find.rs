@@ -45,7 +45,8 @@ pub struct FindOptions<'a> {
     pub honor_allow_comments: bool,
     /// How long the search may take. The clock is read between two searches of
     /// one rule, so a call can take a little longer than this. With a slow rule of
-    /// the caller it can take much longer in a large text. Such rules show in
+    /// the caller it can take much longer in a large text: the slowest rule that a
+    /// rule file can have goes on for some seconds in 1 MB. Such rules show in
     /// [`Filter::time_rules`].
     pub time_limit: Duration,
 }
@@ -93,7 +94,7 @@ pub struct Found {
     /// byte of the whole encoded value.
     pub start: usize,
     /// The byte after the secret. It equals `start` when the rule judged only
-    /// [`FindOptions::path`].
+    /// [`FindOptions::path`], and when it matched nothing but line breaks.
     pub end: usize,
     /// The line of `start`, counted from 1.
     pub line: usize,
@@ -199,8 +200,12 @@ impl Filter {
     /// Measures how long [`Filter::find`] takes with each rule alone.
     ///
     /// Use it to check a rule file before you accept it, and to name the rule that
-    /// is too slow or finds too much. Pass a text like those you will search, and
-    /// as long. The result has the order of the file.
+    /// is too slow or finds too much. The result has the order of the file.
+    ///
+    /// The time depends on the text. Pass one that is as long as those you will
+    /// search and has many places where a match could begin, such as many of the
+    /// letters that the rules look for. [`Filter::find`] can take the sum of the
+    /// times.
     ///
     /// Each rule searches the text even if none of its keywords occurs there, so
     /// that its cost shows. It gets the whole [`FindOptions::time_limit`] for
@@ -220,18 +225,18 @@ impl Filter {
     ///     version = 1
     ///     rules = [
     ///       { id = 'customer-number', regex = '\bCUST-[0-9]{6}\b' },
-    ///       { id = 'too-large', regex = '(\pL{1000}){1000}' },
+    ///       { id = 'any-letter', regex = '[a-zA-Z]' },
     ///     ]
     ///     ",
     /// )?;
-    /// let text = "A text like those of the program. ".repeat(1200);
+    /// let text = "Orders of CUST-123456 and CUST-12345. ".repeat(6000);
     /// let times = filter.time_rules(&text, &FindOptions::default());
     /// let refused: Vec<_> = times
     ///     .iter()
     ///     .filter(|item| item.error.is_some() || item.time > Duration::from_secs(1))
     ///     .map(|item| &*item.rule)
     ///     .collect();
-    /// assert_eq!(refused, ["too-large"]);
+    /// assert_eq!(refused, ["any-letter"]);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn time_rules(&self, input: impl AsRef<[u8]>, options: &FindOptions) -> Vec<RuleTime> {
@@ -476,6 +481,7 @@ impl Search<'_> {
         secret: &[u8],
     ) -> Result<bool, FindError> {
         for list in lists {
+            self.deadline.check()?;
             let regex = || -> Result<bool, FindError> {
                 let Some(pattern) = &list.regexes else { return Ok(false) };
                 let target = match list.target {

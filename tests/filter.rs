@@ -248,8 +248,6 @@ fn a_rule_file_does_not_change_what_the_built_in_rules_find() {
     assert_eq!(mask(whole_text), "<Key>");
 
     // The caller has the findings of the built-in rules when the other call fails.
-    let too_large = company(r"regex = '(\pL{1000}){1000}'");
-    assert_eq!(too_large, Err(FindError::RuleTooLarge("url-login".into())));
     let too_many = Filter::from_rule_file("version = 1\n[[rules]]\nid = 'a'\nregex = '.'").unwrap();
     assert_eq!(too_many.find("a".repeat(200_000), &options), Err(FindError::TooManyFindings));
 }

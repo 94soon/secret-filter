@@ -96,3 +96,34 @@ fn an_error_lists_the_lines() {
         "{shown}"
     );
 }
+
+#[test]
+fn a_file_above_a_limit_is_refused() {
+    let issues = |file: &str| match Filter::from_rule_file(file) {
+        Ok(_) => Vec::new(),
+        Err(e) => e.issues().iter().map(|issue| (issue.line, issue.message.clone())).collect(),
+    };
+    let rules = |count: usize, regex: &str| -> String {
+        let rule = |i| format!("[[rules]]\nid = '{i}'\nregex = '{regex}'\n");
+        "version = 1\n".to_owned() + &(0..count).map(rule).collect::<String>()
+    };
+
+    let padded = |len: usize| "version = 1\n".to_owned() + &"#".repeat(len - 12);
+    assert_eq!(issues(&padded(262_144)), []);
+    let message = "the file has 262145 bytes, the limit is 262144";
+    assert_eq!(issues(&padded(262_145)), [(1, message.to_owned())]);
+
+    assert_eq!(issues(&rules(300, "a")), []);
+    let message = "the file has more than 300 rules and allowlists";
+    assert_eq!(issues(&rules(302, "a")), [(902, message.to_owned())]);
+    let allowlists = "[[rules.allowlists]]\nstopwords = ['a']\n".repeat(300);
+    assert_eq!(issues(&(rules(1, "a") + &allowlists)), [(603, message.to_owned())]);
+
+    assert_eq!(issues(&rules(200, "[a-z]{100}")), []);
+    let message = "the regular expressions of the file are too large together, \
+                   the limit is 20000 parts";
+    assert_eq!(issues(&rules(202, "[a-z]{100}")), [(604, message.to_owned())]);
+
+    assert_eq!(issues(&"a = 1\n".repeat(1_000)).len(), 100);
+    assert_eq!(issues(&rules(200, "a*")).len(), 100);
+}

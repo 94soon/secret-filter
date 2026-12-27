@@ -8,10 +8,9 @@ use crate::config::{self, Class, ConfigError, List, Origin, Rules, Str, Target};
 use crate::find::FindError;
 use crate::rule_file::{self, RuleFileError};
 
-/// The largest compiled pattern of a rule file, in bytes. Every built-in pattern
-/// is smaller. The worst patterns of this size search 40 KB in some 20 ms, those
-/// of twice the size in almost a second.
-const RULE_FILE_PATTERN_LIMIT: usize = 1 << 20;
+/// The largest compiled pattern of a rule file, in bytes. The reader refuses
+/// patterns long before they reach it, by their number of parts.
+const RULE_FILE_PATTERN_LIMIT: usize = 4 << 20;
 
 mod builtin {
     use crate::config::{Allowlist, Class, Origin, Rule, Target};
@@ -249,16 +248,17 @@ impl Filter {
     /// A finding has the origin [`Origin::RuleFile`]. Its `name` is the
     /// `description` of the rule, or the id of a rule without one.
     ///
-    /// How long a rule takes depends on its regular expression. Measure the rules
-    /// with [`Filter::time_rules`] before you accept a file. A regular expression
-    /// that is too large to compile shows there too, not in the error here.
+    /// The README also lists the limits for the size of a file and of a regular
+    /// expression. No rule within them is too large for a search. How long a rule
+    /// takes depends on its regular expression and on the text. Measure the rules
+    /// with [`Filter::time_rules`] before you accept a file.
     ///
     /// [README]: https://github.com/94soon/secret-filter#rule-files
     ///
     /// # Errors
     ///
-    /// The error lists everything that is wrong with the file, with the lines. For
-    /// text that is not TOML it lists only what breaks the syntax.
+    /// The error lists what is wrong with the file, with the lines, up to 100
+    /// issues. For text that is not TOML it lists only what breaks the syntax.
     ///
     /// # Examples
     ///

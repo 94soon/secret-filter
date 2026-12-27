@@ -2,7 +2,7 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use secret_filter::{Filter, FindOptions};
+use secret_filter::{Filter, FindError, FindOptions};
 
 fuzz_target!(|toml: &str| {
     let layers: Vec<&str> = toml.split("\n---\n").collect();
@@ -11,6 +11,7 @@ fuzz_target!(|toml: &str| {
         let _ = filter.excludes_path("src");
     }
     if let Ok(filter) = Filter::from_rule_file(&format!("version = 1\n{toml}")) {
-        let _ = filter.find(toml, &FindOptions::default());
+        let result = filter.find(toml, &FindOptions::default());
+        assert!(!matches!(result, Err(FindError::RuleTooLarge(_))), "{result:?}");
     }
 });

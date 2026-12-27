@@ -157,7 +157,7 @@ describe("a rule file", () => {
         version = 1
         rules = [
           { id = "quick", regex = 'CUST-[0-9]{6}' },
-          { id = "slow", regex = '([^a]{0,9}[a-z]{0,9}){90}#' },
+          { id = "slow", regex = '.{0,400}#' },
           { id = "wide", regex = '[a-z]' },
         ]
       `,
@@ -166,6 +166,22 @@ describe("a rule file", () => {
     expect(times).toMatchObject([{ rule: "quick" }, { rule: "slow" }, { rule: "wide", error: "TOO_MANY_FINDINGS" }]);
     expect(times[0]).not.toHaveProperty("error");
     expect(times[1]!.timeMs).toBeGreaterThan(5 * times[0]!.timeMs);
+  });
+
+  test("has no rule that takes a second for 40 KB", () => {
+    let state = 1;
+    const letter = () => {
+      state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
+      return state >>> 31 ? "a" : "b";
+    };
+    const text = Array.from({ length: 40_000 }, letter).join("");
+    for (const regex of ["[ab]{0,490}c", ".{0,490}c", "a.{0,490}c", "a.{490}c"]) {
+      const company = new Filter({ ruleFile: `version = 1\nrules = [{ id = "a", regex = '${regex}' }]` });
+      expect(company.timeRules(text)[0]!.timeMs).toBeLessThan(1_000);
+      expect(company.timeRules(text, { timeLimitMs: 1 })[0]!.timeMs).toBeLessThan(1_000);
+    }
+    const large = errorOf(() => new Filter({ ruleFile: `version = 1\nrules = [{ id = "a", regex = '[ab]{0,9359}c' }]` }));
+    expect(large?.code).toBe("RULE_FILE");
   });
 
   test("is refused when it is not a string", () => {
