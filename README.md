@@ -137,7 +137,10 @@ let builtin = Filter::builtin();
 let company = Filter::from_rule_file(&toml)?;
 
 let mut found = builtin.find(text, &options)?;
-found.extend(company.find(text, &options)?);
+match company.find(text, &options) {
+    Ok(more) => found.extend(more),
+    Err(e) => eprintln!("not checked with the rule file: {e}"),
+}
 let masked = builtin.mask(text, &found, |item| format!("[{}]", item.name));
 ```
 
@@ -145,14 +148,23 @@ let masked = builtin.mask(text, &found, |item| format!("[{}]", item.name));
 const builtin = new Filter();
 const company = new Filter({ ruleFile: toml });
 
-const found = [...builtin.find(text), ...company.find(text)];
+const found = builtin.find(text);
+try {
+  found.push(...company.find(text));
+} catch (error) {
+  console.error("not checked with the rule file:", error);
+}
 const masked = builtin.mask(text, found, (item) => `[${item.name}]`);
 ```
 
 A rule file can only add findings. It cannot change or switch off a built-in
-rule, and a rule may have the id of a built-in one: both apply. If the search with
-the rule file fails, you still have the findings of the built-in rules. Where a
-secret and personal data overlap, `mask` treats the place as a secret.
+rule, and a rule may have the id of a built-in one: both apply. Where a secret and
+personal data overlap, `mask` treats the place as a secret.
+
+The examples handle an error of the second search on its own, so that the findings
+of the built-in rules are not lost. Such an error does not mean that the rule file
+found nothing. The text may still hold what its rules look for, so decide whether
+your program can go on with it.
 
 ### Fields
 
@@ -160,9 +172,9 @@ secret and personal data overlap, `mask` treats the place as a secret.
 
 | Field | What it means |
 |---|---|
-| `id` | The name of the rule. Required, and used only once in the file. |
+| `id` | The name of the rule. Required, and used only once in the file. One line of text without control characters. |
 | `regex` | What to find, in the [syntax of Go](https://pkg.go.dev/regexp/syntax). Required. It must not match an empty text. |
-| `description` | What the rule finds, in words. A finding has it as its `name`. Without it, the name is the `id`. |
+| `description` | What the rule finds, in one line of text. A finding has it as its `name`. Without it, the name is the `id`. |
 | `class` | `"key"` (the default), `"assigned"`, `"guess"` or `"personal"`. |
 | `keywords` | The rule is tried only on a text with one of these words. The case of ASCII letters does not matter. This saves time. |
 | `secretGroup` | The number of the group in `regex` that is the value. Without it, the first group that is not empty counts, or the whole match if there is none. |
@@ -173,9 +185,9 @@ Each `[[rules.allowlists]]` entry has at least one of the first three fields:
 
 | Field | What it means |
 |---|---|
-| `regexes` | Regular expressions. One of them has to match. |
+| `regexes` | Regular expressions. One of them has to match. None may match an empty text, because it would match every value. |
 | `stopwords` | Words. The value has to contain one of them, in any case. |
-| `paths` | Regular expressions for the path of the text, if the caller passes one. |
+| `paths` | Regular expressions for the path of the text, if the caller passes one. None may match an empty text. |
 | `regexTarget` | What `regexes` look at: `"secret"` for the value (the default), `"match"` for the whole match, or `"line"`. |
 | `condition` | `"OR"` (the default) if one of the first three fields is enough, `"AND"` if all that are there have to agree. |
 | `description` | A note for the reader of the file. |
@@ -185,16 +197,35 @@ error lists all of them at once, each with its line: `RuleFileError::issues` in
 Rust, and `issues` of the `SecretFilterError` in TypeScript. If the file is not
 valid TOML, only the places that break the syntax are listed.
 
+### Limits
+
+A file above one of these limits is refused with an error. A hundred ordinary rules
+stay far below them.
+
+| What | Limit |
+|---|---|
+| The file | 256 KiB |
+| Rules and allowlists together | 300 |
+| One regular expression | 500 parts |
+| All regular expressions together | 20,000 parts |
+| Issues that an error lists | 100 |
+
+The parts of a regular expression are its characters, classes and assertions, with
+every repetition written out: `\bacme_[0-9a-z]{32}\b` has 39. A Unicode class such
+as `\pL` counts as 80, and a group that captures adds 20. The `regexes` of one
+allowlist count as one regular expression, and so do its `paths`.
+
 ### Check a file before you accept it
 
-Some regular expressions are slow, mostly those that repeat a large part many
-times. `time_rules` searches a text with each rule alone, so that you can refuse
-the file and name the rule:
+A regular expression within the limits can still be slow, mostly one that starts
+with a common letter and repeats a large part many times, such as `a.{0,400}#`.
+`time_rules` searches a text with each rule alone, so that you can refuse the file
+and name the rule:
 
 ```rust
 for item in company.time_rules(sample, &options) {
     if item.error.is_some() || item.time > limit {
-        println!("the rule {} is too slow, too large or finds too much", item.rule);
+        println!("the rule {} is too slow or finds too much", item.rule);
     }
 }
 ```
@@ -203,8 +234,21 @@ for item in company.time_rules(sample, &options) {
 const refused = company.timeRules(sample).filter((item) => item.error || item.timeMs > limit);
 ```
 
-Take a sample like the texts you will search, and as long. To see what a rule
-finds, search the sample with `find`.
+The time depends on the text as much as on the rule. Take a sample as long as the
+texts you will search, with many places where a match could begin: many `a` for the
+rule above. An allowlist takes time only where its rule finds something. A search
+with all rules can take the sum of the times. To see what a rule finds, search the
+sample with `find`.
+
+The slowest rules within the limits took this long on an Apple M5 Max:
+
+| Text | Ordinary rule | Slowest rule in Rust | Slowest rule in WebAssembly |
+|---|---|---|---|
+| 40 KB | up to 1 ms | 0.2 s | 0.2 to 0.4 s |
+| 1 MB | up to 4 ms | 5 s | 5 to 6 s |
+
+The time limit is not checked while a rule looks for its next match, so a search
+can go on for as long as this after the limit.
 
 ### Test your program
 

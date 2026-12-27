@@ -19,9 +19,10 @@ The section of a version becomes the text of its release.
 - `Filter::from_rule_file` reads a [rule file](README.md#rule-files) with the keys
   and the personal data of an organization. It makes a filter of its own, so the
   file can only add to the built-in rules. An error lists everything that is wrong
-  with the file, with the lines.
+  with the file, with the lines. The size of a file and of its regular expressions
+  has [limits](README.md#limits).
 - `Filter::time_rules` tells how long each rule takes, to name one that is too
-  slow, too large or finds too much.
+  slow or finds too much.
 - Both are in the TypeScript package too: `new Filter({ ruleFile })` and
   `filter.timeRules(text)`.
 - `RULE_FILE_EXAMPLES`, or `@94soon/secret-filter/rule-file-examples.json`, has
@@ -29,6 +30,9 @@ The section of a version becomes the text of its release.
 
 ### Other
 
+- The TypeScript package reads a surrogate without its partner in a configuration,
+  an option or a finding as U+FFFD, as it does in a text. Before, it stopped with an
+  error of WebAssembly.
 - The TypeScript package is on npm: `npm install @94soon/secret-filter` or
   `bun add @94soon/secret-filter`.
 
