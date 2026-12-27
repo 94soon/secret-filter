@@ -7,6 +7,15 @@ The section of a version becomes the text of its release.
 
 ## Unreleased
 
+### Improved
+
+- `fake("github-pat", seed())` makes a fake secret when a test runs, so that no file
+  has to hold one. It works for all rules, in Rust with the crate
+  `secret-filter-fake`, in TypeScript with `@94soon/secret-filter/fake` and in the
+  shell with the program `secret-filter-fake`.
+
+## 0.3.0
+
 ### Breaking
 
 - Fewer texts are masked by mistake: an image with a tag and a digest, a mail
@@ -30,10 +39,6 @@ The section of a version becomes the text of its release.
   from the caller's configuration, or whether the caller asked for the value.
 - `Filter::find` also returns what a rule of gitleaks or of the caller with
   `generic` in its id found, when a rule of this package found the same value.
-- `fake("github-pat", seed())` makes a fake secret when a test runs, so that no file
-  has to hold one. It works for all rules, in Rust with the crate
-  `secret-filter-fake`, in TypeScript with `@94soon/secret-filter/fake` and in the
-  shell with the program `secret-filter-fake`.
 
 ### Other
 
