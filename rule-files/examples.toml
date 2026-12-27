@@ -230,16 +230,23 @@ regex = 'two'
 id = ""
 description = ""
 regex = 'three'
+
+[[rules]]
+id = "\u200b\u2060"
+description = "turned \u202e around"
+regex = 'four'
 '''
 issues = [
   { line = 2, message = '`two\nlines` is unknown, a rule file has version and rules' },
-  { line = 5, message = "`id` has to be one line of text, not blank and without control characters" },
-  { line = 6, message = "`description` has to be one line of text, not blank and without control characters" },
-  { line = 10, message = "`id` has to be one line of text, not blank and without control characters" },
-  { line = 11, message = "`description` has to be one line of text, not blank and without control characters" },
+  { line = 5, message = "`id` has to be one line of visible text without control characters" },
+  { line = 6, message = "`description` has to be one line of visible text without control characters" },
+  { line = 10, message = "`id` has to be one line of visible text without control characters" },
+  { line = 11, message = "`description` has to be one line of visible text without control characters" },
   { line = 13, message = '`\r` is unknown, a rule has id, description, regex, secretGroup, keywords, entropy, class and allowlists' },
-  { line = 16, message = "`id` has to be one line of text, not blank and without control characters" },
-  { line = 17, message = "`description` has to be one line of text, not blank and without control characters" },
+  { line = 16, message = "`id` has to be one line of visible text without control characters" },
+  { line = 17, message = "`description` has to be one line of visible text without control characters" },
+  { line = 21, message = "`id` has to be one line of visible text without control characters" },
+  { line = 22, message = "`description` has to be one line of visible text without control characters" },
 ]
 
 [[examples]]
@@ -339,7 +346,7 @@ allowlists = [
 '''
 issues = [
   { line = 1, message = "`version` has to be 1" },
-  { line = 5, message = "`description` has to be one line of text, not blank and without control characters" },
+  { line = 5, message = "`description` has to be one line of visible text without control characters" },
   { line = 7, message = "`secretGroup` has to be at most 1, the number of groups in `regex`" },
   { line = 8, message = "`keywords` has to be a list that is not empty" },
   { line = 9, message = "`entropy` has to be a number, 0 or larger" },

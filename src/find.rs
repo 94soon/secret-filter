@@ -321,8 +321,10 @@ impl Search<'_> {
             }
         }
         if use_rules {
-            let candidates =
-                self.only.map_or_else(|| self.filter.candidates(text), |index| vec![index]);
+            let candidates = match self.only {
+                Some(index) => vec![index],
+                None => self.filter.candidates(text, &self.deadline)?,
+            };
             for index in candidates {
                 if !self.filter.rules[index].skip_report {
                     self.rule(index, text, hits)?;

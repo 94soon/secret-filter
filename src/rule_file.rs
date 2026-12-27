@@ -14,7 +14,7 @@ use regex_syntax::hir::Hir;
 use toml::Spanned;
 use toml::de::{DeTable, DeValue};
 
-use crate::config::{self, Allowlist, Class, Origin, Rule, Rules, Str, Target};
+use crate::config::{self, Allowlist, Class, List, Origin, Rule, Rules, Str, Target};
 use crate::syntax;
 
 /// The reason why a rule file was not accepted: everything that is wrong with it, up
@@ -76,13 +76,18 @@ const MAX_TABLES: usize = 300;
 const MAX_ISSUES: usize = 100;
 
 /// The largest regular expression, in [`parts`]. The time of a search and the
-/// memory grow with it. No shape that was tried takes longer than half a second for
-/// 40 KB in WebAssembly.
+/// memory grow with it. With no shape that was tried does the search for the next
+/// match take longer than half a second in 40 KB in WebAssembly. A call can pass its
+/// time limit by that much. It can search many times until then.
 const MAX_PARTS: usize = 500;
 
 /// The sum of the [`parts`] of all regular expressions in a file. It keeps the
 /// memory of a filter near 100 MB.
 const MAX_FILE_PARTS: usize = 20_000;
+
+/// How many keywords and stopwords a file can have together. All of them can match
+/// at one place of a text.
+const MAX_WORDS: usize = 5_000;
 
 type Value<'t> = Spanned<DeValue<'t>>;
 
@@ -98,6 +103,7 @@ pub(crate) fn read(toml: &str) -> Result<Rules, RuleFileError> {
         id_lines: HashMap::new(),
         tables: 0,
         parts: 0,
+        words: 0,
     };
     for e in errors {
         reader.report(e.span().map_or(0, |span| span.start), e.message());
@@ -166,6 +172,8 @@ struct Reader {
     tables: usize,
     /// The sum of the [`parts`] so far.
     parts: usize,
+    /// How many keywords and stopwords there are so far.
+    words: usize,
 }
 
 impl<'t> Reader {
@@ -250,8 +258,7 @@ impl<'t> Reader {
                     rule.secret_group = self.integer(what, value).unwrap_or_default();
                 }
                 "keywords" => {
-                    let words = self.list(what, value, Self::string);
-                    rule.keywords = config::strings(words, |word| word.to_ascii_lowercase());
+                    rule.keywords = self.words(what, value, |word| word.to_ascii_lowercase());
                 }
                 "entropy" => rule.entropy = self.number(what, value).unwrap_or_default(),
                 "class" => {
@@ -320,8 +327,7 @@ impl<'t> Reader {
                 "regexes" => allowlist.regexes = Some(self.regexes(what, value)),
                 "paths" => allowlist.paths = Some(self.regexes(what, value)),
                 "stopwords" => {
-                    let words = self.list(what, value, Self::string);
-                    allowlist.stopwords = config::strings(words, |word| word.to_lowercase());
+                    allowlist.stopwords = self.words(what, value, |word| word.to_lowercase());
                 }
                 _ => self.report(
                     key.span().start,
@@ -370,12 +376,26 @@ impl<'t> Reader {
         self.expect(what, value, text, "a string that is not empty")
     }
 
+    /// Reads a list of words. One that comes again counts once.
+    fn words(&mut self, what: &str, value: &Value<'t>, normalize: fn(&str) -> String) -> List<Str> {
+        let words = self.list(what, value, Self::string);
+        let mut words: Vec<String> = words.iter().map(|word| normalize(word)).collect();
+        words.sort_unstable();
+        words.dedup();
+        let before = self.words;
+        self.words += words.len();
+        if before <= MAX_WORDS && self.words > MAX_WORDS {
+            let message = format!("the file has more than {MAX_WORDS} keywords and stopwords");
+            self.report(value.span().start, message);
+        }
+        words.into_iter().map(Str::from).collect()
+    }
+
     /// Reads a string that a program shows, for example in place of a value.
     fn name(&mut self, what: &str, value: &Value<'t>) -> Option<String> {
-        let breaks = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
         let text = value.get_ref().as_str();
-        let text = text.filter(|text| !text.trim().is_empty() && !text.contains(breaks));
-        let expected = "one line of text, not blank and without control characters";
+        let text = text.filter(|text| !text.chars().all(is_blank) && !text.contains(is_control));
+        let expected = "one line of visible text without control characters";
         self.expect(what, value, text.map(str::to_owned), expected)
     }
 
@@ -465,6 +485,28 @@ impl<'t> Reader {
         }
         joined
     }
+}
+
+/// Whether a character breaks a line, controls a terminal or turns the direction of
+/// the text.
+fn is_control(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}')
+        || matches!(c, '\u{2066}'..='\u{2069}')
+}
+
+/// Whether a character shows nothing: white space, and what Unicode calls
+/// `Default_Ignorable_Code_Point`. Among visible ones they can have a meaning, as in
+/// an emoji.
+fn is_blank(c: char) -> bool {
+    c.is_whitespace()
+        || matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}')
+        || matches!(c, '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}')
+        || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}')
+        || matches!(c, '\u{2060}'..='\u{206f}' | '\u{2800}' | '\u{3164}')
+        || matches!(c, '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{ffa0}')
+        || matches!(c, '\u{fff0}'..='\u{fff8}' | '\u{1bca0}'..='\u{1bca3}')
+        || matches!(c, '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
 }
 
 /// How a message calls a field. The name can have any character.

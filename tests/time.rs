@@ -114,22 +114,54 @@ fn a_rule_file_is_read_within_a_second() {
         let rule = |i| format!("[[rules]]\nid = '{i}'\nregex = '{regex}'\n");
         (0..300).map(rule).collect::<String>()
     };
-    for (name, file) in [
-        ("fields that are unknown", fields(20_000)),
-        ("far too many of them", fields(300_000)),
-        ("lines that are no TOML", "a\n".repeat(100_000)),
-        ("large classes", rules(r"(?i)\pL")),
+    let keywords =
+        |words: &str| format!("rules = [{{ id = 'a', regex = 'a', keywords = [{words}] }}]");
+    let long_words: String = (0..5_000).map(|i| format!("'{i:045}',")).collect();
+    for (name, accepted, file) in [
+        ("fields that are unknown", false, fields(20_000)),
+        ("far too many of them", false, fields(300_000)),
+        ("lines that are no TOML", false, "a\n".repeat(100_000)),
+        ("large classes", false, rules(r"(?i)\pL")),
         (
             "one long regular expression",
+            false,
             format!("rules = [{{ regex = '{}' }}]", r"(?i)\pL".repeat(35_000)),
         ),
-        ("keywords", format!("rules = [{{ keywords = [{}] }}]", "'abcdefg',".repeat(20_000))),
+        ("one keyword again and again", true, keywords(&"'a',".repeat(60_000))),
+        ("many long keywords", true, keywords(&long_words)),
+        ("one long keyword", true, keywords(&format!("'{}'", "ab".repeat(130_000)))),
     ] {
         let start = Instant::now();
-        let _ = Filter::from_rule_file(&format!("version = 1\n{file}"));
+        let result = Filter::from_rule_file(&format!("version = 1\n{file}"));
         let took = start.elapsed();
         println!("{took:>12.1?}  {name}");
         assert!(took < A_SECOND, "{name}: {took:?}");
+        assert_eq!(result.is_ok(), accepted, "{name}: {:?}", result.err());
+    }
+}
+
+#[test]
+fn keywords_that_match_everywhere_keep_the_time_limit() {
+    let same =
+        format!("[[rules]]\nid = 'same'\nregex = 'b'\nkeywords = [{}]\n", "'a',".repeat(60_000));
+    // Sixteen words match at each place, for every one of 300 rules.
+    let words: Vec<String> = (1..=16).map(|len| format!("'{}'", "a".repeat(len))).collect();
+    let words = words.join(",");
+    let different: String = (0..300)
+        .map(|i| format!("[[rules]]\nid = '{i}'\nregex = 'b'\nkeywords = [{words}]\n"))
+        .collect();
+    let text = "a".repeat(1_000_000);
+    for (name, rules) in [("same", same), ("different", different)] {
+        let filter = Filter::from_rule_file(&format!("version = 1\n{rules}")).unwrap();
+        for text in [&text[..40_000], &text] {
+            let time_limit = Duration::from_millis(50);
+            let start = Instant::now();
+            let result = filter.find(text, &FindOptions { time_limit, ..Default::default() });
+            let took = start.elapsed();
+            println!("{took:>12.1?}  {name}, {} bytes: {result:?}", text.len());
+            assert!(result == Ok(Vec::new()) || result == Err(FindError::TimeLimit), "{result:?}");
+            assert!(took < A_SECOND, "{name}, {} bytes: {took:?}", text.len());
+        }
     }
 }
 

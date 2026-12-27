@@ -172,9 +172,9 @@ your program can go on with it.
 
 | Field | What it means |
 |---|---|
-| `id` | The name of the rule. Required, and used only once in the file. One line of text without control characters. |
+| `id` | The name of the rule. Required, and used only once in the file. One line of visible text without control characters, which include those that turn the direction of the text. |
 | `regex` | What to find, in the [syntax of Go](https://pkg.go.dev/regexp/syntax). Required. It must not match an empty text. |
-| `description` | What the rule finds, in one line of text. A finding has it as its `name`. Without it, the name is the `id`. |
+| `description` | What the rule finds, in one line of text like that of `id`. A finding has it as its `name`. Without it, the name is the `id`. |
 | `class` | `"key"` (the default), `"assigned"`, `"guess"` or `"personal"`. |
 | `keywords` | The rule is tried only on a text with one of these words. The case of ASCII letters does not matter. This saves time. |
 | `secretGroup` | The number of the group in `regex` that is the value. Without it, the first group that is not empty counts, or the whole match if there is none. |
@@ -200,7 +200,7 @@ valid TOML, only the places that break the syntax are listed.
 ### Limits
 
 A file above one of these limits is refused with an error. A hundred ordinary rules
-stay far below them.
+fit, also with an allowlist for each.
 
 | What | Limit |
 |---|---|
@@ -208,8 +208,10 @@ stay far below them.
 | Rules and allowlists together | 300 |
 | One regular expression | 500 parts |
 | All regular expressions together | 20,000 parts |
+| Keywords and stopwords together | 5,000 |
 
-An error lists the first 100 issues at most.
+An error lists the first 100 issues at most. A word that comes again in the same
+list counts once.
 
 The parts of a regular expression are its characters, classes and assertions, with
 every repetition written out: `\bacme_[0-9a-z]{32}\b` has 39. A Unicode class such
@@ -238,18 +240,21 @@ const refused = company.timeRules(sample).filter((item) => item.error || item.ti
 The time depends on the text as much as on the rule. Take a sample as long as the
 texts you will search, with many places where a match could begin: many `a` for the
 rule above. An allowlist takes time only where its rule finds something. A search
-with all rules can take the sum of the times. To see what a rule finds, search the
-sample with `find`.
+with all rules can take the sum of the times. The search for the keywords comes on
+top and is not measured. To see what a rule finds, search the sample with `find`.
 
-The slowest rules within the limits took this long on an Apple M5 Max:
+A rule looks for one match after the other. The time limit is checked between them,
+but not while it looks for the next one. So the time to look for one match is also
+how far a call can pass its time limit. On an Apple M5 Max it was at most:
 
 | Text | Ordinary rule | Slowest rule in Rust | Slowest rule in WebAssembly |
 |---|---|---|---|
-| 40 KB | up to 1 ms | 0.2 s | 0.2 to 0.4 s |
-| 1 MB | up to 4 ms | 5 s | 5 to 6 s |
+| 40 KB | 1 ms | 0.3 s | 0.5 s |
+| 1 MB | 4 ms | 5 s | 6 s |
 
-The time limit is not checked while a rule looks for its next match, so a search
-can go on for as long as this after the limit.
+This is not the time of a whole `find`. A slow rule that matches often looks for a
+match many times, and a text with encoded parts is searched again after each
+decoding. Then `find` can take up to the time limit, even for 40 KB.
 
 ### Test your program
 

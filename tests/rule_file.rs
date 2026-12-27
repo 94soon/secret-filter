@@ -87,6 +87,14 @@ fn only_a_rule_file_can_have_personal_data() {
 }
 
 #[test]
+fn a_name_can_have_invisible_characters_among_visible_ones() {
+    let name = "가족 👨\u{200d}👩\u{200d}👧 ❤\u{fe0f}";
+    let file = format!("version = 1\n[[rules]]\nid = '{name}'\nregex = 'a'");
+    let found = Filter::from_rule_file(&file).unwrap().find("a", &FindOptions::default());
+    assert_eq!(found.unwrap()[0].name, name);
+}
+
+#[test]
 fn an_error_lists_the_lines() {
     let error =
         Filter::from_rule_file("version = 1\n[[rules]]\nid = 'a'\n\nname = 'b'").unwrap_err();
@@ -123,6 +131,18 @@ fn a_file_above_a_limit_is_refused() {
     let message = "the regular expressions of the file are too large together, \
                    the limit is 20000 parts";
     assert_eq!(issues(&rules(202, "[a-z]{100}")), [(604, message.to_owned())]);
+
+    let words = |count: usize| (0..count).map(|i| format!("'w{i}',")).collect::<String>();
+    let with_words = |keywords: &str, stopwords: &str| {
+        rules(1, "a")
+            + &format!("keywords = [{keywords}]\n[[rules.allowlists]]\nstopwords = [{stopwords}]")
+    };
+    let message = "the file has more than 5000 keywords and stopwords";
+    assert_eq!(issues(&with_words(&words(3_000), &words(2_000))), []);
+    assert_eq!(issues(&with_words(&words(3_000), &words(2_001))), [(5, message.to_owned())]);
+    assert_eq!(issues(&with_words(&words(5_001), &words(5_001))), [(7, message.to_owned())]);
+    let repeated = "'a','A',".repeat(15_000);
+    assert_eq!(issues(&with_words(&repeated, &repeated)), []);
 
     assert_eq!(issues(&"a = 1\n".repeat(1_000)).len(), 100);
     assert_eq!(issues(&rules(200, "a*")).len(), 100);

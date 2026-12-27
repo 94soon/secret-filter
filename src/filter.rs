@@ -4,6 +4,7 @@ use std::sync::OnceLock;
 use aho_corasick::{AhoCorasick, AhoCorasickBuilder, AhoCorasickKind};
 use regex::bytes::Regex;
 
+use crate::clock::Deadline;
 use crate::config::{self, Class, ConfigError, List, Origin, Rules, Str, Target};
 use crate::find::FindError;
 use crate::rule_file::{self, RuleFileError};
@@ -398,12 +399,20 @@ impl Filter {
 
     /// The rules that can match `text`: those with a word in it, and those
     /// without words.
-    pub(crate) fn candidates(&self, text: &[u8]) -> Vec<usize> {
+    pub(crate) fn candidates(
+        &self,
+        text: &[u8],
+        deadline: &Deadline,
+    ) -> Result<Vec<usize>, FindError> {
         let mut candidate: Vec<bool> = self.rules.iter().map(|rule| !rule.has_keywords).collect();
-        for word in self.keywords.find_overlapping_iter(text) {
+        for (count, word) in self.keywords.find_overlapping_iter(text).enumerate() {
+            // Reading the clock costs more than finding a word.
+            if count % 1000 == 0 {
+                deadline.check()?;
+            }
             candidate[self.keyword_rules[word.pattern()]] = true;
         }
-        (0..candidate.len()).filter(|&index| candidate[index]).collect()
+        Ok((0..candidate.len()).filter(|&index| candidate[index]).collect())
     }
 }
 
