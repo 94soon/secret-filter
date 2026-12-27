@@ -24,11 +24,14 @@ on:
       - Cargo.toml
       - LICENSE
       - THIRD_PARTY_NOTICES
+      - fake/**
       - rust-toolchain.toml
       - scripts/ci-tools.sh
       - scripts/test-package.sh
       - wasm/build.sh
       - wasm/bun.lock
+      - wasm/fake.ts
+      - wasm/fake/**
       - wasm/index.ts
       - wasm/package.json
       - wasm/tsconfig*.json

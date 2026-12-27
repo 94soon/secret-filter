@@ -70,7 +70,7 @@ let newSeed: number | undefined;
  */
 export function seed(): number {
   const given = process.env.FAKE_SEED;
-  if (given !== undefined) return checked(given === "" ? NaN : Number(given));
+  if (given !== undefined) return checked(/^\d+$/.test(given) ? Number(given) : NaN);
   if (newSeed === undefined) {
     // Half of the range, so that a test can add to it.
     newSeed = crypto.getRandomValues(new Uint32Array(1))[0]! >>> 1;
