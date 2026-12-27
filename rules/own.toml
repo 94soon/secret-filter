@@ -107,12 +107,22 @@ keywords = ["??", "||", ") or "]
 
 # ---- Guess ----
 
+# The first branch is for a name that stands in quotes together with its colon,
+# as in: the line "token:" is empty. The closing quote opens no value there. The
+# branch takes only the quoted name, which the allowlist then drops, so the
+# search goes on right behind it. It wants a space, a punctuation mark or a
+# letter beyond ASCII behind the quote.
 [[rules]]
 id = "generic-named-value"
 class = "guess"
 description = "Value after a secret name and a colon"
-regex = '''(?i)[\w.-]*(?:passw(?:or)?d|passphrase|db[_-]?pass|secret|token|(?:secret|session|api|access|private|signing|encryption)[_-]?key|credential|bearer|webhook|[_-](?:pat|pwd))(?:[_-](?:ids?|val(?:ue)?|hash|b64|base64|hex|enc|encrypted|encoded|raw|str|string|pem|cert|json|prod|production|dev|development|staging|stage|test|local|old|new|current|primary|secondary|backup|main|default|[0-9]+))*\\?["'`]?[ \t]*:[ \t]*(?:\\?["'`][ \t]+([^"'`\n]*[0-9][^"'`\n]*)["'`]|\\?"([^\s"\\](?:\\[^"]|[^"\\\n])*)|\\?'([!-&(-~][^'\n]*)|`([!-(*+\-/-9<-_a-~][^`\n]*)|(<[^<>\n]*[0-9][^<>\n]*>)|([\[(<]+[^\s"'`:,;|&<>(){}\[\]\\]*[0-9][^\s"'`,;|&<>(){}\[\]\\]*[\])>]*)|([\[(<]+[^\s"'`:,;|&<>(){}\[\]\\]+[\])>]+)|([!#-%*+\-./0-9?@A-Z^_a-z~][^\s"'`,;|&<>(){}\[\]\\]*)(?:[\s"'`,;|&<>)}\]\\]|$))'''
+regex = '''(?i)(?:(?:(?m:^)|[\s(\[{>|,:=*])"[^\s"\n:=,.;)\]}][^"\n:=]{0,80}:[ \t]*"|"[\w.-]+:[ \t]*"|(?:(?m:^)|[\s(\[{>|,:=*])'[^\s'\n:=,.;)\]}][^'\n:=]{0,80}:[ \t]*'|'[\w.-]+:[ \t]*'|(?:(?m:^)|[\s(\[{>|,:=*])`[^\s`\n:=,.;)\]}][^`\n:=]{0,80}:[ \t]*`|`[\w.-]+:[ \t]*`|(?:(?m:^)|[\s(\[{>|,:=*])\\"[^\s"\\\n:=,.;)\]}][^"\\\n:=]{0,80}:[ \t]*\\"|\\"[\w.-]+:[ \t]*\\")(?:[\s*|)\]]|[,.;:!?](?:[^\x21-\x7e]|$)|[^\x00-\x7f]|$)|[\w.-]*(?:passw(?:or)?d|passphrase|db[_-]?pass|secret|token|(?:secret|session|api|access|private|signing|encryption)[_-]?key|credential|bearer|webhook|[_-](?:pat|pwd))(?:[_-](?:ids?|val(?:ue)?|hash|b64|base64|hex|enc|encrypted|encoded|raw|str|string|pem|cert|json|prod|production|dev|development|staging|stage|test|local|old|new|current|primary|secondary|backup|main|default|[0-9]+))*\\?["'`]?[ \t]*:[ \t]*(?:\\?["'`][ \t]+([^"'`\n]*[0-9][^"'`\n]*)["'`]|\\?"([^\s"\\](?:\\[^"]|[^"\\\n])*)|\\?'([!-&(-~][^'\n]*)|`([!-(*+\-/-9<-_a-~][^`\n]*)|(<[^<>\n]*[0-9][^<>\n]*>)|([\[(<]+[^\s"'`:,;|&<>(){}\[\]\\]*[0-9][^\s"'`,;|&<>(){}\[\]\\]*[\])>]*)|([\[(<]+[^\s"'`:,;|&<>(){}\[\]\\]+[\])>]+)|([!#-%*+\-./0-9?@A-Z^_a-z~][^\s"'`,;|&<>(){}\[\]\\]*)(?:[\s"'`,;|&<>)}\]\\]|$))'''
 keywords = ["passw", "passphrase", "dbpass", "db_pass", "db-pass", "secret", "token", "sessionkey", "session_key", "session-key", "apikey", "api_key", "api-key", "accesskey", "access_key", "access-key", "privatekey", "private_key", "private-key", "signingkey", "signing_key", "signing-key", "encryptionkey", "encryption_key", "encryption-key", "credential", "bearer", "webhook", "_pat", "-pat", "_pwd", "-pwd"]
+
+  # The quoted name. Every other match starts with the name itself.
+  [[rules.allowlists]]
+  regexTarget = "match"
+  regexes = ['''^[^\w.-]''']
 
 [[rules]]
 id = "generic-nearby-value"

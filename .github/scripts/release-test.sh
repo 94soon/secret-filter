@@ -22,7 +22,8 @@ answer() { # JSON [ARG...]: applies the filter behind --jq
   done
   jq -r "$filter" <<< "$json"
 }
-missing() { echo "HTTP 404" >&2; exit 1; }
+missing() { stop "HTTP 404"; }
+stop() { echo "$1" >&2; exit 1; }
 sha256() { sha256sum "$1" | cut -d' ' -f1; }
 case "$*" in
   *"/check-runs "*) answer "{\"check_runs\":[{\"app\":{\"slug\":\"github-actions\"},\"conclusion\":$(cat "$STATE/checks")}]}" "$@" ;;
@@ -36,18 +37,19 @@ case "$*" in
   "api --paginate "*) answer "[$([ ! -f "$STATE/draft" ] || cat "$STATE/draft")]" "$@" ;;
   "api -X DELETE "*) rm "$STATE/draft" ;;
   "release create "*)
-    [ ! -f "$STATE/create-fails" ] || exit 1
+    [ ! -f "$STATE/create-fails" ] || stop "the upload was cut off"
     cp "$4" "$STATE/release"
     while [ "$1" != --target ]; do shift; done
     echo "$2" > "$STATE/tag" ;;
   "release download "*)
+    [ ! -f "$STATE/download-fails" ] || stop "HTTP 502"
     while [ "$1" != --dir ]; do shift; done
     cp "$STATE/release" "$2/94soon-secret-filter-$VERSION.tgz" ;;
   "attestation verify "*)
     while [ $# -gt 0 ]; do
       case $1 in
-        --source-ref) [ "$2" = "$(cat "$STATE/built-ref")" ] || exit 1 ;;
-        --source-digest) [ "$2" = "$(cat "$STATE/tag")" ] || exit 1 ;;
+        --source-ref) [ "$2" = "$(cat "$STATE/built-ref")" ] || stop "attested for another branch" ;;
+        --source-digest) [ "$2" = "$(cat "$STATE/tag")" ] || stop "attested for another commit" ;;
       esac
       shift
     done ;;
@@ -66,7 +68,7 @@ case "$1 $2 $3" in
   "view "*" dist.integrity") file=package ;;
   "view "*" dist-tags.latest") file=latest ;;
   "publish "*)
-    [ ! -f "$STATE/publish-fails" ] || exit 1
+    [ ! -f "$STATE/publish-fails" ] || { echo "npm error 503" >&2; exit 1; }
     echo "sha512-$(openssl dgst -sha512 -binary "$2" | openssl base64 -A)" > "$STATE/package"
     # Without --tag, npm moves the tag latest.
     case "$*" in *"--tag previous"*) ;; *) echo "$VERSION" > "$STATE/latest" ;; esac
@@ -121,6 +123,8 @@ expect fail "0.1.0 is published already" plan
 DRY_RUN=true expect pass next=build plan
 echo "sha512-other" > "$STATE/package"
 expect fail "different files" plan
+touch "$STATE/download-fails"
+expect fail "cannot download the file of v0.1.0" plan
 
 state "a draft of the workflow is left" 'draft={"id":7,"draft":true,"tag_name":"v0.1.0","author":{"login":"github-actions[bot]"}}'
 expect pass "Released v0.1.0" release "$file"
@@ -131,13 +135,13 @@ expect fail "somebody has a draft" release "$file"
 nothing_published
 
 state "the release cannot be made" create-fails=
-expect fail "" release "$file"
+expect fail "the upload was cut off" release "$file"
 nothing_published
 expect pass next=build plan
 
 state "only the release is there" publish-fails=
 expect pass "Released v0.1.0" release "$file"
-expect fail "" package
+expect fail "npm error 503" package
 rm "$STATE/publish-fails"
 echo commit-2 > "$STATE/main"
 expect pass "Released v0.1.0" release "$file"
@@ -159,7 +163,7 @@ expect fail "exactly this file" package
 no_package
 
 state "the file was built on another branch" tag=commit-1 "release=the package" built-ref=refs/heads/other
-expect fail "" package
+expect fail "attested for another branch" package
 no_package
 
 state "GitHub Packages has another file" tag=commit-1 "release=the package" package=sha512-other

@@ -61,7 +61,7 @@ integrity_of() {
 release_file() {
   local folder name="94soon-secret-filter-$VERSION.tgz"
   folder=$(mktemp -d)
-  gh release download "$tag" --dir "$folder" --pattern "$name"
+  gh release download "$tag" --dir "$folder" --pattern "$name" || fail "cannot download the file of $tag"
   echo "$folder/$name"
 }
 

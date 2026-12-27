@@ -3,6 +3,11 @@
 Versions follow the rule in the [README](README.md#versions). The section of a
 version becomes the text of its release.
 
+## 0.2.0
+
+- Fewer texts are masked by mistake: in a text about `"token:"`, with the colon
+  inside the quotes or backticks, the words behind it stay as they are.
+
 ## 0.1.0
 
 - `Filter::find` and `Filter::mask` with the rules of gitleaks 8.30.1 and own
