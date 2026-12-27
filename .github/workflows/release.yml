@@ -178,6 +178,10 @@ jobs:
     if: >-
       !cancelled() && github.event_name != 'pull_request' && !inputs.dry_run &&
       (needs.release.result == 'success' || needs.plan.outputs.next == 'package')
+    # Two versions at once could leave the tag latest on the older one.
+    concurrency:
+      group: release-packages
+      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

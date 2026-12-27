@@ -43,9 +43,14 @@ tag_commit() {
 
 # Main may move while a release runs, but an old run started again must not
 # publish once main has the next version.
-main_has_version() {
+check_main() {
   [ "$(gh api -H "Accept: application/vnd.github.raw" "repos/$GITHUB_REPOSITORY/contents/Cargo.toml?ref=main" |
-    sed -n 's/^version = "\(.*\)"/\1/p')" = "$VERSION" ]
+    sed -n 's/^version = "\(.*\)"/\1/p')" = "$VERSION" ] || refuse "main does not have the version $VERSION"
+  # GitHub lets this token make no release for a commit with other workflow files
+  # than main has.
+  [ "$(gh api "repos/$GITHUB_REPOSITORY/contents/.github?ref=main" --jq '.[] | select(.name == "workflows") | .sha')" = \
+    "$(git rev-parse HEAD:.github/workflows)" ] ||
+    refuse "the workflow files on main have changed since this commit; start Release on main by hand with the version $VERSION"
 }
 
 # Prints a field of a published package, or nothing when there is no such package.
@@ -108,7 +113,7 @@ plan() {
     [ "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)" = "$VERSION" ] || fail "Cargo.toml has another version"
     [ "$(jq -r .version wasm/package.json)" = "$VERSION" ] || fail "wasm/package.json has another version"
     [[ $(changes) =~ [^[:space:]] ]] || fail "CHANGELOG.md has no text under \"## $VERSION\""
-    main_has_version || refuse "main does not have the version $VERSION"
+    check_main
     # The third required check, PR ticket, runs on pull requests only.
     for check in CI "Secret scan"; do
       # A merge starts CI together with the release, and the check CI appears only
@@ -142,7 +147,7 @@ release() {
       changes
       printf '\nSHA-256 of `%s`: `%s`\n' "$(basename "$file")" "$(sha256sum "$file" | cut -d' ' -f1)"
     } > "$notes"
-    main_has_version || fail "main does not have the version $VERSION"
+    check_main
     # Makes a draft, uploads the file, and then publishes.
     gh release create "$tag" "$file" --target "$GITHUB_SHA" --title "$tag" --notes-file "$notes"
   fi
