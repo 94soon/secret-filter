@@ -77,15 +77,17 @@ is:
 | `Key` | The shape alone gives it away. | a token with the prefix of a vendor, a private key, a login in a URL |
 | `Assigned` | The value of a setting with a telling name. | `DB_PASSWORD=...`, `"token": "..."` |
 | `Guess` | A telling name nearby, or a value that looks random. | what the rule `generic-api-key` of gitleaks finds |
+| `Personal` | No secret, but personal data. | a customer number, for which a [rule file](#rule-files) has a rule |
 
 The caller chooses what to do with each class. Blocking a command may call for
-`Key` only, masking a log for all three.
+`Key` only, masking a log for all of them.
 
 The origin says whose rule it is: `Gitleaks`, `SecretFilter`, `Config` for the
-caller's configuration, or `Literal` for a value the caller asked for. A built-in
-rule that the configuration changes under the same id counts as `Config`. Rules of
-several origins can find one value. To decide by origin, look at all results of
-`find`: `mask` hands over only the most certain of those that overlap.
+caller's configuration, `RuleFile` for a [rule file](#rule-files), or `Literal`
+for a value the caller asked for. A built-in rule that the configuration changes
+under the same id counts as `Config`. Rules of several origins can find one value.
+To decide by origin, look at all results of `find`: `mask` hands over only the most
+certain of those that overlap.
 
 A check that could not be finished is an error and never an empty result. This
 happens when the input is larger than 32 MiB, when the search takes longer than
@@ -101,6 +103,117 @@ first, with the result that gitleaks gives for files that extend each other by
 text sets `useDefault`. `Filter::excludes_path` tells whether a file or a folder
 is excluded as a whole, for a program that walks through folders. In TypeScript
 these are `new Filter([base, user])` and `filter.excludesPath(path)`.
+
+## Rule files
+
+A rule file holds the rules of an organization: the shape of its own keys, and
+personal data such as customer numbers. Every program that uses this package
+reads the same file in the same way.
+
+```toml
+version = 1
+
+[[rules]]
+id = "acme-deploy-key"
+description = "Deploy key of Acme"
+regex = '''\bacme_live_[0-9a-z]{32}\b'''
+keywords = ["acme_live_"]
+
+[[rules]]
+id = "acme-customer-number"
+description = "Customer number"
+regex = '''\bCUST-[0-9]{6}\b'''
+keywords = ["cust-"]
+class = "personal"
+
+  # Numbers of the documentation.
+  [[rules.allowlists]]
+  regexes = ['''^CUST-0+$''']
+```
+
+The file becomes a filter of its own. Search with the built-in filter and with
+this one, and join the findings:
+
+```rust
+let builtin = Filter::builtin();
+let company = Filter::from_rule_file(&toml)?;
+
+let mut found = builtin.find(text, &options)?;
+found.extend(company.find(text, &options)?);
+let masked = builtin.mask(text, &found, |item| format!("[{}]", item.name));
+```
+
+```ts
+const builtin = new Filter();
+const company = new Filter({ ruleFile: toml });
+
+const found = [...builtin.find(text), ...company.find(text)];
+const masked = builtin.mask(text, found, (item) => `[${item.name}]`);
+```
+
+A rule file can only add findings. It cannot change or switch off a built-in
+rule, and a rule may have the id of a built-in one: both apply. If the search with
+the rule file fails, you still have the findings of the built-in rules. Where a
+secret and personal data overlap, `mask` treats the place as a secret.
+
+### Fields
+
+`version = 1` is required. Each `[[rules]]` entry has these fields:
+
+| Field | What it means |
+|---|---|
+| `id` | The name of the rule. Required, and used only once in the file. |
+| `regex` | What to find, in the [syntax of Go](https://pkg.go.dev/regexp/syntax). Required. It must not match an empty text. |
+| `description` | What the rule finds, in words. A finding has it as its `name`. Without it, the name is the `id`. |
+| `class` | `"key"` (the default), `"assigned"`, `"guess"` or `"personal"`. |
+| `keywords` | The rule is tried only on a text with one of these words. The case of ASCII letters does not matter. This saves time. |
+| `secretGroup` | The number of the group in `regex` that is the value. Without it, the first group that is not empty counts, or the whole match if there is none. |
+| `entropy` | Only a value with a higher Shannon entropy, in bits per character, is found. |
+| `allowlists` | What this rule does not report. |
+
+Each `[[rules.allowlists]]` entry has at least one of the first three fields:
+
+| Field | What it means |
+|---|---|
+| `regexes` | Regular expressions. One of them has to match. |
+| `stopwords` | Words. The value has to contain one of them, in any case. |
+| `paths` | Regular expressions for the path of the text, if the caller passes one. |
+| `regexTarget` | What `regexes` look at: `"secret"` for the value (the default), `"match"` for the whole match, or `"line"`. |
+| `condition` | `"OR"` (the default) if one of the first three fields is enough, `"AND"` if all that are there have to agree. |
+| `description` | A note for the reader of the file. |
+
+Everything else is an error, so that a typing mistake does not go unnoticed. The
+error lists all of them at once, each with its line: `RuleFileError::issues` in
+Rust, and `issues` of the `SecretFilterError` in TypeScript. If the file is not
+valid TOML, only the places that break the syntax are listed.
+
+### Check a file before you accept it
+
+Some regular expressions are slow, mostly those that repeat a large part many
+times. `time_rules` searches a text with each rule alone, so that you can refuse
+the file and name the rule:
+
+```rust
+for item in company.time_rules(sample, &options) {
+    if item.error.is_some() || item.time > limit {
+        println!("the rule {} is too slow, too large or finds too much", item.rule);
+    }
+}
+```
+
+```ts
+const refused = company.timeRules(sample).filter((item) => item.error || item.timeMs > limit);
+```
+
+Take a sample like the texts you will search, and as long. To see what a rule
+finds, search the sample with `find`.
+
+### Test your program
+
+[rule-files/examples.toml](rule-files/examples.toml) has rule files with the
+answers they lead to. Your tests can read it too. In Rust it is the constant
+`secret_filter::RULE_FILE_EXAMPLES`, and in TypeScript it is
+`@94soon/secret-filter/rule-file-examples.json`.
 
 ## What it does not do
 

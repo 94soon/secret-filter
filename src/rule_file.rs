@@ -7,6 +7,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt;
 
+use memchr::memchr_iter;
 use regex_syntax::hir::Hir;
 use toml::Spanned;
 use toml::de::{DeTable, DeValue};
@@ -91,7 +92,7 @@ struct Reader<'t> {
 
 impl<'t> Reader<'t> {
     fn line(&self, at: usize) -> usize {
-        self.toml[..at].matches('\n').count() + 1
+        memchr_iter(b'\n', &self.toml.as_bytes()[..at]).count() + 1
     }
 
     fn report(&mut self, at: usize, message: impl Into<String>) {

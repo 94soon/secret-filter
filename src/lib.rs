@@ -21,6 +21,9 @@
 //! the place: a program that blocks a command may want only [`Class::Key`], and
 //! one that masks a log may want all of them.
 //!
+//! An organization can add rules for its own keys and for personal data in a rule
+//! file. See [`Filter::from_rule_file`].
+//!
 //! [gitleaks]: https://github.com/gitleaks/gitleaks
 
 mod clock;

@@ -7,6 +7,26 @@ The section of a version becomes the text of its release.
 
 ## Unreleased
 
+### Breaking
+
+- `Class` has the new value `Personal` and `Origin` the new value `RuleFile`
+  (`"personal"` and `"rule-file"` in TypeScript). Code that lists all values has
+  to handle them. Only a rule file leads to them, and what the built-in rules find
+  stays the same.
+
+### Improved
+
+- `Filter::from_rule_file` reads a [rule file](README.md#rule-files) with the keys
+  and the personal data of an organization. It makes a filter of its own, so the
+  file can only add to the built-in rules. An error lists everything that is wrong
+  with the file, with the lines.
+- `Filter::time_rules` tells how long each rule takes, to name one that is too
+  slow, too large or finds too much.
+- Both are in the TypeScript package too: `new Filter({ ruleFile })` and
+  `filter.timeRules(text)`.
+- `RULE_FILE_EXAMPLES`, or `@94soon/secret-filter/rule-file-examples.json`, has
+  rule files with their answers for the tests of other programs.
+
 ## 0.3.0
 
 ### Breaking
