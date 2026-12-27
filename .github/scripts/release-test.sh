@@ -66,32 +66,46 @@ GIT
 cat > "$work/bin/npm" << 'NPM'
 #!/usr/bin/env bash
 error() { echo "{\"error\":{\"code\":\"$1\"}}"; exit 1; }
+# The file that a registry holds, and its tag latest in a second one.
+case "$*" in *=https://registry.npmjs.org) file=npm ;; *) file=package ;; esac
 case "$1 $2 $3" in
-  "view "*" dist.integrity") file=package ;;
-  "view "*" dist-tags.latest") file=latest ;;
+  --version*) cat "$STATE/npm-version"; exit ;;
+  "view "*" dist.integrity") ;;
+  "view "*" dist-tags.latest") file+=-latest ;;
   "publish "*)
     [ ! -f "$STATE/publish-fails" ] || { echo "npm error 503" >&2; exit 1; }
-    echo "sha512-$(openssl dgst -sha512 -binary "$2" | openssl base64 -A)" > "$STATE/package"
+    cp "$2" "$STATE/$file"
     # Without --tag, npm moves the tag latest.
-    case "$*" in *"--tag previous"*) ;; *) echo "$VERSION" > "$STATE/latest" ;; esac
+    case "$*" in *"--tag previous"*) ;; *) echo "$VERSION" > "$STATE/$file-latest" ;; esac
+    exit ;;
+  "pack "*)
+    [ ! -f "$STATE/review" ] || error ETARGET
+    while [ "$1" != --pack-destination ]; do shift; done
+    cp "$STATE/$file" "$2/94soon-secret-filter-$VERSION.tgz"
     exit ;;
 esac
 [ ! -f "$STATE/registry-fails" ] || error E403
 [ -f "$STATE/$file" ] || error E404
-jq -R . "$STATE/$file"
+case $file in
+  *-latest) jq -R . "$STATE/$file" ;;
+  *) echo "\"sha512-$(openssl dgst -sha512 -binary "$STATE/$file" | openssl base64 -A)\"" ;;
+esac
 NPM
 cat > "$work/bin/sleep" << 'SLEEP'
 #!/bin/sh
 [ ! -f "$STATE/checks-later" ] || mv "$STATE/checks-later" "$STATE/checks"
+[ ! -f "$STATE/short-review" ] || rm -f "$STATE/review"
 SLEEP
 chmod +x "$work"/bin/*
 
 cd "$work/repository"
 echo 'version = "0.1.0"' > Cargo.toml
 echo '{ "version": "0.1.0" }' > wasm/package.json
-printf '# Changelog\n\n## 0.1.0\n\n- First.\n\n## 0.0.9\n' > CHANGELOG.md
+printf '# Changelog\n\n## Unreleased\n\n## 0.1.0\n\n- First.\n\n## 0.0.9\n' > CHANGELOG.md
 file=$work/94soon-secret-filter-0.1.0.tgz
 echo "the package" > "$file"
+npm=https://registry.npmjs.org
+packages=https://npm.pkg.github.com
 
 export PATH="$work/bin:$PATH" STATE="$work/state"
 export GITHUB_REPOSITORY=94soon/secret-filter GITHUB_SHA=commit-1 GITHUB_REF=refs/heads/main VERSION=0.1.0
@@ -116,18 +130,19 @@ expect() { # pass|fail TEXT COMMAND [ARG...]
   output=$(bash "$script" "${@:3}" 2>&1 && cat "$GITHUB_OUTPUT") || result=fail
   [[ $result = "$1" && $output = *"$2"* ]] || wrong "$3 gave $result instead of $1 with \"$2\": $output"
 }
-nothing_published() { [ ! -f "$STATE/release" ] && [ ! -f "$STATE/package" ] || wrong "something was published"; }
-no_package() { [ ! -f "$STATE/package" ] || wrong "GitHub Packages has the version"; }
+nothing_published() { [ ! -f "$STATE/release" ] && [ ! -f "$STATE/npm" ] || wrong "something was published"; }
 
 state "nothing is published"
 expect pass next=build plan
 expect pass "Released v0.1.0" release "$file"
-expect pass "is on GitHub Packages" package
-cmp "$file" "$STATE/release" || wrong "the release holds another file"
-[ "$(cat "$STATE/latest")" = 0.1.0 ] || wrong "the version is not the latest"
+expect pass "$packages has taken" publish "$packages"
+expect pass next=publish plan
+expect pass "$npm has taken" publish "$npm"
+for copy in release package npm; do cmp "$file" "$STATE/$copy" || wrong "$copy holds another file"; done
+[ "$(cat "$STATE/npm-latest")" = 0.1.0 ] || wrong "the version is not the latest"
 expect fail "0.1.0 is published already" plan
 DRY_RUN=true expect pass next=build plan
-echo "sha512-other" > "$STATE/package"
+echo other > "$STATE/npm"
 expect fail "different files" plan
 touch "$STATE/download-fails"
 expect fail "cannot download the file of v0.1.0" plan
@@ -147,43 +162,61 @@ expect pass next=build plan
 
 state "only the release is there" publish-fails=
 expect pass "Released v0.1.0" release "$file"
-expect fail "npm error 503" package
+expect fail "npm error 503" publish "$npm"
 rm "$STATE/publish-fails"
 echo 0.2.0 > "$STATE/main"
 expect pass "Released v0.1.0" release "$file"
-GITHUB_SHA=commit-2 expect pass next=package plan
+GITHUB_SHA=commit-2 expect pass next=publish plan
 GITHUB_REF=refs/heads/other expect fail "not main" plan
-expect pass "is on GitHub Packages" package
+expect pass "$npm has taken" publish "$npm"
+
+state "npm reviews the version" tag=commit-1 "release=the package" "npm=the package" review=
+touch "$STATE/publish-fails"
+expect pass "not verified yet" publish "$npm"
+expect fail "does not serve it yet" verify "$npm"
+touch "$STATE/short-review"
+expect pass "$npm serves" verify "$npm"
+echo other > "$STATE/npm"
+expect fail "serves another file" verify "$npm"
 
 state "the release holds another file" tag=commit-1 release=other
 expect fail "exactly this file" release "$file"
 
 state "the release can be changed" tag=commit-1 "release=the package" mutable=
 expect fail "not immutable" release "$file"
-expect pass next=package plan
-expect fail "not immutable" package
-no_package
+expect pass next=publish plan
+expect fail "not immutable" publish "$npm"
+[ ! -f "$STATE/npm" ] || wrong "npm has the version"
 
 state "the release has one more file" tag=commit-1 "release=the package" extra=
-expect fail "exactly this file" package
-no_package
+expect fail "exactly this file" publish "$npm"
+[ ! -f "$STATE/npm" ] || wrong "npm has the version"
 
 state "the file was built on another branch" tag=commit-1 "release=the package" built-ref=refs/heads/other
-expect fail "attested for another branch" package
-no_package
+expect fail "attested for another branch" publish "$npm"
+[ ! -f "$STATE/npm" ] || wrong "npm has the version"
 
-state "GitHub Packages has another file" tag=commit-1 "release=the package" package=sha512-other
-expect fail "GitHub Packages has sha512-other" package
+state "npm has another file" tag=commit-1 "release=the package" npm=other
+expect fail "$npm has sha512-" publish "$npm"
 
-state "a newer version is on GitHub Packages" tag=commit-1 "release=the package" latest=0.10.0
-expect pass "is on GitHub Packages" package
-[ "$(cat "$STATE/latest")" = 0.10.0 ] || wrong "the old version became the latest"
+state "a newer version is on npm" tag=commit-1 "release=the package" npm-latest=0.10.0
+expect pass "$npm has taken" publish "$npm"
+[ "$(cat "$STATE/npm-latest")" = 0.10.0 ] || wrong "the old version became the latest"
 
 state "a tag without a release" tag=commit-1
 expect fail "without a release" plan
 
-state "a package without a release" package=sha512-other
+state "a package without a release" npm=other
 expect fail "without a release" plan
+
+state "trusted publishing" npm-version=11.5.1
+mkdir package
+echo '{"name":"@94soon/secret-filter","repository":{"url":"git+https://github.com/94soon/secret-filter.git"}}' > package/package.json
+tar -czf "$work/packed.tgz" package
+expect pass "can publish @94soon/secret-filter" check "$work/packed.tgz"
+GITHUB_REPOSITORY=94soon/other expect fail "another name or repository.url" check "$work/packed.tgz"
+echo 11.5.0 > "$STATE/npm-version"
+expect fail "too old" check "$work/packed.tgz"
 
 state "main has the next version" main=0.2.0
 expect fail "main does not have the version" plan
@@ -211,8 +244,10 @@ VERSION=0.0.9 expect fail "Cargo.toml has another version" plan
 echo '{ "version": "0.0.9" }' > wasm/package.json
 expect fail "package.json has another version" plan
 echo '{ "version": "0.1.0" }' > wasm/package.json
-printf '## 0.1.0\n\n## 0.0.9\n\n- First.\n' > CHANGELOG.md
+printf '## Unreleased\n\n## 0.1.0\n\n## 0.0.9\n\n- First.\n' > CHANGELOG.md
 expect fail "CHANGELOG.md has no text" plan
+printf '## Unreleased\n\n### Other\n\n- Second.\n\n## 0.1.0\n\n- First.\n' > CHANGELOG.md
+expect fail "main has unreleased entries" plan
 
 state "the tags cannot be read" git-fails=
 expect fail "cannot read the tags" plan

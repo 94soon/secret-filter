@@ -27,6 +27,11 @@ The section of a version becomes the text of its release.
 - `RULE_FILE_EXAMPLES`, or `@94soon/secret-filter/rule-file-examples.json`, has
   rule files with their answers for the tests of other programs.
 
+### Other
+
+- The TypeScript package is on npm: `npm install @94soon/secret-filter` or
+  `bun add @94soon/secret-filter`.
+
 ## 0.3.0
 
 ### Breaking

@@ -105,9 +105,13 @@ jobs:
           npm pack --pack-destination "$RUNNER_TEMP/package"
           sha256sum "$RUNNER_TEMP"/package/*.tgz | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Test the file
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
         run: |
           sh scripts/test-package.sh "$RUNNER_TEMP"/package/*.tgz
-          npm publish --dry-run "$RUNNER_TEMP"/package/*.tgz
+          bash .github/scripts/release.sh check "$RUNNER_TEMP"/package/*.tgz
+          # Without --force it fails while main has a version that is out.
+          npm publish --dry-run --force "$RUNNER_TEMP"/package/*.tgz
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package
@@ -174,16 +178,16 @@ jobs:
   packages:
     name: Packages
     needs: [plan, release]
-    # Also when the release is out and only this job is left.
+    # Also when the release is out and only the registries are left.
     if: >-
       !cancelled() && github.event_name != 'pull_request' && !inputs.dry_run &&
-      (needs.release.result == 'success' || needs.plan.outputs.next == 'package')
+      (needs.release.result == 'success' || needs.plan.outputs.next == 'publish')
     # Two versions at once could leave the tag latest on the older one.
     concurrency:
       group: release-packages
       queue: max
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 40
     permissions:
       attestations: read
       contents: read
@@ -198,4 +202,53 @@ jobs:
           VERSION: ${{ needs.plan.outputs.version }}
         run: |
           npm config set //npm.pkg.github.com/:_authToken '${GH_TOKEN}'
-          bash .github/scripts/release.sh package
+          bash .github/scripts/release.sh publish https://npm.pkg.github.com
+          bash .github/scripts/release.sh verify https://npm.pkg.github.com
+
+  npm:
+    name: npm
+    needs: [plan, release]
+    if: >-
+      !cancelled() && github.event_name != 'pull_request' && !inputs.dry_run &&
+      (needs.release.result == 'success' || needs.plan.outputs.next == 'publish')
+    concurrency:
+      group: release-npm
+      queue: max
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      attestations: read
+      contents: read
+      # npm trusts this workflow file and gives a token for its OIDC token.
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Publish the file of the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          # Only this shows why npm refused the OIDC token.
+          NPM_CONFIG_LOGLEVEL: verbose
+        run: bash .github/scripts/release.sh publish https://registry.npmjs.org
+
+  # A job of its own: while npm still reviews the version, nothing has to be
+  # published again.
+  verify-npm:
+    name: Verify npm
+    needs: [plan, npm]
+    if: "!cancelled() && needs.npm.result == 'success'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare the file on npm with the one of the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: bash .github/scripts/release.sh verify https://registry.npmjs.org

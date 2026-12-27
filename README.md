@@ -44,26 +44,24 @@ const found = filter.find(text);
 const masked = filter.mask(text, found, (item) => `[${item.rule}]`);
 ```
 
-The package runs in Bun and in Node. Install the file of a release, which needs no
-token:
+The package runs in Bun and in Node:
 
 ```sh
-bun add https://github.com/94soon/secret-filter/releases/download/v0.3.0/94soon-secret-filter-0.3.0.tgz
-npm install https://github.com/94soon/secret-filter/releases/download/v0.3.0/94soon-secret-filter-0.3.0.tgz
+npm install @94soon/secret-filter
+bun add @94soon/secret-filter
 ```
 
-`bun.lock` or `package-lock.json` then holds the SHA-512 of the file, and an
-install fails when the file is another one. A published file is never replaced.
-To check that the release workflow built it on the main branch of this
-repository:
+The same file is on the GitHub release and is never replaced. To download it and
+check that the release workflow built it on the main branch of this repository:
 
 ```sh
+curl -LO https://github.com/94soon/secret-filter/releases/download/v0.3.0/94soon-secret-filter-0.3.0.tgz
 gh attestation verify 94soon-secret-filter-0.3.0.tgz --repo 94soon/secret-filter \
   --signer-workflow 94soon/secret-filter/.github/workflows/release.yml \
   --source-ref refs/heads/main
 ```
 
-The same file is on GitHub Packages, where every download needs a token.
+GitHub Packages has it too, but every download there needs a token.
 
 ## What a finding says
 
@@ -262,14 +260,20 @@ entry, change it on main.
 
 The merge starts the workflow *Release*. It waits for CI on main, builds and tests
 the package, attests it, publishes the release with its tag, and copies the file to
-GitHub Packages. Any other merge releases nothing.
+npm and to GitHub Packages. npm trusts this workflow file, so there is no token to
+renew. Any other merge releases nothing.
 
 When a step fails, choose *Re-run failed jobs* in that run: it finishes what is
-missing, or says why it cannot. If a file in `.github/workflows` has changed on main
-since the merge, start *Release* on main with the same version instead: GitHub does
-not let the older run make the release any more. Do this before the next release pull request
-is merged. If the merge did not match the entries on main, because another one came
-in between, nothing is released: revert it, and the pull request comes again.
+missing, or says why it cannot. The job *Verify npm* also fails when npm still
+reviews the version after 30 minutes; run it again later.
+
+If a file in `.github/workflows` has changed on main since the merge, start *Release*
+on main with the same version instead: GitHub does not let the older run make the
+release any more. This works until main has the next unreleased entry; after that,
+leave the version out and merge the next release pull request.
+
+If the merge did not match the entries on main, because another one came in between,
+nothing is released: revert it, and the pull request comes again.
 
 ## Build
 
