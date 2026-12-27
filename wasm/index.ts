@@ -126,7 +126,8 @@ export class Filter {
    *
    * Pass the path as the walk names it, with `/` between folders and none at the
    * end. An allowlist with `condition = "AND"` and something else beside the
-   * paths excludes no path as a whole.
+   * paths excludes no path as a whole. `gitleaks dir` 8.30.1 skips such a path
+   * without a look at the condition.
    *
    * @throws {SecretFilterError} with the code `RULE_TOO_LARGE`
    * @throws {TypeError} when `path` is not a string

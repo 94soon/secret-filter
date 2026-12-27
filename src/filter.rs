@@ -227,7 +227,8 @@ impl Filter {
     /// An allowlist with `condition = "AND"` and something else beside the paths
     /// excludes no path as a whole: whether it applies depends on the text.
     /// [`Filter::find`] with [`FindOptions::path`](crate::FindOptions::path)
-    /// decides the same way.
+    /// decides the same way. This differs from `gitleaks dir` 8.30.1, which skips
+    /// such a path without a look at the condition.
     ///
     /// # Errors
     ///

@@ -88,6 +88,13 @@ its time limit (10 seconds unless you change it), and when there are more than
 `Filter::with_config` adds rules in the configuration format of gitleaks, with
 `class` as the only addition.
 
+`Filter::with_configs` lays up to three such texts over each other, the innermost
+first, with the result that gitleaks gives for files that extend each other by
+`path`. The caller reads the files. Here the built-in rules are there only if a
+text sets `useDefault`. `Filter::excludes_path` tells whether a file or a folder
+is excluded as a whole, for a program that walks through folders. In TypeScript
+these are `new Filter([base, user])` and `filter.excludesPath(path)`.
+
 ## What it does not do
 
 - It does not find every secret. A result without findings is no proof that a
@@ -101,7 +108,9 @@ its time limit (10 seconds unless you change it), and when there are more than
 
 It differs from gitleaks in a few places. The allowlists with
 `regexTarget = "line"` see the whole line of a match. A rule about the path alone
-also reports an empty file. A `gitleaks:allow` comment counts only if the caller
+also reports an empty file. While it walks through folders, gitleaks skips the
+paths of an allowlist even if its `condition = "AND"` asks for something in the
+text too, and `excludes_path` does not. A `gitleaks:allow` comment counts only if the caller
 asks for it. CI compares both on the examples in the source of gitleaks and
 fails when gitleaks finds something that is missing here without a written
 reason.
