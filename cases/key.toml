@@ -1,41 +1,41 @@
 # Values that their shape gives away.
 
 [[case]]
-text = "https://deploy:«P@ssw0rd$1»@git.example.com/app.git"
-rules = { url-login-with-at = "key" }
+text = "https://deploy:{{ fake strong-password }}@git.example.com/app.git"
+rules = { key = ["url-login-with-at"] }
 
 [[case]]
-text = "https://deploy:«hunter2»@git.example.com,false,me@example.com"
-rules = { url-login = "key" }
+text = "https://deploy:{{ fake password }}@git.example.com,false,me@example.com"
+rules = { key = ["url-login"] }
 
 [[case]]
-text = "https://deploy:«hunter2»@git.example.com,me,null@example.com"
-rules = { url-login = "key" }
+text = "https://deploy:{{ fake password }}@git.example.com,me,null@example.com"
+rules = { key = ["url-login"] }
 
 [[case]]
-text = "git clone https://deploy:«hunter2»@git.example.com/app.git"
-rules = { url-login = "key" }
+text = "git clone https://deploy:{{ fake password }}@git.example.com/app.git"
+rules = { key = ["url-login"] }
 
 [[case]]
-text = "postgres://app:«hunter2»@db.internal:5432/orders?sslmode=require"
-rules = { url-login = "key" }
+text = "postgres://app:{{ fake password }}@db.internal:5432/orders?sslmode=require"
+rules = { key = ["url-login"] }
 
 [[case]]
-text = "redis://:«hunter2»@[::1]:6379/0"
-rules = { url-login = "key" }
+text = "redis://:{{ fake password }}@[::1]:6379/0"
+rules = { key = ["url-login"] }
 
 [[case]]
-text = "주소는 amqp://worker:«hunter2»@queue:5672 입니다"
-rules = { url-login = "key" }
+text = "주소는 amqp://worker:{{ fake password }}@queue:5672 입니다"
+rules = { key = ["url-login"] }
 
 [[case]]
-text = "Authorization: Bearer «hunter123456»"
-rules = { bearer-token = "key" }
+text = "Authorization: Bearer {{ fake token }}"
+rules = { key = ["bearer-token"] }
 
 [[case]]
-text = "authorization: bearer\t«hunter123456»."
-rules = { bearer-token = "key" }
+text = "authorization: bearer\t{{ fake token }}."
+rules = { key = ["bearer-token"] }
 
 [[case]]
-text = "헤더에 Bearer «hunter123456»을 넣습니다"
-rules = { bearer-token = "key" }
+text = "헤더에 Bearer {{ fake token }}을 넣습니다"
+rules = { key = ["bearer-token"] }
