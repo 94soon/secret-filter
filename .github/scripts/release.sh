@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
 # The steps of release.yml that look at what is published or add to it. A second
 # start with the same version goes on where the first one stopped: the file of a
-# published release is the only source for GitHub Packages.
+# published release is the only source for the registries.
 #
 #   release.sh plan               decides what is left to do for $VERSION
+#   release.sh check FILE         checks what npm needs for trusted publishing
 #   release.sh release FILE       publishes the release with this one file
-#   release.sh package            copies the file of the release to GitHub Packages
+#   release.sh publish REGISTRY   copies the file of the release to this registry
+#   release.sh verify REGISTRY    waits until the registry serves the same file
 #
 # With DRY_RUN=true, `plan` says what would stop a release, but goes on.
 # release-test.sh runs all of it with stand-ins for gh, git and npm.
 set -euo pipefail
 
 package=@94soon/secret-filter
-registry=https://npm.pkg.github.com
 
 fail() {
   echo "::error::$1" >&2
@@ -53,14 +54,14 @@ check_main() {
     refuse "the workflow files on main have changed since this commit; start Release on main by hand with the version $VERSION"
 }
 
-# Prints a field of a published package, or nothing when there is no such package.
-published() {
+# Prints a field of a package on a registry, or nothing when it is not there.
+published() { # REGISTRY PACKAGE FIELD
   local answer code
-  if answer=$(npm view "$1" "$2" --json "--@94soon:registry=$registry" 2> /dev/null); then
+  if answer=$(npm view "$2" "$3" --json "--@94soon:registry=$1" 2> /dev/null); then
     [ -z "$answer" ] || jq -r . <<< "$answer"
   else
     code=$(jq -r '.error.code' <<< "$answer")
-    [ "$code" = E404 ] || fail "cannot read $package on GitHub Packages: $code"
+    [ "$code" = E404 ] || fail "cannot read $package on $1: $code"
   fi
 }
 
@@ -89,27 +90,32 @@ changes() {
 }
 
 plan() {
-  local next=build integrity file check result
+  local next=build packages npm file check result unreleased
   [[ $VERSION =~ ^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$ ]] || fail "not a version such as 0.1.0"
   [ "$GITHUB_REF" = refs/heads/main ] || refuse "this is not main"
-  integrity=$(published "$package@$VERSION" dist.integrity)
+  packages=$(published https://npm.pkg.github.com "$package@$VERSION" dist.integrity)
+  npm=$(published https://registry.npmjs.org "$package@$VERSION" dist.integrity)
   if tag_exists; then
     if ! gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --silent; then
       refuse "the tag $tag exists without a release"
-    elif [ -n "$integrity" ]; then
+    elif [ -n "$packages" ] && [ -n "$npm" ]; then
       file=$(release_file)
-      if [ "$integrity" = "$(integrity_of "$file")" ]; then
+      if [ "$packages $npm" = "$(integrity_of "$file") $(integrity_of "$file")" ]; then
         refuse "$VERSION is published already"
       else
-        refuse "$VERSION is published already, but GitHub Packages and the release hold different files"
+        refuse "$VERSION is published already, but the release and the registries hold different files"
       fi
     elif [ "${DRY_RUN-}" != true ]; then
-      next=package
+      next=publish
     fi
-  elif [ -n "$integrity" ]; then
-    refuse "$VERSION is on GitHub Packages without a release"
+  elif [ -n "$packages$npm" ]; then
+    refuse "$VERSION is on a registry without a release"
   fi
   if [ "$next" = build ]; then
+    # A start by hand builds main as it is now.
+    unreleased=$(bash "$(dirname "$0")/version.sh" next)
+    [ -z "$unreleased" ] ||
+      refuse "main has unreleased entries that $VERSION would not name; leave $VERSION out and merge the next release pull request"
     [ "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)" = "$VERSION" ] || fail "Cargo.toml has another version"
     [ "$(jq -r .version wasm/package.json)" = "$VERSION" ] || fail "wasm/package.json has another version"
     [[ $(changes) =~ [^[:space:]] ]] || fail "CHANGELOG.md has no text under \"## $VERSION\""
@@ -129,6 +135,18 @@ plan() {
   fi
   echo "Next for $VERSION: $next" | tee -a "$GITHUB_STEP_SUMMARY"
   echo "next=$next" >> "$GITHUB_OUTPUT"
+}
+
+# npm publishes without a token only from this version on, and only when the package
+# names the repository that the workflow runs in.
+check() {
+  local npm
+  npm=$(npm --version)
+  printf '%s\n' 11.5.1 "$npm" | sort -VC || fail "npm $npm is too old for trusted publishing, which needs 11.5.1"
+  tar -xzOf "$1" package/package.json |
+    jq -e --arg name "$package" --arg url "git+https://github.com/$GITHUB_REPOSITORY.git" \
+      '.name == $name and .repository.url == $url' > /dev/null || fail "the package has another name or repository.url"
+  echo "npm $npm can publish $package from $GITHUB_REPOSITORY: $(integrity_of "$1")" | tee -a "$GITHUB_STEP_SUMMARY"
 }
 
 release() {
@@ -157,30 +175,43 @@ release() {
   echo "Released $tag" | tee -a "$GITHUB_STEP_SUMMARY"
 }
 
-package() {
-  local file integrity there latest dist_tag=latest
+publish() {
+  local registry=$1 file integrity there latest dist_tag=latest
   file=$(release_file)
   check_release "$file"
   gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" --deny-self-hosted-runners \
     --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
     --source-ref refs/heads/main --source-digest "$(tag_commit)"
   integrity=$(integrity_of "$file")
-  there=$(published "$package@$VERSION" dist.integrity)
+  there=$(published "$registry" "$package@$VERSION" dist.integrity)
   if [ -z "$there" ]; then
-    latest=$(published "$package" dist-tags.latest)
+    latest=$(published "$registry" "$package" dist-tags.latest)
     # An old version that comes late must not become the latest one.
     if [ -n "$latest" ] && [ "$(printf '%s\n' "$latest" "$VERSION" | sort -V | tail -n 1)" != "$VERSION" ]; then
       dist_tag=previous
     fi
     npm publish "$file" --tag "$dist_tag" "--@94soon:registry=$registry"
-    for _ in 1 2 3 4 5 6; do
-      there=$(published "$package@$VERSION" dist.integrity)
-      [ -z "$there" ] || break
-      sleep 10
-    done
+  elif [ "$there" != "$integrity" ]; then
+    fail "$registry has $there, the release has $integrity"
   fi
-  [ "$there" = "$integrity" ] || fail "GitHub Packages has ${there:-nothing}, the release has $integrity"
-  echo "$package@$VERSION is on GitHub Packages with $integrity" | tee -a "$GITHUB_STEP_SUMMARY"
+  echo "$registry has taken $package@$VERSION; not verified yet" | tee -a "$GITHUB_STEP_SUMMARY"
+}
+
+verify() {
+  local registry=$1 file folder
+  file=$(release_file)
+  folder=$(mktemp -d)
+  # npm may review a new version before anyone can download it: wait up to 30 minutes.
+  for _ in {1..60}; do
+    # Also fails when the file does not have the SHA-512 that the registry names.
+    if npm pack "$package@$VERSION" --prefer-online --pack-destination "$folder" "--@94soon:registry=$registry"; then
+      cmp "$file" "$folder/$(basename "$file")" || fail "$registry serves another file than the release"
+      echo "$registry serves $package@$VERSION with $(integrity_of "$file")" | tee -a "$GITHUB_STEP_SUMMARY"
+      return
+    fi
+    sleep 30
+  done
+  fail "$registry has taken $package@$VERSION but does not serve it yet, so it is not verified; re-run this job later"
 }
 
 tag=v$VERSION

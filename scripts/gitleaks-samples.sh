@@ -29,5 +29,13 @@ mv "$work/validate.go" "$utils/validate.go"
 cp "$repository/tools/gitleaks-samples/samples.go" "$utils/samples.go"
 
 cd "$work/source/cmd/generate/config"
-go run . "$work/generated.toml" > /dev/null
+# Now and then a random value does not match the rule it was made for.
+tries=5
+until go run . "$work/generated.toml" > /dev/null 2> "$work/errors"; do
+  cat "$work/errors" >&2
+  tries=$((tries - 1))
+  [ "$tries" -gt 0 ] && grep -q "True positive was not detected by regex" "$work/errors" || exit 1
+  rm -rf "$SAMPLES_DIR"
+  mkdir "$SAMPLES_DIR"
+done
 echo "$SAMPLES_DIR: $(find "$SAMPLES_DIR" -type f | wc -l) texts"

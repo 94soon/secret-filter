@@ -21,7 +21,7 @@ start() { # VERSION ENTRIES: commits a main with this version and these entries
     tee Cargo.lock > fuzz/Cargo.lock
   printf '{\n  "name": "@94soon/secret-filter",\n  "version": "%s",\n  "type": "module"\n}\n' "$1" > wasm/package.json
   printf '# Changelog\n\n## Unreleased\n%b\n## %s\n\n- Before.\n' "$2" "$1" > CHANGELOG.md
-  printf 'gitleaks 8.30.1\ntag = "v%s" }\ninstall --tag v%s name\nadd https://example.com/download/v%s/94soon-secret-filter-%s.tgz\n' "$1" "$1" "$1" "$1" > README.md
+  printf 'gitleaks 8.30.1\ntag = "v%s" }\ninstall --tag v%s name\nget https://github.com/94soon/secret-filter/releases/download/v%s/94soon-secret-filter-%s.tgz\nsee https://github.com/94soon/secret-filter/releases/download/v0.1.0/notes.txt\n' "$1" "$1" "$1" "$1" > README.md
   echo code > code
   git add -A
   git commit -q --allow-empty -m main
@@ -69,6 +69,8 @@ expect fail "is not under" next
 start 0.2.3 "$other\n### Fixed\n\n- Something.\n"
 expect fail "is not under" next
 expect fail "is not under" prepare
+start 0.2.3 '\n### Breaking\n\n* Something.\n'
+expect fail 'does not start with "- "' next
 
 name="no heading for the entries"
 echo "# Changelog" > CHANGELOG.md
@@ -83,6 +85,8 @@ expect pass "" breaking
 start 0.2.3 "$breaking- Another one is gone.\n$other"
 expect pass more breaking
 start 0.2.3 "$breaking$other- Another one is gone.\n"
+expect fail "stays there until it is released" breaking
+start 0.2.2 "$other"
 expect fail "stays there until it is released" breaking
 
 name="the merge of a release pull request"
@@ -99,7 +103,8 @@ expect pass "" next
 [ "$(cat README.md)" = 'gitleaks 8.30.1
 tag = "v0.3.0" }
 install --tag v0.3.0 name
-add https://example.com/download/v0.3.0/94soon-secret-filter-0.3.0.tgz' ] ||
+get https://github.com/94soon/secret-filter/releases/download/v0.3.0/94soon-secret-filter-0.3.0.tgz
+see https://github.com/94soon/secret-filter/releases/download/v0.1.0/notes.txt' ] ||
   { echo "FAILED: $name: the README has $(cat README.md)"; failed=1; }
 [ "$(git diff HEAD^ -- CHANGELOG.md | grep '^[+-][^+-]')" = "+## 0.3.0" ] ||
   { echo "FAILED: $name: the changelog has another change"; failed=1; }

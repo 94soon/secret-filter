@@ -14,6 +14,11 @@ The section of a version becomes the text of its release.
   `secret-filter-fake`, in TypeScript with `@94soon/secret-filter/fake` and in the
   shell with the program `secret-filter-fake`.
 
+### Other
+
+- The TypeScript package is on npm: `npm install @94soon/secret-filter` or
+  `bun add @94soon/secret-filter`.
+
 ## 0.3.0
 
 ### Breaking

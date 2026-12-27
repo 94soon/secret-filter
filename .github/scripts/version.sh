@@ -27,10 +27,11 @@ entries() {
   awk '
     /^## / { on = $0 == "## Unreleased"; next }
     !on || !NF { next }
-    /^### (Breaking|Improved|Other)$/ { kind = $2; next }
-    /^#/ || !kind { exit 1 }
+    /^### (Breaking|Improved|Other)$/ { kind = $2; entry = 0; next }
+    kind && /^- / { entry = 1 }
+    /^#/ || !entry { exit 1 }
     { print kind ":" $0 }
-  ' CHANGELOG.md || fail 'an entry under "## Unreleased" is not under "### Breaking", "### Improved" or "### Other"'
+  ' CHANGELOG.md || fail 'an entry under "## Unreleased" is not under "### Breaking", "### Improved" or "### Other", or does not start with "- "'
 }
 
 next() {
@@ -60,7 +61,8 @@ prepare() {
 \\
 ## $version/" CHANGELOG.md
   # The tags for Cargo, the address of the package and its file name.
-  sed -i.bak -e "s/tag = \"v[0-9.]*\"/tag = \"v$version\"/" -e "s/--tag v[0-9.]*/--tag v$version/" -e "s|/download/v[0-9.]*/|/download/v$version/|" \
+  sed -i.bak -e "s/tag = \"v[0-9.]*\"/tag = \"v$version\"/" -e "s/--tag v[0-9.]*/--tag v$version/" \
+    -e "s|\(94soon/secret-filter/releases/download/\)v[0-9.]*/94soon|\1v$version/94soon|" \
     -e "s/94soon-secret-filter-[0-9.]*\.tgz/94soon-secret-filter-$version.tgz/" README.md
   rm {.,fuzz}/Cargo.lock.bak {Cargo.toml,wasm/package.json,CHANGELOG.md,README.md}.bak
 }
@@ -80,7 +82,8 @@ breaking() {
   now=$(breaking_in HEAD)
   if [ "$now" -gt "$before" ]; then
     echo more
-  elif [ "$now" -lt "$before" ] && [ "$(version_in HEAD^1)" = "$(version_in HEAD)" ]; then
+  # The version is sorted this way round when it is the same or a lower one.
+  elif [ "$now" -lt "$before" ] && printf '%s\n' "$(version_in HEAD)" "$(version_in HEAD^1)" | sort -VC; then
     fail 'an entry under "### Breaking" stays there until it is released; its text may change'
   fi
 }
