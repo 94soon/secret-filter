@@ -7,12 +7,38 @@ The section of a version becomes the text of its release.
 
 ## Unreleased
 
+### Breaking
+
+- Fewer texts are masked by mistake: an image with a tag and a digest, a mail
+  address in a setting such as `email=` right behind the port of `localhost` or an
+  IP address, a regular expression with a class such as `[:alnum:]` in an address,
+  and a UUID in quotes under a name such as `credentialsId`.
+- Masking a value between escaped quotes, as in code inside JSON, keeps the
+  backslash of the closing quote, so the JSON can still be read.
+- Code that builds a `Found` has to set its new field `origin`.
+
 ### Improved
 
+- `Filter::with_configs` lays up to three configurations over each other, as
+  gitleaks does with files that extend each other by `path`.
+- `Filter::excludes_path` tells whether the configuration excludes a file or a
+  folder as a whole. An allowlist with `condition = "AND"` and something else
+  beside the paths excludes none, while `gitleaks dir` 8.30.1 skips its paths.
+- Both are in the TypeScript package too: `new Filter([base, user])` and
+  `filter.excludesPath(path)`.
+- `Found::origin` tells whether a rule comes from gitleaks, from this package or
+  from the caller's configuration, or whether the caller asked for the value.
+- `Filter::find` also returns what a rule of gitleaks or of the caller with
+  `generic` in its id found, when a rule of this package found the same value.
 - `fake("github-pat", seed())` makes a fake secret when a test runs, so that no file
   has to hold one. It works for all rules, in Rust with the crate
   `secret-filter-fake`, in TypeScript with `@94soon/secret-filter/fake` and in the
   shell with the program `secret-filter-fake`.
+
+### Other
+
+- A long literal, keyword or stopword that repeats itself no longer takes seconds
+  to prepare, and the time limit covers the preparation of the literals.
 
 ## 0.2.0
 

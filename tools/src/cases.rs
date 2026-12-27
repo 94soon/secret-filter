@@ -96,11 +96,29 @@ mod tests {
         (b"\xff\xfe\x80\n", b"\n\xc3\x28\xff"),
     ];
 
+    fn cases() -> Vec<super::Case> {
+        super::load(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../cases"))).unwrap()
+    }
+
+    #[test]
+    fn json_stays_json_after_masking() {
+        let filter = Filter::builtin();
+        let is_json = |text: &str| serde_json::from_str::<serde_json::Value>(text).is_ok();
+        let (mut checked, mut broken) = (0, Vec::new());
+        for case in cases().iter().filter(|case| !case.places.is_empty() && is_json(&case.text)) {
+            let found = filter.find(&case.text, &FindOptions::default()).unwrap();
+            checked += 1;
+            if !is_json(&filter.mask(&case.text, &found, |_| "[hidden]")) {
+                broken.push(case.name.clone());
+            }
+        }
+        assert!(checked > 0 && broken.is_empty(), "{} of {checked}: {broken:?}", broken.len());
+    }
+
     #[test]
     fn finds_exactly_the_marked_places() {
         let filter = Filter::builtin();
-        let cases =
-            super::load(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../cases"))).unwrap();
+        let cases = cases();
         let mut wrong = Vec::new();
         for case in &cases {
             for (before, after) in AROUND {

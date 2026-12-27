@@ -7,3 +7,4 @@
 1 CHANGELOG.md generic-named-value: the words behind a colon in an entry about this very mistake
 5 rules/own.toml assigned-value: words that the pattern itself lists between bars
 1 src/find.rs assigned-value: the name of a variable in the code that computes a range
+1 tests/filter.rs assigned-value: the code between two strings, the first of which ends with a name

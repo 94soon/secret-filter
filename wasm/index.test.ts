@@ -22,15 +22,27 @@ describe("find", () => {
     expect(found).toHaveLength(1);
     const { start, end, ...rest } = found[0]!;
     expect(text.slice(start, end)).toBe(password);
-    expect(rest).toEqual({ rule: "url-login", name: "Password in the address of a server", class: "key", line: 2 });
+    expect(rest).toEqual({
+      rule: "url-login",
+      name: "Password in the address of a server",
+      class: "key",
+      origin: "secret-filter",
+      line: 2,
+    });
   });
 
   test("passes the options on", () => {
-    expect(filter.find("the hunter", { literals: ["hunter"] })[0]).toMatchObject({ rule: "literal", start: 4 });
+    expect(filter.find("the hunter", { literals: ["hunter"] })[0]).toMatchObject({
+      rule: "literal",
+      origin: "literal",
+      start: 4,
+    });
     const commented = `${url} # gitleaks:allow`;
     expect(filter.find(commented)).toHaveLength(1);
     expect(filter.find(commented, { honorAllowComments: true })).toEqual([]);
-    expect(filter.find("", { path: "server.p12" })).toMatchObject([{ rule: "pkcs12-file", start: 0, end: 0 }]);
+    expect(filter.find("", { path: "server.p12" })).toMatchObject([
+      { rule: "pkcs12-file", origin: "gitleaks", start: 0, end: 0 },
+    ]);
   });
 
   test("throws when the text was not checked", () => {
@@ -81,6 +93,18 @@ test("takes a configuration", () => {
     regex = '''\\bticket-[0-9]{4}\\b'''
     keywords = ["ticket-"]
   `);
-  expect(own.find("see ticket-1234")).toMatchObject([{ rule: "ticket", class: "guess", start: 4, end: 15 }]);
+  expect(own.find("see ticket-1234")).toMatchObject([{ rule: "ticket", class: "guess", origin: "config", start: 4 }]);
   expect(codeOf(() => new Filter("[[rules]"))).toBe("CONFIG");
+});
+
+test("lays configurations over each other", () => {
+  const base = "[[rules]]\nid = 'ticket'\nregex = 'ticket-[0-9]{4}'";
+  const user = "[extend]\npath = 'base.toml'\n[[allowlists]]\npaths = ['^docs$']\n[[rules]]\nid = 'ticket'\nregex = 'ticket-[0-9]{6}'";
+  const layered = new Filter([base, user]);
+  expect(layered.find(`ticket-1234 ticket-123456 ${url}`)).toMatchObject([{ rule: "ticket", start: 12 }]);
+  expect([layered.excludesPath("docs"), layered.excludesPath("src")]).toEqual([true, false]);
+  expect(codeOf(() => new Filter(user))).toBe("CONFIG");
+  expect(new Filter([]).find(url)).toHaveLength(1);
+  expect(() => new Filter([1] as unknown as string[])).toThrow(TypeError);
+  expect(() => layered.excludesPath(undefined as unknown as string)).toThrow(TypeError);
 });

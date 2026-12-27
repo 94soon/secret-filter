@@ -34,14 +34,15 @@ use std::fmt;
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::sync::{LazyLock, OnceLock};
 
-use config::Rules;
+use config::{Origin, Rules};
 use maker::{Maker, Random, Shape};
 use serde::Serialize;
 
 static RULES: LazyLock<Rules> = LazyLock::new(|| {
     let mut rules = Rules::default();
     for file in [include_str!("../../rules/gitleaks.toml"), include_str!("../../rules/own.toml")] {
-        rules.extend(file).expect("build.rs reads the same files");
+        // The origin makes no difference to a fake.
+        rules.extend(file, Origin::SecretFilter).expect("build.rs reads the same files");
     }
     rules
 });

@@ -10,6 +10,12 @@ text = "https://deploy:$GIT_PW@example.com/acme/api.git"
 text = "http://admin:{v}@api:8080/v1/items"
 
 [[case]]
+text = "open http://localhost:3000&email=a@b or http://127.0.0.1:8080?to=a@b,c@d"
+
+[[case]]
+text = "sed -E 's#https://([[:alnum:]_]+)@github.com#https://github.com#'"
+
+[[case]]
 text = "GITHUB_TOKEN=$GITHUB_TOKEN"
 
 [[case]]

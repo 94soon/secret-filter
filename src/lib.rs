@@ -33,7 +33,7 @@ mod find;
 mod mask;
 mod syntax;
 
-pub use config::{Class, ConfigError};
+pub use config::{Class, ConfigError, Origin};
 pub use filter::{AllowedCommit, Filter};
 pub use find::{FindError, FindOptions, Found, MAX_FINDINGS, MAX_INPUT_BYTES};
 

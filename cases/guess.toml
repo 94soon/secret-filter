@@ -17,7 +17,7 @@ text = "{user: root, password: {{ fake password }}, port: 3306}"
 rules = { guess = ["generic-named-value"] }
 
 [[case]]
-text = '''{"code":"login({user:\"bob\",password:\" «{{ fake numbered-words }}\»"})"}'''
+text = '''{"code":"login({user:\"bob\",password:\" {{ fake numbered-words }}\"})"}'''
 rules = { guess = ["generic-named-value"] }
 
 [[case]]

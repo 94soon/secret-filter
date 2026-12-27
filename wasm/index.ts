@@ -11,6 +11,19 @@ import { readFileSync } from "node:fs";
  */
 export type Class = "key" | "assigned" | "guess";
 
+/**
+ * Where the rule behind a finding comes from.
+ *
+ * - `gitleaks`: a default rule of gitleaks. This package adds some exceptions and
+ *   patterns to `generic-api-key`, which still counts as a rule of gitleaks.
+ * - `secret-filter`: a rule of this package that gitleaks does not have.
+ * - `config`: a rule of the caller's configuration. This includes a built-in rule
+ *   that the configuration changes with a `[[rules]]` entry of the same id,
+ *   whatever the entry sets. An allowlist with `targetRules` is no such entry.
+ * - `literal`: no rule, but one of {@link FindOptions.literals}.
+ */
+export type Origin = "gitleaks" | "secret-filter" | "config" | "literal";
+
 /** One secret, described by its place. It never contains the value. */
 export interface Found {
   /** The id of the rule, or `literal` for one of {@link FindOptions.literals}. */
@@ -18,6 +31,12 @@ export interface Found {
   /** What the rule looks for, in words. */
   name: string;
   class: Class;
+  /**
+   * Where the rule comes from. Rules of several origins can find one value, so
+   * look at all results of {@link Filter.find} to decide by origin.
+   * {@link Filter.mask} hands over only the most certain of those that overlap.
+   */
+  origin: Origin;
   /** The range in the string, as {@link String.slice} takes it. */
   start: number;
   end: number;
@@ -76,6 +95,7 @@ interface Wasm {
   result_at(): number;
   result_len(): number;
   filter_new(at: number, len: number): number;
+  excludes_path(filter: number, at: number, len: number): number;
   find(filter: number, textAt: number, textLen: number, optionsAt: number, optionsLen: number): number;
   mask(filter: number, textAt: number, textLen: number, foundAt: number, foundLen: number): number;
   set_replacement(at: number, len: number): void;
@@ -99,12 +119,44 @@ export class Filter {
   private readonly config: string;
 
   /**
-   * @param config rules in the format of gitleaks, added to the built-in ones
+   * One configuration in the format of gitleaks is added to the built-in rules.
+   *
+   * Several, the innermost first, are laid over each other as gitleaks 8.30.1
+   * does with up to three files that extend each other by `path`. The built-in
+   * rules are then there only if `extend.useDefault` asks for them. The caller
+   * reads the files, so `extend.path` itself has no effect. A list of one text
+   * follows these rules too, and an empty list means the built-in rules.
+   *
    * @throws {SecretFilterError} with the code `CONFIG` when it cannot be read
+   * @throws {TypeError} when it is neither a string nor a list of strings
    */
-  constructor(config = "") {
-    this.config = config;
+  constructor(config: string | readonly string[] = "") {
+    if (![config].flat().every((text) => typeof text === "string")) {
+      throw new TypeError("the configuration is not a string");
+    }
+    this.config = JSON.stringify(config);
     this.instance();
+  }
+
+  /**
+   * Whether the configuration excludes a file or a folder as a whole. gitleaks
+   * asks this while it walks through a folder, and does not go below one that is
+   * excluded.
+   *
+   * Pass the path as the walk names it, with `/` between folders and none at the
+   * end. An allowlist with `condition = "AND"` and something else beside the
+   * paths excludes no path as a whole. `gitleaks dir` 8.30.1 skips such a path
+   * without a look at the condition.
+   *
+   * @throws {SecretFilterError} with the code `RULE_TOO_LARGE`
+   * @throws {TypeError} when `path` is not a string
+   */
+  excludesPath(path: string): boolean {
+    if (typeof path !== "string") throw new TypeError("the path is not a string");
+    return this.call((wasm) => {
+      const ok = wasm.excludes_path(this.filter, ...this.write(wasm, path));
+      return JSON.parse(this.result(wasm, ok));
+    });
   }
 
   /**

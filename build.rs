@@ -15,7 +15,7 @@ mod config;
 #[path = "src/syntax.rs"]
 mod syntax;
 
-use config::{Allowlist, Class, Rule, Rules, Str};
+use config::{Allowlist, Class, Origin, Rule, Rules, Str};
 
 const GITLEAKS_RULES: &str = "rules/gitleaks.toml";
 const CLASSES: &str = "rules/classes.toml";
@@ -35,9 +35,9 @@ fn main() {
     }
 
     let mut rules = Rules::default();
-    rules.extend(&read(GITLEAKS_RULES)).unwrap();
+    rules.extend(&read(GITLEAKS_RULES), Origin::Gitleaks).unwrap();
     classify(&mut rules.rules, &toml::from_str(&read(CLASSES)).unwrap());
-    rules.extend(&read(OWN_RULES)).unwrap();
+    rules.extend(&read(OWN_RULES), Origin::SecretFilter).unwrap();
     check_patterns(&rules);
 
     let table = format!(
@@ -89,12 +89,13 @@ fn check_patterns(rules: &Rules) {
 fn rule(rule: &Rule) -> String {
     assert!(rule.required.is_empty(), "{}: no built-in rule may use `required`", rule.id);
     format!(
-        "Rule {{ id: {}, description: {}, class: Class::{:?}, regex: {}, path: {}, entropy: {:?}, \
-         secret_group: {}, keywords: {}, allowlists: Cow::Borrowed({}), required: Cow::Borrowed(&[]), \
+        "Rule {{ id: {}, description: {}, class: Class::{:?}, origin: Origin::{:?}, regex: {}, \
+         path: {}, entropy: {:?}, secret_group: {}, keywords: {}, allowlists: Cow::Borrowed({}), required: Cow::Borrowed(&[]), \
          skip_report: {} }},\n",
         string(&rule.id),
         string(&rule.description),
         rule.class,
+        rule.origin,
         option(&rule.regex),
         option(&rule.path),
         rule.entropy,

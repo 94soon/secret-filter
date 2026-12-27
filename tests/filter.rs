@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use secret_filter::{Class, Filter, FindError, FindOptions, Found, MAX_INPUT_BYTES};
+use secret_filter::{Class, Filter, FindError, FindOptions, Found, MAX_INPUT_BYTES, Origin};
 use secret_filter_fake::{fake, seed};
 
 /// The address of a server with a password in it.
@@ -99,10 +99,158 @@ fn a_configuration_reports_the_commits_it_excludes() {
 }
 
 #[test]
+fn a_finding_says_where_its_rule_comes_from() {
+    let origins = |filter: Filter| -> Vec<Origin> {
+        let text = format!("{} ticket-1234 people", url());
+        let options =
+            FindOptions { path: Some("server.p12"), literals: &["people"], ..Default::default() };
+        filter.find(text, &options).unwrap().iter().map(|item| item.origin).collect()
+    };
+    use Origin::{Config, Gitleaks, Literal, SecretFilter};
+    // The rule about the path, the login, the ticket and the literal.
+    assert_eq!(origins(Filter::builtin()), [Gitleaks, SecretFilter, Literal]);
+    let ticket = "[[rules]]\nid = 'ticket'\nregex = 'ticket-[0-9]{4}'\n";
+    assert_eq!(origins(with_rule(ticket)), [Gitleaks, SecretFilter, Config, Literal]);
+    let changed = "[[rules]]\nid = 'url-login'\nclass = 'guess'\n[[rules]]\nid = 'pkcs12-file'";
+    assert_eq!(origins(with_rule(changed)), [Config, Config, Literal]);
+    let targeted = "[[allowlists]]\ntargetRules = ['url-login']\nstopwords = ['swordfish']";
+    assert_eq!(origins(with_rule(targeted)), [Gitleaks, SecretFilter, Literal]);
+    let default = format!("[extend]\nuseDefault = true\n{ticket}");
+    let layers = Filter::with_configs(&[&default, "[[rules]]\nid = 'url-login'"]).unwrap();
+    assert_eq!(origins(layers), [Gitleaks, Config, Config, Literal]);
+}
+
+// `tools/layers.toml` compares more of this with gitleaks.
+#[test]
+fn configurations_are_laid_over_each_other() {
+    let ticket = "[[rules]]\nid = 'ticket'\nregex = 'ticket-[0-9]{4}'\n";
+    let over = "[extend]\npath = 'base.toml'\n";
+    let found = |tomls: &[&str]| -> Vec<String> {
+        let filter = Filter::with_configs(tomls).unwrap();
+        let text = format!("ticket-1234 {}", url());
+        let found = filter.find(text, &FindOptions::default()).unwrap();
+        found.iter().map(|item| item.rule.to_string()).collect()
+    };
+    let default = format!("[extend]\nuseDefault = true\n{ticket}");
+    assert_eq!(found(&[]), ["url-login"]);
+    assert_eq!(found(&[ticket]), ["ticket"]);
+    assert_eq!(found(&[&default]), ["ticket", "url-login"]);
+    assert_eq!(found(&[&default, over]), ["ticket", "url-login"]);
+    assert_eq!(found(&[&default, over, over]), ["ticket"]);
+    let disabled = "[extend]\npath = 'base.toml'\ndisabledRules = ['ticket', 'url-login']";
+    assert!(found(&[&default, disabled]).is_empty());
+
+    let error = |tomls: &[&str]| Filter::with_configs(tomls).unwrap_err().to_string();
+    assert!(error(&[ticket, over, over, over]).contains("at most 3"));
+    assert!(error(&[ticket, "[[rules]"]).contains("text 2: line 1"));
+}
+
+#[test]
+fn an_allowlist_excludes_a_path_only_without_other_conditions() {
+    let excludes = |list: &str| {
+        let filter = with_rule(&format!("[[allowlists]]\npaths = ['^docs$']\n{list}"));
+        filter.excludes_path("docs").unwrap()
+    };
+    assert!(excludes(""));
+    assert!(excludes("stopwords = ['sample']"));
+    assert!(excludes("condition = 'AND'"));
+    for other in ["stopwords = ['sample']", "regexes = ['sample']", "commits = ['abcdef0']"] {
+        assert!(!excludes(&format!("condition = 'AND'\n{other}")), "{other}");
+    }
+
+    let filter = with_rule("[[allowlists]]\npaths = ['']\n[[allowlists]]\npaths = ['^$']");
+    assert!(!filter.excludes_path("").unwrap());
+    let filter = with_rule(
+        r"[[allowlists]]
+        paths = ['((\pL{1000}){1000}){1000}']",
+    );
+    assert_eq!(filter.excludes_path("a"), Err(FindError::RuleTooLarge("allowlists".into())));
+}
+
+#[test]
 fn a_password_in_an_address_has_a_limited_length() {
     let text = "https://localhost:8080,".to_owned() + &"me@example.com,".repeat(70_000);
     let found = find(&text, &FindOptions::default());
     assert!(found.iter().all(|item| item.end - item.start < 300), "{found:?}");
+}
+
+#[test]
+fn a_digest_and_a_reference_id_are_not_found() {
+    let filter = Filter::builtin();
+    for seed in (seed()..).take(200) {
+        let [digest, id] = ["digest", "generic-joined-reference-id"].map(|name| fake(name, seed));
+        for text in [
+            format!("docker://alpine:3.22@{}", digest.value()),
+            format!("`credentialsId: '{}'`,", id.value()),
+        ] {
+            assert_eq!(filter.find(&text, &FindOptions::default()), Ok(vec![]), "seed {seed}");
+        }
+    }
+}
+
+#[test]
+fn a_value_keeps_the_origins_of_all_its_rules() {
+    let builtin = Filter::builtin();
+    let acme = with_rule("[[rules]]\nid = 'acme-generic-token'\nregex = 'acme: (\\S+)'");
+    for seed in (seed()..).take(200) {
+        for made in ["short-json-web-token", "short-openai-key"].map(|name| fake(name, seed)) {
+            let value = made.value();
+            for (filter, before, origin) in
+                [(&builtin, "api_key = ", Origin::Gitleaks), (&acme, "acme: ", Origin::Config)]
+            {
+                let text = format!("{before}{value}");
+                let found = filter.find(&text, &FindOptions::default()).unwrap();
+                for origin in [origin, Origin::SecretFilter] {
+                    let whole = |item: &Found| {
+                        (item.origin, item.start, item.end) == (origin, before.len(), text.len())
+                    };
+                    assert!(found.iter().any(whole), "{made:?},{before}{origin:?}: {found:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn only_mail_addresses_are_left_behind_a_port() {
+    let filter = Filter::builtin();
+    let find = |text: &str| filter.find(text, &FindOptions::default()).unwrap();
+    for seed in (seed()..).take(50) {
+        let made = [seed, seed + 1].map(|seed| fake("token", seed));
+        let [one, two] = [made[0].value(), made[1].value()];
+        for host in ["localhost", "127.0.0.1", "[::1]"] {
+            for sign in ['?', '&'] {
+                let address = format!("redis://{host}:6379{sign}");
+                for name in ["mail", "email", "to", "cc", "from", "user"] {
+                    for text in [
+                        format!("{address}{name}={one}@example.com"),
+                        format!("{address}{name}={one}@example.com,{two}@example.com"),
+                        format!("{address}{name}={one}@example.com&cc={two}@example.com"),
+                    ] {
+                        assert_eq!(find(&text), [], "seed {seed},{host}{sign}{name}");
+                    }
+                }
+                for name in ["password", "pass", "pwd", "auth", "sig", "code"] {
+                    for (text, end) in [
+                        (format!("{address}{name}={one}@{two}"), one),
+                        (format!("{address}{name}={one}@{two}@example.com"), two),
+                        (format!("{address}{name}={one}&email={two}@example.com"), one),
+                        (format!("{address}email=me@example.com&{name}={one}@{two}@a"), two),
+                        (format!("{address}email=me%26{name}%3D{one}%2F{two}@example.com"), two),
+                        (format!("{address}to=a@b.com,me%26{name}%3D{one}%2F{two}@b.com"), two),
+                    ] {
+                        let start = text.find(one).unwrap();
+                        let end = text.find(end).unwrap() + end.len();
+                        let found = find(&text);
+                        assert!(
+                            found.iter().any(|f| f.start <= start && f.end >= end),
+                            "seed {seed}, {host}{sign}{name}: {found:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[test]
@@ -181,6 +329,7 @@ fn mask_merges_what_overlaps() {
         rule: format!("{start}").into(),
         name: "".into(),
         class,
+        origin: Origin::SecretFilter,
         start,
         end,
         line: 1,

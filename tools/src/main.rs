@@ -4,6 +4,7 @@
 mod bench;
 mod cases;
 mod compare;
+mod layers;
 mod proof;
 mod snapshot;
 
@@ -25,6 +26,7 @@ const USAGE: &str = "usage: secret-filter-tools COMMAND
   snapshot DIR                    list the findings in a folder
   changes OLD NEW                 compare two such lists
   compare DIR REPORT REASONS      compare with a JSON report of `gitleaks dir`
+  layers CHAINS CASES GITLEAKS    compare configurations that extend each other
   fakes                           print the fake for each rule and shape as JSON
   proof                           test each rule with fakes, once with the rule and
                                   once without it
@@ -57,6 +59,7 @@ fn run(args: &[&str]) -> Result<ExitCode> {
         ["compare", folder, report, reasons] => {
             compare::run(&Filter::builtin(), folder, report, reasons)
         }
+        ["layers", chains, cases, gitleaks] => layers::run(chains, cases, gitleaks),
         ["fakes"] => {
             for name in rules().chain(shapes()) {
                 println!("{}", serde_json::to_string(&fake(name, seed()))?);

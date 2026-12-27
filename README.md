@@ -67,7 +67,8 @@ The same file is on GitHub Packages, where every download needs a token.
 
 ## What a finding says
 
-A finding holds the id and the name of the rule, a class, the range and the line.
+A finding holds the id and the name of the rule, a class, the origin of the rule,
+the range and the line.
 It never holds the secret, so it can be logged. The class says how sure the rule
 is:
 
@@ -80,6 +81,12 @@ is:
 The caller chooses what to do with each class. Blocking a command may call for
 `Key` only, masking a log for all three.
 
+The origin says whose rule it is: `Gitleaks`, `SecretFilter`, `Config` for the
+caller's configuration, or `Literal` for a value the caller asked for. A built-in
+rule that the configuration changes under the same id counts as `Config`. Rules of
+several origins can find one value. To decide by origin, look at all results of
+`find`: `mask` hands over only the most certain of those that overlap.
+
 A check that could not be finished is an error and never an empty result. This
 happens when the input is larger than 32 MiB, when the search takes longer than
 its time limit (10 seconds unless you change it), and when there are more than
@@ -87,6 +94,13 @@ its time limit (10 seconds unless you change it), and when there are more than
 
 `Filter::with_config` adds rules in the configuration format of gitleaks, with
 `class` as the only addition.
+
+`Filter::with_configs` lays up to three such texts over each other, the innermost
+first, with the result that gitleaks gives for files that extend each other by
+`path`. The caller reads the files. Here the built-in rules are there only if a
+text sets `useDefault`. `Filter::excludes_path` tells whether a file or a folder
+is excluded as a whole, for a program that walks through folders. In TypeScript
+these are `new Filter([base, user])` and `filter.excludesPath(path)`.
 
 ## What it does not do
 
@@ -101,7 +115,9 @@ its time limit (10 seconds unless you change it), and when there are more than
 
 It differs from gitleaks in a few places. The allowlists with
 `regexTarget = "line"` see the whole line of a match. A rule about the path alone
-also reports an empty file. A `gitleaks:allow` comment counts only if the caller
+also reports an empty file. While it walks through folders, gitleaks skips the
+paths of an allowlist even if its `condition = "AND"` asks for something in the
+text too, and `excludes_path` does not. A `gitleaks:allow` comment counts only if the caller
 asks for it. CI compares both on the examples in the source of gitleaks and
 fails when gitleaks finds something that is missing here without a written
 reason.
