@@ -27,7 +27,8 @@ stop() { echo "$1" >&2; exit 1; }
 sha256() { sha256sum "$1" | cut -d' ' -f1; }
 case "$*" in
   *"/check-runs "*) answer "{\"check_runs\":[{\"app\":{\"slug\":\"github-actions\"},\"conclusion\":$(cat "$STATE/checks")}]}" "$@" ;;
-  *"/contents/Cargo.toml?ref=main") echo "version = \"$(cat "$STATE/main")\"" ;;
+  *"/contents/.github?ref=main "*) answer "[{\"name\":\"workflows\",\"sha\":\"$(cat "$STATE/workflows")\"}]" "$@" ;;
+  *"/contents/Cargo.toml?ref=main")echo "version = \"$(cat "$STATE/main")\"" ;;
   *"/commits/tags/v"*) answer "{\"sha\":\"$(cat "$STATE/tag")\"}" "$@" ;;
   *"/commits/v"*) answer '{"sha":"a branch with the name of the tag"}' "$@" ;;
   *"/releases/tags/v"*)
@@ -59,6 +60,7 @@ GH
 cat > "$work/bin/git" << 'GIT'
 #!/usr/bin/env bash
 [ ! -f "$STATE/git-fails" ] || exit 128
+[ "$1" != rev-parse ] || { echo workflows-1; exit; }
 [ -f "$STATE/tag" ] || exit 2
 GIT
 cat > "$work/bin/npm" << 'NPM'
@@ -103,6 +105,7 @@ state() { # NAME [FILE=TEXT...]
   mkdir "$STATE"
   echo '"success"' > "$STATE/checks"
   echo 0.1.0 > "$STATE/main"
+  echo workflows-1 > "$STATE/workflows"
   echo refs/heads/main > "$STATE/built-ref"
   for item in "$@"; do echo "${item#*=}" > "$STATE/${item%%=*}"; done
 }
@@ -185,6 +188,11 @@ expect fail "without a release" plan
 state "main has the next version" main=0.2.0
 expect fail "main does not have the version" plan
 expect fail "main does not have the version" release "$file"
+nothing_published
+
+state "main has other workflow files" workflows=workflows-2
+expect fail "start Release on main by hand with the version 0.1.0" plan
+expect fail "start Release on main by hand with the version 0.1.0" release "$file"
 nothing_published
 
 state "the checks" 'checks="failure"'
