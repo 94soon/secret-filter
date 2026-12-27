@@ -70,6 +70,7 @@ jobs:
       - name: Check the changelog and that only a release pull request sets a version
         run: |
           bash .github/scripts/version.sh next
+          bash .github/scripts/version.sh breaking
           bash .github/scripts/version.sh merged
       - name: Install the toolchain of rust-toolchain.toml
         run: rustup toolchain install
@@ -142,9 +143,7 @@ jobs:
             set -- "$@" "$main/target/release/secret-filter-tools"
             # Findings may be lost with a new entry that makes the next version a major
             # one. Before 1.0.0, a minor one.
-            if bash .github/scripts/version.sh breaking | grep -vxFf "$main/CHANGELOG.md"; then
-              export LOST_IS_FINE=1
-            fi
+            if [ "$(bash .github/scripts/version.sh breaking)" = more ]; then export LOST_IS_FINE=1; fi
           fi
           sh scripts/compare.sh "$@" | tee -a "$GITHUB_STEP_SUMMARY"
 
