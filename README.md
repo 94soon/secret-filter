@@ -245,12 +245,12 @@ top and is not measured. To see what a rule finds, search the sample with `find`
 
 A rule looks for one match after the other. The time limit is checked between them,
 but not while it looks for the next one. So the time to look for one match is also
-how far a call can pass its time limit. On an Apple M5 Max it was at most:
+how far a call can pass its time limit. On an Apple M5 Max it was about:
 
 | Text | Ordinary rule | Slowest rule in Rust | Slowest rule in WebAssembly |
 |---|---|---|---|
 | 40 KB | 1 ms | 0.3 s | 0.5 s |
-| 1 MB | 4 ms | 5 s | 6 s |
+| 1 MB | 4 ms | 5 s | 8 s |
 
 This is not the time of a whole `find`. A slow rule that matches often looks for a
 match many times, and a text with encoded parts is searched again after each

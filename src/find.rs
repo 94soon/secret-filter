@@ -210,6 +210,7 @@ impl Filter {
     /// Each rule searches the text even if none of its keywords occurs there, so
     /// that its cost shows. It gets the whole [`FindOptions::time_limit`] for
     /// itself. [`FindOptions::literals`] are not searched.
+    /// The search for the keywords is not measured.
     ///
     /// The first call on a filter includes the time to prepare the rules.
     ///
