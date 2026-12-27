@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::sync::OnceLock;
 
-use aho_corasick::{AhoCorasick, AhoCorasickBuilder};
+use aho_corasick::{AhoCorasick, AhoCorasickBuilder, AhoCorasickKind};
 use regex::bytes::Regex;
 
 use crate::config::{self, Class, ConfigError, List, Origin, Rules, Str, Target};
@@ -108,6 +108,8 @@ impl Stopwords {
 
 fn word_automaton<'a>(words: impl Iterator<Item = &'a Str>) -> AhoCorasick {
     AhoCorasickBuilder::new()
+        // As for the literals: a DFA can take quadratic time to build.
+        .kind(Some(AhoCorasickKind::ContiguousNFA))
         .ascii_case_insensitive(true)
         .build(words.map(|word| word.as_bytes()))
         .expect("the words of a configuration are far below the limits of the automaton")

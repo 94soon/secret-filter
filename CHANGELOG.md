@@ -31,6 +31,11 @@ The section of a version becomes the text of its release.
 - `Filter::find` also returns what a rule of gitleaks or of the caller with
   `generic` in its id found, when a rule of this package found the same value.
 
+### Other
+
+- A long literal, keyword or stopword that repeats itself no longer takes seconds
+  to prepare, and the time limit covers the preparation of the literals.
+
 ## 0.2.0
 
 - Fewer texts are masked by mistake: in a text about `"token:"`, with the colon

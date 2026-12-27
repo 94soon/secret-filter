@@ -4,7 +4,7 @@ use std::fmt;
 use std::ops::Range;
 use std::time::Duration;
 
-use aho_corasick::AhoCorasick;
+use aho_corasick::{AhoCorasick, AhoCorasickKind};
 use memchr::{memchr, memchr_iter, memmem, memrchr};
 
 use crate::Filter;
@@ -185,9 +185,14 @@ impl Filter {
         if options.literals.contains(&"") {
             return Err(FindError::EmptyLiteral);
         }
+        let deadline = Deadline::after(options.time_limit);
         let literals = (!options.literals.is_empty())
             .then(|| {
-                AhoCorasick::new(options.literals)
+                // By default it can be a DFA, which takes quadratic time to build
+                // for a long literal that repeats itself.
+                AhoCorasick::builder()
+                    .kind(Some(AhoCorasickKind::ContiguousNFA))
+                    .build(options.literals)
                     .map_err(|_| FindError::RuleTooLarge("literal".into()))
             })
             .transpose()?;
@@ -195,7 +200,7 @@ impl Filter {
             filter: self,
             input,
             options,
-            deadline: Deadline::after(options.time_limit),
+            deadline,
             literals,
             passes: Vec::new(),
             newlines: OnceCell::new(),
