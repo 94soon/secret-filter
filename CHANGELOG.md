@@ -7,6 +7,11 @@ The section of a version becomes the text of its release.
 
 ## Unreleased
 
+### Other
+
+- The TypeScript package is on npm: `npm install @94soon/secret-filter` or
+  `bun add @94soon/secret-filter`.
+
 ## 0.3.0
 
 ### Breaking
