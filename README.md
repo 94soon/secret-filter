@@ -244,14 +244,20 @@ the fake, such as the quotes around it, put the whole place between `«` and `»
 `rules/gitleaks.toml` changes only through the pull request of the workflow
 *gitleaks rules*.
 
-`secret-filter-fake` follows the pattern of a rule. When the pattern alone does not
-lead to a text that looks real, or to none that the rule finds, a test fails and the
-rule needs an entry in `fake/shapes.toml`. To test each rule with 20 fakes, once with
-the rule and once without it, run `target/release/secret-filter-tools proof`.
+`secret-filter-fake` follows the pattern of a rule. When it makes no text that the
+rule finds, a test fails, and the rule needs an entry in `fake/shapes.toml`. No test
+tells whether a fake looks like a real key. Look at it with
+`target/release/secret-filter-fake text NAME`, and add an entry when it does not.
+
+`target/release/secret-filter-tools proof` tests each rule with 20 fakes, once with
+the rule and once without it. It fails when the found range leaves out a part of the
+value.
 
 No file of this repository may hold a value that looks secret. A test searches them
-all and compares the result with `tools/expected/repository.txt`, which has a reason
-for each finding.
+and compares the result with `tools/expected/repository.txt`, which has a reason for
+each finding. It searches `rules/gitleaks.toml` only as gitleaks does, which skips
+its own rule file: the patterns there contain examples, and CI checks the hash of the
+file.
 
 ## Reporting a vulnerability
 

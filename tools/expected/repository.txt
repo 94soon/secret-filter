@@ -2,9 +2,10 @@
 # it is harmless. A line holds the count, the file and the rule, then the reason.
 #
 # A fake secret is no reason. Let secret-filter-fake make it when the test runs.
-1 .github/workflows/release.yml assigned-line: the word "write" behind the permission for OpenID Connect
-1 .github/workflows/release.yml generic-named-value: the same place
+2 .github/workflows/release.yml assigned-line: the word "write" behind the permission for OpenID Connect
+2 .github/workflows/release.yml generic-named-value: the same places
 1 CHANGELOG.md generic-named-value: the words behind a colon in an entry about this very mistake
 5 rules/own.toml assigned-value: words that the pattern itself lists between bars
 1 src/find.rs assigned-value: the name of a variable in the code that computes a range
 1 tests/filter.rs assigned-value: the code between two strings, the first of which ends with a name
+1 tools/src/proof.rs generic-named-value: the type of a constant

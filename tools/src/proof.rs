@@ -3,7 +3,7 @@
 
 use std::process::ExitCode;
 
-use secret_filter::{Filter, FindOptions};
+use secret_filter::{Filter, FindOptions, Found};
 use secret_filter_fake::{Fake, fake, rules};
 
 use crate::Result;
@@ -14,11 +14,20 @@ const FAKES: u32 = 20;
 /// Rules that judge the path of a file alone. There is no value to mask.
 const NO_VALUE: [&str; 1] = ["pkcs12-file"];
 
+/// How many characters in a row can be part of a secret when any others would do
+/// in their place. The words around the values in `fake/shapes.toml` are shorter.
+const PART_OF_SECRET: usize = 12;
+
+fn find(filter: &Filter, fake: &Fake, text: &[u8]) -> std::result::Result<Vec<Found>, String> {
+    let options = FindOptions { path: fake.path.as_deref(), ..Default::default() };
+    let mut found = filter.find(text, &options).map_err(|e| e.to_string())?;
+    found.retain(|item| item.rule == fake.name);
+    Ok(found)
+}
+
 /// The test: the rule finds exactly the value, and masking takes it away.
 fn test(filter: &Filter, fake: &Fake) -> std::result::Result<(), String> {
-    let options = FindOptions { path: fake.path.as_deref(), ..Default::default() };
-    let mut found = filter.find(&fake.text, &options).map_err(|e| e.to_string())?;
-    found.retain(|item| item.rule == fake.name);
+    let found = find(filter, fake, fake.text.as_bytes())?;
     let places: Vec<_> = found.iter().map(|item| (item.start, item.end)).collect();
     if places != [(fake.start, fake.end)] {
         return Err(format!("found {places:?} and not {:?}", (fake.start, fake.end)));
@@ -30,7 +39,40 @@ fn test(filter: &Filter, fake: &Fake) -> std::result::Result<(), String> {
     if !fake.value().is_empty() && masked.contains(fake.value()) {
         return Err("the value is still there after masking".to_owned());
     }
+    let left = longest_free_run(filter, fake)?;
+    if left >= PART_OF_SECRET {
+        return Err(format!("{left} characters beside the found range can be part of the secret"));
+    }
     Ok(())
+}
+
+/// The most characters in a row outside the value that the rule needs, but not as
+/// they are: it finds the value with another one in the place of each, and not
+/// without it. So they are neither a word that the rule looks for nor any text that
+/// can stand before one.
+fn longest_free_run(filter: &Filter, fake: &Fake) -> std::result::Result<usize, String> {
+    let (mut longest, mut run) = (0, 0);
+    for (at, original) in fake.text.bytes().enumerate() {
+        let finds = |with: &[u8]| -> std::result::Result<bool, String> {
+            let text = [&fake.text.as_bytes()[..at], with, &fake.text.as_bytes()[at + 1..]];
+            let start = if at < fake.start { fake.start + with.len() - 1 } else { fake.start };
+            let end = start + fake.value().len();
+            let found = find(filter, fake, &text.concat())?;
+            Ok(found.iter().any(|item| (item.start, item.end) == (start, end)))
+        };
+        let mut is_free = false;
+        if !(fake.start..fake.end).contains(&at)
+            && (original.is_ascii_alphanumeric() || b"+/=_-".contains(&original))
+            && !finds(b"")?
+        {
+            for other in [b"b", b"x", b"7"].into_iter().filter(|other| **other != [original]) {
+                is_free |= finds(other)?;
+            }
+        }
+        run = if is_free { run + 1 } else { 0 };
+        longest = longest.max(run);
+    }
+    Ok(longest)
 }
 
 /// Prints one line of Markdown per rule. Fails unless every test passes with its
