@@ -17,12 +17,12 @@ in the background: a rule is prepared when one of its words occurs in a text.
 use secret_filter::{Class, Filter, FindOptions};
 
 let filter = Filter::builtin();
-let text = "clone https://deploy:hunter2@git.example.com/app.git";
+let text = format!("clone https://deploy:{password}@git.example.com/app.git");
 
-let found = filter.find(text, &FindOptions::default())?;
+let found = filter.find(&text, &FindOptions::default())?;
 assert_eq!(found[0].class, Class::Key);
 
-let masked = filter.mask(text, &found, |_| "[hidden]");
+let masked = filter.mask(&text, &found, |_| "[hidden]");
 assert_eq!(masked, "clone https://deploy:[hidden]@git.example.com/app.git");
 ```
 
@@ -120,6 +120,68 @@ asks for it. CI compares both on the examples in the source of gitleaks and
 fails when gitleaks finds something that is missing here without a written
 reason.
 
+## Fake secrets for tests
+
+A test of code that masks secrets needs a secret. Do not write one into a file, not
+even a fake one, or every secret scan has to learn an exception for it. Let the test
+make it. A fake has the shape of the real key and comes with the text that the rule
+needs around it. All rules have one.
+
+In Rust, add the crate `secret-filter-fake` for the tests alone:
+
+```toml
+[dev-dependencies]
+secret-filter-fake = { git = "https://github.com/94soon/secret-filter", tag = "v0.3.0" }
+```
+
+```rust
+use secret_filter_fake::{fake, seed};
+
+#[test]
+fn hides_a_token_of_github() {
+    let key = fake("github-pat", seed());
+    assert!(!my_log_line(&key.text).contains(key.value()));
+}
+```
+
+In TypeScript, import from `@94soon/secret-filter/fake`. The package has it already,
+and a program that does not import it does not load it:
+
+```ts
+import { fake } from "@94soon/secret-filter/fake";
+
+test("hides a token of GitHub", () => {
+  const key = fake("github-pat");
+  expect(myLogLine(key.text)).not.toContain(key.value);
+});
+```
+
+In a shell script, call the program `secret-filter-fake`:
+
+```sh
+cargo install --git https://github.com/94soon/secret-filter --tag v0.3.0 --locked secret-filter-fake
+
+FAKE_SEED=$(secret-filter-fake seed)
+export FAKE_SEED
+text=$(secret-filter-fake text github-pat)     # the value with the text around it
+value=$(secret-filter-fake value github-pat)   # the value alone
+```
+
+Each run makes other values. It prints its seed, and a failing test shows it:
+
+```text
+Set FAKE_SEED=1187046325 to get the same fake secrets again.
+```
+
+Set this environment variable to repeat the run. The same name and seed make the
+same text in all three languages, as long as the version stays the same.
+
+Besides the rules there are a few shapes for values that only their surroundings
+make a secret, such as `password` and `passphrase`. `secret-filter-fake list` prints
+all names. Some rules search certain files only. Their fakes also have a `path`,
+which the search needs. `pkcs12-file` judges nothing but the path, so its text and
+its value are empty.
+
 ## Versions
 
 Versions follow [SemVer](https://semver.org). A pull request writes what it changes
@@ -175,9 +237,27 @@ sh scripts/bench.sh /tmp/texts gitleaks 100
 Build the tools first with `cargo build --release -p secret-filter-tools`. They
 serve only these scripts.
 
-A new secret shape needs a rule in `rules/own.toml` and a text in `cases/`, with
-the place that must be found between `«` and `»`. `rules/gitleaks.toml` changes
-only through the pull request of the workflow *gitleaks rules*.
+A new secret shape needs a rule in `rules/own.toml` and a text in `cases/`. Write
+`{{ fake NAME }}` where the secret stands. The tests put the fake with this name
+there and expect that exactly this place is found. When more has to be found than
+the fake, such as the quotes around it, put the whole place between `«` and `»`.
+`rules/gitleaks.toml` changes only through the pull request of the workflow
+*gitleaks rules*.
+
+`secret-filter-fake` follows the pattern of a rule. When it makes no text that the
+rule finds, a test fails, and the rule needs an entry in `fake/shapes.toml`. No test
+tells whether a fake looks like a real key. Look at it with
+`target/release/secret-filter-fake text NAME`, and add an entry when it does not.
+
+`target/release/secret-filter-tools proof` tests each rule with 20 fakes, once with
+the rule and once without it. It fails when the found range leaves out a part of the
+value.
+
+No file of this repository may hold a value that looks secret. A test searches them
+and compares the result with `tools/expected/repository.txt`, which has a reason for
+each finding. It searches `rules/gitleaks.toml` only as gitleaks does, which skips
+its own rule file: the patterns there contain examples, and CI checks the hash of the
+file.
 
 ## Reporting a vulnerability
 

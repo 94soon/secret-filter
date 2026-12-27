@@ -21,7 +21,7 @@ start() { # VERSION ENTRIES: commits a main with this version and these entries
     tee Cargo.lock > fuzz/Cargo.lock
   printf '{\n  "name": "@94soon/secret-filter",\n  "version": "%s",\n  "type": "module"\n}\n' "$1" > wasm/package.json
   printf '# Changelog\n\n## Unreleased\n%b\n## %s\n\n- Before.\n' "$2" "$1" > CHANGELOG.md
-  printf 'gitleaks 8.30.1\ntag = "v%s" }\nget https://github.com/94soon/secret-filter/releases/download/v%s/94soon-secret-filter-%s.tgz\nsee https://github.com/94soon/secret-filter/releases/download/v0.1.0/notes.txt\n' "$1" "$1" "$1" > README.md
+  printf 'gitleaks 8.30.1\ntag = "v%s" }\ninstall --tag v%s name\nget https://github.com/94soon/secret-filter/releases/download/v%s/94soon-secret-filter-%s.tgz\nsee https://github.com/94soon/secret-filter/releases/download/v0.1.0/notes.txt\n' "$1" "$1" "$1" "$1" > README.md
   echo code > code
   git add -A
   git commit -q --allow-empty -m main
@@ -102,6 +102,7 @@ expect pass "" next
   { echo "FAILED: $name: other files changed"; failed=1; }
 [ "$(cat README.md)" = 'gitleaks 8.30.1
 tag = "v0.3.0" }
+install --tag v0.3.0 name
 get https://github.com/94soon/secret-filter/releases/download/v0.3.0/94soon-secret-filter-0.3.0.tgz
 see https://github.com/94soon/secret-filter/releases/download/v0.1.0/notes.txt' ] ||
   { echo "FAILED: $name: the README has $(cat README.md)"; failed=1; }

@@ -50,6 +50,7 @@ pub(crate) struct Rule {
     pub path: Option<Pattern>,
     pub entropy: f64,
     pub secret_group: usize,
+    pub whole_match: bool,
     pub allowlists: Vec<Allowlist>,
     pub required: Vec<Required>,
     pub skip_report: bool,
@@ -292,6 +293,7 @@ impl Filter {
                 path: rule.path.clone().map(Pattern::new),
                 entropy: rule.entropy,
                 secret_group: rule.secret_group,
+                whole_match: rule.whole_match,
                 allowlists: prepare(&rule.allowlists),
                 required: rule
                     .required
@@ -365,4 +367,19 @@ fn prepare(lists: &[config::Allowlist]) -> Vec<Allowlist> {
             has_commits: !list.commits.is_empty(),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::Filter;
+
+    #[test]
+    fn a_fake_can_be_made_for_exactly_the_built_in_rules() {
+        let filter = Filter::builtin();
+        let used: BTreeSet<&str> = filter.rules.iter().map(|rule| &*rule.id).collect();
+        let made: BTreeSet<&str> = secret_filter_fake::rules().collect();
+        assert_eq!(made, used);
+    }
 }

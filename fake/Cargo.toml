@@ -1,0 +1,21 @@
+[package]
+name = "secret-filter-fake"
+version = "0.0.0"
+edition = "2024"
+rust-version.workspace = true
+description = "Makes fake secrets for tests"
+license = "MIT"
+repository = "https://github.com/94soon/secret-filter"
+publish = false
+
+[[bin]]
+name = "secret-filter-fake"
+path = "src/main.rs"
+# Its page would replace the one of the library.
+doc = false
+
+[dependencies]
+regex = { version = "1.11", default-features = false, features = ["std", "unicode-case", "unicode-gencat", "unicode-script"] }
+regex-syntax = { version = "0.8", default-features = false, features = ["std", "unicode-case", "unicode-gencat", "unicode-script"] }
+serde = { version = "1", features = ["derive"] }
+toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }

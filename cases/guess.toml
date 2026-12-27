@@ -1,25 +1,25 @@
 # Values that a name nearby or their randomness gives away.
 
 [[case]]
-text = "답에 \"token:\"이라고 적고 password: \"«3 boats and a lamp»\"를 넣습니다"
-rules = { generic-named-value = "guess" }
+text = "답에 \"token:\"이라고 적고 password: \"{{ fake numbered-words }}\"를 넣습니다"
+rules = { guess = ["generic-named-value"] }
 
 [[case]]
-text = "2026-05-11 10:00:00 WARN login failed, password: «hunter2», user: app"
-rules = { generic-named-value = "guess" }
+text = "2026-05-11 10:00:00 WARN login failed, password: {{ fake password }}, user: app"
+rules = { guess = ["generic-named-value"] }
 
 [[case]]
-text = "| host | token: «hunter123456» | port |"
-rules = { generic-api-key = "guess", generic-named-value = "guess" }
+text = "| host | token: {{ fake token }} | port |"
+rules = { guess = ["generic-api-key", "generic-named-value"] }
 
 [[case]]
-text = "{user: root, password: «hunter2», port: 3306}"
-rules = { generic-named-value = "guess" }
+text = "{user: root, password: {{ fake password }}, port: 3306}"
+rules = { guess = ["generic-named-value"] }
 
 [[case]]
-text = '''{"code":"login({user:\"bob\",password:\" «3 boats and a lamp»\"})"}'''
-rules = { generic-named-value = "guess" }
+text = '''{"code":"login({user:\"bob\",password:\" {{ fake numbered-words }}\"})"}'''
+rules = { guess = ["generic-named-value"] }
 
 [[case]]
-text = '''token_ref="«c13edd7a-6b82-25b2-9c4f-4c4fc44e175e»"rest'''
-rules = { generic-joined-reference-id = "guess" }
+text = '''token_ref="{{ fake generic-joined-reference-id }}"rest'''
+rules = { guess = ["generic-joined-reference-id"] }

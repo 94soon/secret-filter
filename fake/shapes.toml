@@ -1,0 +1,143 @@
+# Fake values that the pattern of a rule alone does not lead to.
+#
+# `value` is a pattern for the value. `text` is what stands around it, with
+# `{{ value }}` in its place. Without a text, the value stands alone. The value has
+# to be more random than `entropy`.
+
+# ---- Rules ----
+#
+# The pattern of these rules also matches texts that look like no real key, or it
+# does not hold a word that the rule needs. What comes out here still has to be
+# something that the rule finds.
+#
+# Passwords have less than 16 characters. A longer one can be Base64 by chance, and
+# then the search also looks at what it decodes to.
+
+[airtable-personnal-access-token]
+text = 'airtable = "{{ value }}"'
+value = 'pat[A-Za-z0-9]{14}\.[a-f0-9]{64}'
+
+[assigned-fallback]
+text = "password = os.environ.get('PASSWORD') or '{{ value }}'"
+value = '[A-Za-z0-9]{12,15}'
+
+[assigned-line]
+text = 'password: {{ value }}'
+value = '[A-Za-z0-9]{12,15}'
+
+[assigned-member]
+text = '{"user": "app", "password": "{{ value }}"}'
+value = '[A-Za-z0-9]{12,15}'
+
+[assigned-value]
+text = 'DB_PASSWORD={{ value }}'
+value = '[A-Za-z0-9]{12,15}'
+
+[bearer-token]
+text = 'Authorization: Bearer {{ value }}'
+value = '[A-Za-z0-9]{20,40}'
+
+[curl-auth-header]
+text = 'curl -H "Authorization: Bearer {{ value }}" https://api.example.com'
+value = '[A-Za-z0-9]{20,40}'
+
+[curl-auth-user]
+text = 'curl -u {{ value }} https://api.example.com'
+value = '"[a-z]{5,9}:[A-Za-z0-9]{12,15}"'
+
+[facebook-access-token]
+text = 'facebook = "{{ value }}"'
+value = '[0-9]{15,16}\|[0-9A-Za-z_-]{27,40}'
+
+[generic-api-key]
+text = 'api_key = "{{ value }}"'
+value = '[A-Za-z0-9]{24,40}'
+
+[generic-joined-reference-id]
+text = 'session_token_ref="{{ value }}"rest'
+value = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+
+[generic-named-value]
+text = 'login failed, password: {{ value }}, user: app'
+value = '[A-Za-z0-9]{12,15}'
+
+[generic-nearby-value]
+text = 'token: new {{ value }}'
+value = '[A-Za-z0-9]{24,40}'
+
+# The Base64 of a token starts with that of the header {"alg":"HS256"}.
+[jwt-base64]
+value = 'ZXlKaGJHY2lPaUpJVXpJMU5pSjku[A-Za-z0-9]{100,160}'
+
+[kubernetes-secret-yaml]
+text = """
+apiVersion: v1
+data:
+  {{ value }}
+kind: Secret"""
+value = 'tls\.key: [A-Za-z0-9+/]{39}='
+
+[private-key]
+value = '''-{5}BEGIN (?:RSA |EC )?PRIVATE KEY-{5}\n(?:[A-Za-z0-9+/]{64}\n){3,6}[A-Za-z0-9+/]{30}==\n-{5}END PRIVATE KEY-{5}'''
+
+[sidekiq-sensitive-url]
+text = 'https://{{ value }}@gems.contribsys.com/'
+value = '[a-f0-9]{8}:[a-f0-9]{8}'
+
+[slack-config-access-token]
+value = 'xoxe\.xox[bp]-[0-9]-[A-Z0-9]{163,166}'
+
+[slack-webhook-url]
+value = 'https://hooks\.slack\.com/(?:services|workflows|triggers)/[A-Za-z0-9+/]{43,56}'
+
+# Its pattern allows "%", which can start an encoded character by chance.
+[twitter-bearer-token]
+text = 'twitter = "{{ value }}"'
+value = 'A{22}[a-zA-Z0-9]{80,100}'
+
+[url-login]
+text = 'https://deploy:{{ value }}@git.example.com/app.git'
+value = '[A-Za-z0-9]{12,15}'
+
+[url-login-with-at]
+text = 'https://deploy:{{ value }}@git.example.com/app.git'
+value = '[A-Za-z0-9]{6,10}@[A-Za-z0-9]{6,10}'
+
+# ---- Values without a rule of their own ----
+#
+# They get their meaning from the text that a test puts around them.
+#
+# gitleaks takes values with certain words for harmless. A random value without
+# vowels and without l, m, t, v and y holds none of them, unless a dot follows
+# three letters.
+
+[password]
+value = '[a-z]{6}[0-9]'
+
+[strong-password]
+value = '[A-Z]@[a-z]{3}[0-9][a-z]{2}\$[0-9]'
+
+[word]
+value = '[a-z]{9}'
+
+[passphrase]
+value = '[a-z]{7} [a-z]{5} [a-z]{7} [a-z]{6}'
+
+[numbered-words]
+value = '[0-9] [a-z]{5} [a-z]{3} [a-z] [a-z]{4}'
+
+# The digest of an image, which is no secret but looks as random as one.
+[digest]
+value = 'sha256:[0-9a-f]{64}'
+
+# Keys that `json-web-token` and `vendor-token` find, but no rule of gitleaks for
+# this kind of key.
+[short-json-web-token]
+value = 'eyJ[0-9b-df-hjknp-swxz]{9}[0-9]\.eyJ[0-9b-df-hjknp-swxz]{19}[0-9]\.[0-9b-df-hjknp-swxz]{43}'
+
+[short-openai-key]
+value = 'sk-proj-[0-9b-df-hjknp-swxz]{40}'
+
+[token]
+value = '[b-df-hjknp-swxz]{6}[0-9]{6}'
+entropy = 3.5

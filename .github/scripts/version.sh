@@ -60,8 +60,9 @@ prepare() {
   sed -i.bak "s/^## Unreleased\$/&\\
 \\
 ## $version/" CHANGELOG.md
-  # The tag for Cargo, the address of the package and its file name.
-  sed -i.bak -e "s/tag = \"v[0-9.]*\"/tag = \"v$version\"/" -e "s|\(94soon/secret-filter/releases/download/\)v[0-9.]*/94soon|\1v$version/94soon|" \
+  # The tags for Cargo, the address of the package and its file name.
+  sed -i.bak -e "s/tag = \"v[0-9.]*\"/tag = \"v$version\"/" -e "s/--tag v[0-9.]*/--tag v$version/" \
+    -e "s|\(94soon/secret-filter/releases/download/\)v[0-9.]*/94soon|\1v$version/94soon|" \
     -e "s/94soon-secret-filter-[0-9.]*\.tgz/94soon-secret-filter-$version.tgz/" README.md
   rm {.,fuzz}/Cargo.lock.bak {Cargo.toml,wasm/package.json,CHANGELOG.md,README.md}.bak
 }

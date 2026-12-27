@@ -1,11 +1,12 @@
 //! Reads the texts in `cases/`, which say what must be found in them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::ops::Range;
 use std::path::Path;
 use std::process::ExitCode;
 
+use secret_filter_fake::{fake, seed};
 use serde::Deserialize;
 
 use crate::{Result, files};
@@ -19,11 +20,13 @@ struct File {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Written {
-    /// Each place that must be found stands between `«` and `»`.
+    /// A `{{ fake NAME }}` becomes the value of the fake with this name, and is a
+    /// place that must be found. When the place is larger than the fake, it stands
+    /// between `«` and `»`.
     text: String,
-    /// The rules that must find something, with their class.
+    /// The rules that must find something, by class.
     #[serde(default)]
-    rules: BTreeMap<String, String>,
+    rules: BTreeMap<String, BTreeSet<String>>,
 }
 
 pub struct Case {
@@ -33,20 +36,33 @@ pub struct Case {
     #[cfg_attr(not(test), allow(dead_code))]
     pub places: Vec<Range<usize>>,
     #[cfg_attr(not(test), allow(dead_code))]
-    pub rules: BTreeMap<String, String>,
+    pub rules: BTreeMap<String, BTreeSet<String>>,
 }
 
 pub fn load(folder: &Path) -> Result<Vec<Case>> {
+    let seed = seed();
     let mut cases = Vec::new();
     for file in files(folder)? {
         let content: File = toml::from_str(&fs::read_to_string(folder.join(&file))?)?;
         for (i, Written { text: marked, rules }) in content.case.into_iter().enumerate() {
             let (mut text, mut places) = (String::new(), Vec::new());
-            for (i, part) in marked.split(['«', '»']).enumerate() {
-                if i % 2 == 1 {
-                    places.push(text.len()..text.len() + part.len());
+            for (i, mut part) in marked.split(['«', '»']).enumerate() {
+                let marks_place = i % 2 == 1;
+                let start = text.len();
+                while let Some((before, rest)) = part.split_once("{{ fake ") {
+                    let (name, after) = rest.split_once(" }}").ok_or("a fake has no end")?;
+                    let value = fake(name, seed);
+                    text += before;
+                    if !marks_place {
+                        places.push(text.len()..text.len() + value.value().len());
+                    }
+                    text += value.value();
+                    part = after;
                 }
-                text.push_str(part);
+                text += part;
+                if marks_place {
+                    places.push(start..text.len());
+                }
             }
             let name = format!("{}-{:03}", file.with_extension("").display(), i + 1);
             cases.push(Case { name, text, places, rules });
@@ -110,10 +126,11 @@ mod tests {
                 let found = filter.find(&text, &FindOptions::default()).unwrap();
                 let places: BTreeSet<_> =
                     found.iter().map(|f| (f.start - before.len(), f.end - before.len())).collect();
-                let rules: BTreeMap<_, _> = found
-                    .iter()
-                    .map(|f| (f.rule.to_string(), format!("{:?}", f.class).to_lowercase()))
-                    .collect();
+                let mut rules: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+                for item in &found {
+                    let class = format!("{:?}", item.class).to_lowercase();
+                    rules.entry(class).or_default().insert(item.rule.to_string());
+                }
                 let expected =
                     case.places.iter().map(|p| (p.start, p.end)).collect::<BTreeSet<_>>();
                 if places != expected || rules != case.rules {

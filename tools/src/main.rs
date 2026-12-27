@@ -5,6 +5,7 @@ mod bench;
 mod cases;
 mod compare;
 mod layers;
+mod proof;
 mod snapshot;
 
 use std::error::Error;
@@ -14,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use secret_filter::{Filter, FindOptions};
+use secret_filter_fake::{fake, rules, seed, shapes};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -25,6 +27,9 @@ const USAGE: &str = "usage: secret-filter-tools COMMAND
   changes OLD NEW                 compare two such lists
   compare DIR REPORT REASONS      compare with a JSON report of `gitleaks dir`
   layers CHAINS CASES GITLEAKS    compare configurations that extend each other
+  fakes                           print the fake for each rule and shape as JSON
+  proof                           test each rule with fakes, once with the rule and
+                                  once without it
   bench RUNS INPUT... + LABEL PROGRAM [ARG...] [+ LABEL PROGRAM...]
                                   time programs that read an input on standard input";
 
@@ -55,6 +60,13 @@ fn run(args: &[&str]) -> Result<ExitCode> {
             compare::run(&Filter::builtin(), folder, report, reasons)
         }
         ["layers", chains, cases, gitleaks] => layers::run(chains, cases, gitleaks),
+        ["fakes"] => {
+            for name in rules().chain(shapes()) {
+                println!("{}", serde_json::to_string(&fake(name, seed()))?);
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        ["proof"] => proof::run(seed()),
         ["bench", runs, ref programs @ ..] => bench::run(runs.parse()?, programs),
         _ => Err(USAGE.into()),
     }
