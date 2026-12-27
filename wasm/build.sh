@@ -4,6 +4,14 @@
 set -eu
 cd "$(dirname "$0")"
 
+# The names of source files stay in the program. They must not name a folder of
+# the machine that builds it. The flags are separated by the byte 0x1f, so a
+# folder can have a space in its name.
+CARGO_ENCODED_RUSTFLAGS=$(printf '%s\037%s\037%s' \
+  "--remap-path-prefix=$(cd .. && pwd)=/secret-filter" \
+  "--remap-path-prefix=$(rustc --print sysroot)=/rust" \
+  "--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo")
+export CARGO_ENCODED_RUSTFLAGS
 cargo build --release --locked --target wasm32-unknown-unknown -p secret-filter-wasm
 target=$(cargo metadata --format-version 1 --no-deps | sed 's/.*"target_directory":"\([^"]*\)".*/\1/')
 

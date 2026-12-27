@@ -1,9 +1,11 @@
 #!/usr/bin/env sh
 # Installs a packed TypeScript package into an empty project, once with Bun and
-# once with npm, and uses it in Bun and in Node.
+# once with npm, and uses it in Bun and in Node. Run it on the machine that built
+# the package: it fails when a file names a folder of this machine.
 #
 #   sh scripts/test-package.sh FILE.tgz
 set -eu
+repository=$(cd "$(dirname "$0")/.." && pwd)
 file=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -29,5 +31,9 @@ for tools in "bun bun" "npm node"; do
   for text in LICENSE THIRD_PARTY_NOTICES; do
     [ -s "node_modules/@94soon/secret-filter/dist/$text" ]
   done
+  if grep -rlF -e "$HOME" -e "$repository" -e "${CARGO_HOME:-$HOME/.cargo}" "node_modules/@94soon/secret-filter/"; then
+    echo "The files above name a folder of this machine." >&2
+    exit 1
+  fi
   echo "Works after ${tools% *} install, in ${tools#* }."
 done
