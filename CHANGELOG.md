@@ -7,6 +7,8 @@ The section of a version becomes the text of its release.
 
 ## Unreleased
 
+## 0.4.0
+
 ### Improved
 
 - The found range covers the whole value for every rule.
