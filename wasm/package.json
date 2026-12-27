@@ -10,8 +10,11 @@
   },
   "type": "module",
   "exports": {
-    "types": "./dist/index.d.ts",
-    "default": "./dist/index.js"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./rule-file-examples.json": "./dist/rule-file-examples.json"
   },
   "files": [
     "dist"

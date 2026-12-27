@@ -1,15 +1,17 @@
 import { readFileSync } from "node:fs";
 
 /**
- * How sure a rule is.
+ * What a rule finds: a secret, with how sure the rule is, or personal data.
  *
  * - `key`: the shape alone says that it is a secret, such as a token with the
  *   prefix of a vendor.
  * - `assigned`: the value right behind the name of a secret, as in a
  *   configuration.
  * - `guess`: a name nearby or the randomness of the value suggests it.
+ * - `personal`: no secret, but personal data such as a customer number. Only a
+ *   rule file can have rules of this class.
  */
-export type Class = "key" | "assigned" | "guess";
+export type Class = "key" | "assigned" | "guess" | "personal";
 
 /**
  * Where the rule behind a finding comes from.
@@ -20,9 +22,10 @@ export type Class = "key" | "assigned" | "guess";
  * - `config`: a rule of the caller's configuration. This includes a built-in rule
  *   that the configuration changes with a `[[rules]]` entry of the same id,
  *   whatever the entry sets. An allowlist with `targetRules` is no such entry.
+ * - `rule-file`: a rule of a {@link RuleFile}.
  * - `literal`: no rule, but one of {@link FindOptions.literals}.
  */
-export type Origin = "gitleaks" | "secret-filter" | "config" | "literal";
+export type Origin = "gitleaks" | "secret-filter" | "config" | "rule-file" | "literal";
 
 /** One secret, described by its place. It never contains the value. */
 export interface Found {
@@ -61,12 +64,47 @@ export interface FindOptions {
   literals?: string[];
   /** Whether a `gitleaks:allow` comment hides what rules find on its line. */
   honorAllowComments?: boolean;
-  /** How long the search may take, in milliseconds. The default is 10,000. */
+  /**
+   * How long the search may take, in milliseconds. The default is 10,000. A slow
+   * rule of the caller can take longer in a large text. Such rules show in
+   * {@link Filter.timeRules}.
+   */
   timeLimitMs?: number;
+}
+
+/**
+ * The rules of an organization, such as the shape of its own keys and customer
+ * numbers. The README explains the format.
+ */
+export interface RuleFile {
+  /** The content of the file, in TOML. */
+  ruleFile: string;
+}
+
+/** One thing that is wrong with a {@link RuleFile}. */
+export interface RuleFileIssue {
+  /** The line in the file, counted from 1. */
+  line: number;
+  /**
+   * What is wrong there. The message quotes the names of fields and rules, but no
+   * other value of the file.
+   */
+  message: string;
+}
+
+/** How long a text took with one rule. See {@link Filter.timeRules}. */
+export interface RuleTime {
+  /** The id of the rule. */
+  rule: string;
+  /** The time of the search in milliseconds, also when it failed. */
+  timeMs: number;
+  /** Why the search did not finish. Missing when it did. */
+  error?: ErrorCode;
 }
 
 export type ErrorCode =
   | "CONFIG"
+  | "RULE_FILE"
   | "INPUT_TOO_LARGE"
   | "TIME_LIMIT"
   | "TOO_MANY_FINDINGS"
@@ -84,6 +122,11 @@ export class SecretFilterError extends Error {
   constructor(
     readonly code: ErrorCode,
     message: string,
+    /**
+     * Everything that is wrong with the rule file, in the order of the lines.
+     * Empty unless the code is `RULE_FILE`.
+     */
+    readonly issues: readonly RuleFileIssue[] = [],
   ) {
     super(message);
   }
@@ -97,6 +140,7 @@ interface Wasm {
   filter_new(at: number, len: number): number;
   excludes_path(filter: number, at: number, len: number): number;
   find(filter: number, textAt: number, textLen: number, optionsAt: number, optionsLen: number): number;
+  time_rules(filter: number, textAt: number, textLen: number, optionsAt: number, optionsLen: number): void;
   mask(filter: number, textAt: number, textLen: number, foundAt: number, foundLen: number): number;
   set_replacement(at: number, len: number): void;
 }
@@ -127,11 +171,26 @@ export class Filter {
    * reads the files, so `extend.path` itself has no effect. A list of one text
    * follows these rules too, and an empty list means the built-in rules.
    *
-   * @throws {SecretFilterError} with the code `CONFIG` when it cannot be read
-   * @throws {TypeError} when it is neither a string nor a list of strings
+   * A {@link RuleFile} makes a filter with the rules of that file, and no others.
+   * Use it next to a filter with the built-in rules: search with both and join the
+   * findings. The rule file can only add findings then.
+   *
+   * ```ts
+   * const builtin = new Filter();
+   * const company = new Filter({ ruleFile });
+   * const found = [...builtin.find(text), ...company.find(text)];
+   * const masked = builtin.mask(text, found, (item) => `[${item.name}]`);
+   * ```
+   *
+   * @throws {SecretFilterError} with the code `CONFIG` when a configuration cannot
+   *   be read, or with the code `RULE_FILE` and the
+   *   {@link SecretFilterError.issues} of a rule file
+   * @throws {TypeError} when it is neither a string, a list of strings nor a rule
+   *   file
    */
-  constructor(config: string | readonly string[] = "") {
-    if (![config].flat().every((text) => typeof text === "string")) {
+  constructor(config: string | readonly string[] | RuleFile = "") {
+    const texts = typeof config === "object" && "ruleFile" in config ? [config.ruleFile] : [config].flat();
+    if (!texts.every((text) => typeof text === "string")) {
       throw new TypeError("the configuration is not a string");
     }
     this.config = JSON.stringify(config);
@@ -170,12 +229,36 @@ export class Filter {
    */
   find(text: string, options: FindOptions = {}): Found[] {
     if (typeof text !== "string") throw new TypeError("the text is not a string");
-    const { path, literals, honorAllowComments, timeLimitMs } = options;
-    const limit = timeLimitMs === undefined ? undefined : Math.min(Math.max(Math.round(timeLimitMs), 0), 0xffffffff);
     return this.call((wasm) => {
-      const given = JSON.stringify({ path, literals, honorAllowComments, timeLimitMs: limit });
-      const ok = wasm.find(this.filter, ...this.write(wasm, text), ...this.write(wasm, given));
+      const ok = wasm.find(this.filter, ...this.write(wasm, text), ...this.writeOptions(wasm, options));
       return JSON.parse(this.result(wasm, ok));
+    });
+  }
+
+  /**
+   * Measures how long {@link find} takes with each rule alone.
+   *
+   * Use it to check a rule file before you accept it, and to name the rule that is
+   * too slow or finds too much. Pass a text like those you will search, and as
+   * long. The result has the order of the file.
+   *
+   * Each rule searches the text even if none of its keywords occurs there, so that
+   * its cost shows. It gets the whole `timeLimitMs` for itself. `literals` are not
+   * searched.
+   *
+   * The first call on a filter includes the time to prepare the rules.
+   *
+   * ```ts
+   * const slow = company.timeRules(sample).filter((item) => item.error || item.timeMs > 50);
+   * ```
+   *
+   * @throws {TypeError} when `text` is not a string
+   */
+  timeRules(text: string, options: FindOptions = {}): RuleTime[] {
+    if (typeof text !== "string") throw new TypeError("the text is not a string");
+    return this.call((wasm) => {
+      wasm.time_rules(this.filter, ...this.write(wasm, text), ...this.writeOptions(wasm, options));
+      return JSON.parse(this.result(wasm, 1));
     });
   }
 
@@ -237,11 +320,17 @@ export class Filter {
     return [at, bytes.length];
   }
 
+  private writeOptions(wasm: Wasm, options: FindOptions): [at: number, len: number] {
+    const { path, literals, honorAllowComments, timeLimitMs } = options;
+    const limit = timeLimitMs === undefined ? undefined : Math.min(Math.max(Math.round(timeLimitMs), 0), 0xffffffff);
+    return this.write(wasm, JSON.stringify({ path, literals, honorAllowComments, timeLimitMs: limit }));
+  }
+
   private result(wasm: Wasm, ok: number): string {
     const text = decoder.decode(new Uint8Array(wasm.memory.buffer, wasm.result_at(), wasm.result_len()));
     if (ok) return text;
-    const { code, message } = JSON.parse(text);
-    throw new SecretFilterError(code, message);
+    const { code, message, issues } = JSON.parse(text);
+    throw new SecretFilterError(code, message, issues);
   }
 
   private replace(): void {
