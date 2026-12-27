@@ -31,6 +31,11 @@ export interface Found {
   /** What the rule looks for, in words. */
   name: string;
   class: Class;
+  /**
+   * Where the rule comes from. Rules of several origins can find one value, so
+   * look at all results of {@link Filter.find} to decide by origin.
+   * {@link Filter.mask} hands over only the most certain of those that overlap.
+   */
   origin: Origin;
   /** The range in the string, as {@link String.slice} takes it. */
   start: number;

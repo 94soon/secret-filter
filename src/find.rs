@@ -83,7 +83,9 @@ pub struct Found {
     pub name: Str,
     /// How sure the rule is.
     pub class: Class,
-    /// Where the rule comes from.
+    /// Where the rule comes from. Rules of several origins can find one value, so
+    /// look at all results of [`Filter::find`] to decide by origin.
+    /// [`Filter::mask`] hands over only the most certain of those that overlap.
     pub origin: Origin,
     /// The first byte of the secret. For a value found by decoding, the first
     /// byte of the whole encoded value.
@@ -454,7 +456,8 @@ impl Search<'_> {
     }
 
     /// Drops what a generic rule found when a specific rule found the same value
-    /// on the same line.
+    /// on the same line. A rule of this crate drops only what its own generic
+    /// rules found, so that the origins of a value stay complete.
     fn drop_generic(
         &self,
         hits: &mut Vec<Hit>,
@@ -465,10 +468,13 @@ impl Search<'_> {
         if !hits.iter().filter_map(rule).any(is_generic) {
             return Ok(());
         }
-        let mut specific: HashMap<usize, Vec<Vec<u8>>> = HashMap::new();
+        let is_own = |rule: &Rule| rule.origin == Origin::SecretFilter;
+        let mut specific: HashMap<usize, Vec<(bool, Vec<u8>)>> = HashMap::new();
         for hit in hits.iter() {
-            if rule(hit).is_some_and(|rule| !is_generic(rule) && rule.class != Class::Assigned) {
-                specific.entry(line(hit.match_start)).or_default().push(hit.secret.clone());
+            let Some(rule) = rule(hit) else { continue };
+            if !is_generic(rule) && rule.class != Class::Assigned {
+                let value = (is_own(rule), hit.secret.clone());
+                specific.entry(line(hit.match_start)).or_default().push(value);
             }
         }
         let mut late = Ok(());
@@ -479,7 +485,10 @@ impl Search<'_> {
             late = self.deadline.check();
             let same_line = specific.get(&line(hit.match_start));
             !same_line.is_some_and(|values| {
-                values.iter().any(|value| memmem::find(value, &hit.secret).is_some())
+                values.iter().any(|(own, value)| {
+                    (!own || rule(hit).is_some_and(is_own))
+                        && memmem::find(value, &hit.secret).is_some()
+                })
             })
         });
         late
