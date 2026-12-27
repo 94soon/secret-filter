@@ -1,0 +1,81 @@
+# Values right behind a secret name.
+
+[[case]]
+text = '  credential: credentialOverride ?? "«hunter2»",'
+rules = { assigned-fallback = "assigned" }
+
+[[case]]
+text = "  credential: credentialOverride || «hunter2»"
+rules = { assigned-fallback = "assigned" }
+
+[[case]]
+text = "password = os.environ.get('PASSWORD') or '«swordfish»'"
+rules = { assigned-fallback = "assigned" }
+
+[[case]]
+text = "DB_PASSWORD=«hunter2»"
+rules = { assigned-value = "assigned" }
+
+[[case]]
+text = "export API_TOKEN=«hunter123456» # staging"
+rules = { assigned-value = "assigned", generic-api-key = "guess" }
+
+[[case]]
+text = 'client_secret = "«correct horse battery staple»"'
+rules = { assigned-value = "assigned" }
+
+[[case]]
+text = "mysql -u root --password='«hunter2»' orders"
+rules = { assigned-value = "assigned" }
+
+[[case]]
+text = "https://api.example.com/v1/items?access_token=«hunter123456»&page=2"
+rules = { assigned-value = "assigned" }
+
+[[case]]
+text = "Server=db;User=app;Password=«hunter2»;Timeout=30"
+rules = { assigned-value = "assigned" }
+
+[[case]]
+text = "SESSION_KEY=«[hunter123456]»"
+rules = { assigned-value = "assigned" }
+
+[[case]]
+text = "PASSWORD_PROD=«<hunter123456 Summer>»"
+rules = { assigned-value = "assigned" }
+
+[[case]]
+text = '{"user": "app", "password": "«hunter2»", "port": 5432}'
+rules = { assigned-member = "assigned", generic-named-value = "guess" }
+
+[[case]]
+text = '''{"log": "{\"token\": \"«hunter123456»\"}"}'''
+rules = { assigned-member = "assigned", generic-named-value = "guess" }
+
+[[case]]
+text = "$config = ['api_key' => '«hunter123456»'];"
+rules = { assigned-member = "assigned", generic-api-key = "guess" }
+
+[[case]]
+text = "password: «hunter2»"
+rules = { assigned-line = "assigned", generic-named-value = "guess" }
+
+[[case]]
+text = "  - webhook: «hunter123456»\r"
+rules = { assigned-line = "assigned", generic-named-value = "guess" }
+
+[[case]]
+text = "db:\n  user: app\n  passphrase: '«correct horse battery staple»'\n  port: 5432"
+rules = { assigned-line = "assigned", generic-named-value = "guess" }
+
+[[case]]
+text = "비밀번호는 DB_PASSWORD=«hunter2» 입니다"
+rules = { assigned-value = "assigned" }
+
+[[case]]
+text = "設定は api_key=«hunter123456» です"
+rules = { assigned-value = "assigned", generic-api-key = "guess" }
+
+[[case]]
+text = "old_pwd: «swordfish»"
+rules = { assigned-line = "assigned", generic-named-value = "guess" }

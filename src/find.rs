@@ -1,0 +1,517 @@
+use std::cell::OnceCell;
+use std::collections::HashMap;
+use std::fmt;
+use std::ops::Range;
+use std::time::Duration;
+
+use aho_corasick::AhoCorasick;
+use memchr::{memchr, memchr_iter, memmem, memrchr};
+
+use crate::Filter;
+use crate::clock::Deadline;
+use crate::config::{Class, Str, Target};
+use crate::decode::{self, Segment};
+use crate::filter::{Allowlist, Rule};
+
+/// The largest input of [`Filter::find`], in bytes.
+pub const MAX_INPUT_BYTES: usize = 32 << 20;
+
+/// The number of findings after which [`Filter::find`] gives up.
+pub const MAX_FINDINGS: usize = 100_000;
+
+/// How often a text is decoded and searched again.
+const DECODE_PASSES: usize = 5;
+
+const ALLOW_COMMENT: &[u8] = b"gitleaks:allow";
+
+/// What [`Filter::find`] knows about the input besides its bytes.
+#[derive(Clone, Copy)]
+pub struct FindOptions<'a> {
+    /// Where the text comes from, with `/` between folders. Some rules and
+    /// allowlists apply to certain files only.
+    ///
+    /// As in gitleaks, an allowlist can exclude a path as a whole. No rule
+    /// searches the text then, only [`literals`](Self::literals) are found. Leave
+    /// the path out when its author is not trusted.
+    pub path: Option<&'a str>,
+    /// Values that are known to be secret, such as a token the caller holds.
+    ///
+    /// Every place where the input holds one of them exactly as given is found.
+    /// The decoded forms of the input are searched too. No path, allowlist or
+    /// comment hides a literal.
+    pub literals: &'a [&'a str],
+    /// Whether a `gitleaks:allow` comment on a line hides what rules find
+    /// there. Leave this off for text whose author is not trusted.
+    pub honor_allow_comments: bool,
+    /// How long the search may take. The clock is read between two searches of
+    /// one rule, so a call can take a little longer than this.
+    pub time_limit: Duration,
+}
+
+impl Default for FindOptions<'_> {
+    /// No path, no literals, no allow comments and a limit of 10 seconds.
+    fn default() -> Self {
+        FindOptions {
+            path: None,
+            literals: &[],
+            honor_allow_comments: false,
+            time_limit: Duration::from_secs(10),
+        }
+    }
+}
+
+/// Shows how many literals there are, but not the literals.
+impl fmt::Debug for FindOptions<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.debug_struct("FindOptions")
+            .field("path", &self.path)
+            .field("literals", &format_args!("{} values", self.literals.len()))
+            .field("honor_allow_comments", &self.honor_allow_comments)
+            .field("time_limit", &self.time_limit)
+            .finish()
+    }
+}
+
+/// One secret, described by its place. The value itself is not included, so a
+/// `Found` is safe to log.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Found {
+    /// The id of the rule, or `literal` for one of
+    /// [`FindOptions::literals`].
+    pub rule: Str,
+    /// What the rule looks for, in words.
+    pub name: Str,
+    /// How sure the rule is.
+    pub class: Class,
+    /// The first byte of the secret. For a value found by decoding, the first
+    /// byte of the whole encoded value.
+    pub start: usize,
+    /// The byte after the secret. It equals `start` when the rule judged only
+    /// [`FindOptions::path`].
+    pub end: usize,
+    /// The line of `start`, counted from 1.
+    pub line: usize,
+}
+
+/// The reason why a text could not be checked.
+///
+/// The text may hold secrets. Do not treat an error like an empty result.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FindError {
+    /// The input is larger than [`MAX_INPUT_BYTES`].
+    InputTooLarge,
+    /// The search did not finish within [`FindOptions::time_limit`].
+    TimeLimit,
+    /// There are more than [`MAX_FINDINGS`] findings.
+    TooManyFindings,
+    /// One of [`FindOptions::literals`] is empty.
+    EmptyLiteral,
+    /// The regular expression of this rule is too large to compile.
+    RuleTooLarge(Str),
+}
+
+impl fmt::Display for FindError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            FindError::InputTooLarge => {
+                write!(f, "the input is larger than {MAX_INPUT_BYTES} bytes")
+            }
+            FindError::TimeLimit => f.write_str("the search did not finish in time"),
+            FindError::TooManyFindings => write!(f, "there are more than {MAX_FINDINGS} findings"),
+            FindError::EmptyLiteral => f.write_str("a literal is empty"),
+            FindError::RuleTooLarge(rule) => {
+                write!(f, "the regular expression of rule {rule} is too large")
+            }
+        }
+    }
+}
+
+impl std::error::Error for FindError {}
+
+/// The rule of a [`Hit`]; `None` stands for a literal.
+type RuleIndex = Option<usize>;
+
+struct Hit {
+    rule: RuleIndex,
+    /// The place of the secret in the input.
+    range: Range<usize>,
+    /// The start of the whole match in the input.
+    match_start: usize,
+    /// The secret as the rule saw it, after decoding.
+    secret: Vec<u8>,
+}
+
+struct Search<'a> {
+    filter: &'a Filter,
+    input: &'a [u8],
+    options: &'a FindOptions<'a>,
+    deadline: Deadline,
+    literals: Option<AhoCorasick>,
+    /// The segments of every decoding pass so far.
+    passes: Vec<Vec<Segment>>,
+    /// The places of the line breaks in the input.
+    newlines: OnceCell<Vec<usize>>,
+}
+
+impl Filter {
+    /// Finds the secrets in `input`, in the order of their place.
+    ///
+    /// Results can overlap: two rules may recognize the same value.
+    /// [`Filter::mask`] merges them.
+    ///
+    /// The input does not have to be UTF-8. To mask bytes, turn them into a
+    /// string first, for example with [`String::from_utf8_lossy`], and pass that
+    /// same string to `find` and to `mask`. The places in the bytes and in the
+    /// string can differ.
+    ///
+    /// # Errors
+    ///
+    /// An error means that the input was not fully checked. It never means that
+    /// there is nothing to find.
+    pub fn find(
+        &self,
+        input: impl AsRef<[u8]>,
+        options: &FindOptions,
+    ) -> Result<Vec<Found>, FindError> {
+        let input = input.as_ref();
+        if input.len() > MAX_INPUT_BYTES {
+            return Err(FindError::InputTooLarge);
+        }
+        if options.literals.contains(&"") {
+            return Err(FindError::EmptyLiteral);
+        }
+        let literals = (!options.literals.is_empty())
+            .then(|| {
+                AhoCorasick::new(options.literals)
+                    .map_err(|_| FindError::RuleTooLarge("literal".into()))
+            })
+            .transpose()?;
+        let mut search = Search {
+            filter: self,
+            input,
+            options,
+            deadline: Deadline::after(options.time_limit),
+            literals,
+            passes: Vec::new(),
+            newlines: OnceCell::new(),
+        };
+        let hits = search.run()?;
+        search.report(hits)
+    }
+}
+
+impl Search<'_> {
+    fn run(&mut self) -> Result<Vec<Hit>, FindError> {
+        let use_rules = !self.path_allowed(&self.filter.allowlists, "allowlists")?;
+        let mut hits = Vec::new();
+        self.pass(self.input, use_rules, &mut hits)?;
+        let mut current = decode::decode(self.input);
+        while let Some((text, segments)) = current {
+            self.passes.push(segments);
+            self.pass(&text, use_rules, &mut hits)?;
+            if self.passes.len() == DECODE_PASSES {
+                break;
+            }
+            current = decode::decode(&text);
+        }
+        Ok(hits)
+    }
+
+    /// Searches the input, or what a decoding pass made of it.
+    fn pass(&self, text: &[u8], use_rules: bool, hits: &mut Vec<Hit>) -> Result<(), FindError> {
+        self.deadline.check()?;
+        if let Some(literals) = &self.literals {
+            for found in literals.find_overlapping_iter(text) {
+                if self.is_new(&found.range()) {
+                    let range = self.in_input(found.range());
+                    let match_start = range.start;
+                    self.push(hits, Hit { rule: None, range, match_start, secret: Vec::new() })?;
+                }
+            }
+        }
+        if use_rules {
+            for index in self.filter.candidates(text) {
+                if !self.filter.rules[index].skip_report {
+                    self.rule(index, text, hits)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn push(&self, hits: &mut Vec<Hit>, hit: Hit) -> Result<(), FindError> {
+        if hits.len() == MAX_FINDINGS {
+            return Err(FindError::TooManyFindings);
+        }
+        hits.push(hit);
+        Ok(())
+    }
+
+    /// Whether a match in the current text was not already there before the last
+    /// decoding pass.
+    fn is_new(&self, range: &Range<usize>) -> bool {
+        self.passes.last().is_none_or(|segments| decode::touches(segments, range))
+    }
+
+    /// Maps a range of the current text to the input.
+    fn in_input(&self, range: Range<usize>) -> Range<usize> {
+        self.passes.iter().rev().fold(range, |range, segments| decode::before(segments, range))
+    }
+
+    /// Applies one rule and, when it needs others nearby, those too.
+    fn rule(&self, index: usize, text: &[u8], hits: &mut Vec<Hit>) -> Result<(), FindError> {
+        let rule = &self.filter.rules[index];
+        let mut found = self.matches(index, text)?;
+        for required in &rule.required {
+            if found.is_empty() {
+                break;
+            }
+            let others: Vec<_> = self
+                .matches(required.rule, text)?
+                .iter()
+                .map(|other| self.position(other.match_start))
+                .collect();
+            let near = |limit: Option<usize>, a: usize, b: usize| {
+                limit.is_none_or(|limit| a.abs_diff(b) <= limit)
+            };
+            let mut kept = Vec::new();
+            for hit in found {
+                let at = self.position(hit.match_start);
+                // Reading the clock costs more than comparing two places.
+                for others in others.chunks(1000) {
+                    self.deadline.check()?;
+                    if others.iter().any(|other| {
+                        near(required.within_lines, at.0, other.0)
+                            && near(required.within_columns, at.1, other.1)
+                    }) {
+                        kept.push(hit);
+                        break;
+                    }
+                }
+            }
+            found = kept;
+        }
+        for hit in found {
+            self.push(hits, hit)?;
+        }
+        Ok(())
+    }
+
+    fn matches(&self, index: usize, text: &[u8]) -> Result<Vec<Hit>, FindError> {
+        self.deadline.check()?;
+        let rule = &self.filter.rules[index];
+        let mut hits = Vec::new();
+        if self.path_allowed(&rule.allowlists, &rule.id)? {
+            return Ok(hits);
+        }
+        if let Some(pattern) = &rule.path {
+            let path = self.options.path.unwrap_or_default();
+            if !pattern.get(&rule.id)?.is_match(path.as_bytes()) {
+                return Ok(hits);
+            }
+        }
+        let Some(pattern) = &rule.regex else {
+            // The rule judges the path alone, which decoding does not change.
+            if self.passes.is_empty() {
+                hits.push(Hit {
+                    rule: Some(index),
+                    range: 0..0,
+                    match_start: 0,
+                    secret: Vec::new(),
+                });
+            }
+            return Ok(hits);
+        };
+        let regex = pattern.get(&rule.id)?;
+        for found in regex.find_iter(text) {
+            self.deadline.check()?;
+            if !self.is_new(&found.range()) {
+                continue;
+            }
+            let matched = trim_newlines(text, found.range());
+            let in_input = self.in_input(matched.clone());
+            if self.options.honor_allow_comments
+                && memmem::find(line_of(self.input, &in_input), ALLOW_COMMENT).is_some()
+            {
+                continue;
+            }
+            // gitleaks reads the groups from the match alone, without the text
+            // around it. Patterns in its rule file rely on that.
+            let mut secret = matched.clone();
+            if regex.captures_len() > 1 {
+                if let Some(groups) = regex.captures(&text[matched.clone()]) {
+                    let group = match rule.secret_group {
+                        0 => groups.iter().skip(1).flatten().find(|group| !group.is_empty()),
+                        n => groups.get(n).filter(|group| !group.is_empty()),
+                    };
+                    if let Some(group) = group {
+                        secret = matched.start + group.start()..matched.start + group.end();
+                    }
+                }
+            }
+            let value = &text[secret.clone()];
+            if rule.entropy != 0.0 && entropy(value) <= rule.entropy {
+                continue;
+            }
+            if self.allowed(&self.filter.allowlists, "allowlists", text, &matched, value)?
+                || self.allowed(&rule.allowlists, &rule.id, text, &matched, value)?
+            {
+                continue;
+            }
+            let hit = Hit {
+                rule: Some(index),
+                secret: value.to_vec(),
+                range: self.in_input(secret),
+                match_start: in_input.start,
+            };
+            self.push(&mut hits, hit)?;
+        }
+        Ok(hits)
+    }
+
+    /// Whether an allowlist excludes the path as a whole.
+    fn path_allowed(&self, lists: &[Allowlist], owner: &str) -> Result<bool, FindError> {
+        for list in lists {
+            let only_path = list.regexes.is_none() && list.stopwords.is_none() && !list.has_commits;
+            if (!list.all || only_path) && self.path_matches(list, owner)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    fn path_matches(&self, list: &Allowlist, owner: &str) -> Result<bool, FindError> {
+        let (Some(pattern), Some(path)) = (&list.paths, self.options.path) else {
+            return Ok(false);
+        };
+        Ok(pattern.get(owner)?.is_match(path.as_bytes()))
+    }
+
+    /// Whether an allowlist excludes one match.
+    fn allowed(
+        &self,
+        lists: &[Allowlist],
+        owner: &str,
+        text: &[u8],
+        matched: &Range<usize>,
+        secret: &[u8],
+    ) -> Result<bool, FindError> {
+        for list in lists {
+            let regex = || -> Result<bool, FindError> {
+                let Some(pattern) = &list.regexes else { return Ok(false) };
+                let target = match list.target {
+                    Target::Secret => secret,
+                    Target::Match => &text[matched.clone()],
+                    Target::Line => line_of(text, matched),
+                };
+                Ok(pattern.get(owner)?.is_match(target))
+            };
+            let stopword = || list.stopwords.as_ref().is_some_and(|words| words.is_match(secret));
+            let allowed = if list.all {
+                // The commit is not known here, so a list that asks for one
+                // never agrees.
+                !list.has_commits
+                    && (list.paths.is_none() || self.path_matches(list, owner)?)
+                    && (list.stopwords.is_none() || stopword())
+                    && (list.regexes.is_none() || regex()?)
+            } else {
+                stopword() || regex()?
+            };
+            if allowed {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// The line, counted from 0, and the column of a byte of the input.
+    fn position(&self, at: usize) -> (usize, usize) {
+        let newlines =
+            self.newlines.get_or_init(|| memchr_iter(b'\n', self.input).collect::<Vec<_>>());
+        let line = newlines.partition_point(|&newline| newline < at);
+        (line, at - line.checked_sub(1).map_or(0, |i| newlines[i] + 1))
+    }
+
+    fn report(&self, mut hits: Vec<Hit>) -> Result<Vec<Found>, FindError> {
+        let line = |at: usize| self.position(at).0;
+
+        self.drop_generic(&mut hits, line)?;
+        hits.sort_by_key(|hit| (hit.range.start, hit.range.end, hit.rule));
+        hits.dedup_by(|a, b| a.rule == b.rule && a.range == b.range);
+        Ok(hits
+            .into_iter()
+            .map(|hit| {
+                let (rule, name, class) = match hit.rule {
+                    None => ("literal".into(), "A value the caller asked for".into(), Class::Key),
+                    Some(index) => {
+                        let rule = &self.filter.rules[index];
+                        (rule.id.clone(), rule.description.clone(), rule.class)
+                    }
+                };
+                let Range { start, end } = hit.range;
+                Found { rule, name, class, start, end, line: line(start) + 1 }
+            })
+            .collect())
+    }
+
+    /// Drops what a generic rule found when a specific rule found the same value
+    /// on the same line.
+    fn drop_generic(
+        &self,
+        hits: &mut Vec<Hit>,
+        line: impl Fn(usize) -> usize,
+    ) -> Result<(), FindError> {
+        let rule = |hit: &Hit| hit.rule.map(|index| &self.filter.rules[index]);
+        let is_generic = |rule: &Rule| rule.id.to_lowercase().contains("generic");
+        if !hits.iter().filter_map(rule).any(is_generic) {
+            return Ok(());
+        }
+        let mut specific: HashMap<usize, Vec<Vec<u8>>> = HashMap::new();
+        for hit in hits.iter() {
+            if rule(hit).is_some_and(|rule| !is_generic(rule) && rule.class != Class::Assigned) {
+                specific.entry(line(hit.match_start)).or_default().push(hit.secret.clone());
+            }
+        }
+        let mut late = Ok(());
+        hits.retain(|hit| {
+            if late.is_err() || !rule(hit).is_some_and(is_generic) {
+                return true;
+            }
+            late = self.deadline.check();
+            let same_line = specific.get(&line(hit.match_start));
+            !same_line.is_some_and(|values| {
+                values.iter().any(|value| memmem::find(value, &hit.secret).is_some())
+            })
+        });
+        late
+    }
+}
+
+fn trim_newlines(text: &[u8], mut range: Range<usize>) -> Range<usize> {
+    while range.start < range.end && text[range.start] == b'\n' {
+        range.start += 1;
+    }
+    while range.start < range.end && text[range.end - 1] == b'\n' {
+        range.end -= 1;
+    }
+    range
+}
+
+/// The lines that hold `range`, without the last line break.
+fn line_of<'t>(text: &'t [u8], range: &Range<usize>) -> &'t [u8] {
+    let start = memrchr(b'\n', &text[..range.start]).map_or(0, |i| i + 1);
+    let end = memchr(b'\n', &text[range.end..]).map_or(text.len(), |i| range.end + i);
+    &text[start..end]
+}
+
+/// The Shannon entropy in bits per character, computed like gitleaks does:
+/// characters are counted, and the total is the number of bytes.
+fn entropy(value: &[u8]) -> f64 {
+    let mut counts: HashMap<char, u32> = HashMap::new();
+    for c in String::from_utf8_lossy(value).chars() {
+        *counts.entry(c).or_default() += 1;
+    }
+    let total = value.len() as f64;
+    counts.values().map(|&count| f64::from(count) / total).map(|share| -share * share.log2()).sum()
+}

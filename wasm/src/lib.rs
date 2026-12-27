@@ -1,0 +1,254 @@
+//! The interface between secret-filter and `index.ts`. Only `index.ts` may call
+//! it.
+//!
+//! The host writes an argument to memory from [`alloc`] and passes its address
+//! and length. The function takes the memory over. A result is JSON, or plain
+//! text for [`mask`], and stays readable until the next call. A function that
+//! can fail returns whether it worked. After a failure the result is an [`Error`].
+#![cfg(target_family = "wasm")]
+
+use std::cell::{Cell, RefCell};
+use std::ptr;
+use std::time::Duration;
+
+use secret_filter::{Class, Filter, FindError, FindOptions, Found};
+use serde::{Deserialize, Serialize};
+
+#[link(wasm_import_module = "secret_filter")]
+unsafe extern "C" {
+    /// Asks for the replacement of the finding in the result. The host answers
+    /// with [`set_replacement`] before it returns.
+    safe fn replace();
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct Options {
+    path: Option<String>,
+    literals: Vec<String>,
+    honor_allow_comments: bool,
+    time_limit_ms: Option<u32>,
+}
+
+/// A [`Found`] whose range counts UTF-16 code units, like a string of
+/// JavaScript.
+#[derive(Serialize, Deserialize)]
+struct Item {
+    rule: String,
+    name: String,
+    class: String,
+    start: usize,
+    end: usize,
+    line: usize,
+}
+
+#[derive(Serialize)]
+struct Error {
+    code: &'static str,
+    message: String,
+}
+
+thread_local! {
+    static RESULT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+    static REPLACEMENT: Cell<String> = const { Cell::new(String::new()) };
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn alloc(len: usize) -> *mut u8 {
+    Box::into_raw(vec![0_u8; len].into_boxed_slice()).cast()
+}
+
+/// Takes over memory from [`alloc`].
+fn take(at: *mut u8, len: usize) -> Vec<u8> {
+    // SAFETY: the host passes what `alloc(len)` returned, once.
+    unsafe { Box::from_raw(ptr::slice_from_raw_parts_mut(at, len)) }.into_vec()
+}
+
+fn take_text(at: *mut u8, len: usize) -> String {
+    String::from_utf8(take(at, len)).expect("TextEncoder writes UTF-8")
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn result_at() -> *const u8 {
+    RESULT.with_borrow(|result| result.as_ptr())
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn result_len() -> usize {
+    RESULT.with_borrow(Vec::len)
+}
+
+fn set_result(value: &impl Serialize) {
+    RESULT.set(serde_json::to_vec(value).expect("the value has no maps"));
+}
+
+fn fail(code: &'static str, message: &impl ToString) {
+    set_result(&Error { code, message: message.to_string() });
+}
+
+/// Creates a filter with the built-in rules and, unless it is empty, the given
+/// configuration. Returns null on failure.
+#[unsafe(no_mangle)]
+extern "C" fn filter_new(at: *mut u8, len: usize) -> *mut Filter {
+    let filter = match take_text(at, len).as_str() {
+        "" => Ok(Filter::builtin()),
+        config => Filter::with_config(config),
+    };
+    match filter {
+        Ok(filter) => Box::into_raw(Box::new(filter)),
+        Err(e) => {
+            fail("CONFIG", &e);
+            ptr::null_mut()
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn filter_free(filter: *mut Filter) {
+    // SAFETY: the host passes what `filter_new` returned, once.
+    drop(unsafe { Box::from_raw(filter) });
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn find(
+    filter: *const Filter,
+    text_at: *mut u8,
+    text_len: usize,
+    options_at: *mut u8,
+    options_len: usize,
+) -> bool {
+    // SAFETY: the host passes a filter that it has not freed.
+    let filter = unsafe { &*filter };
+    let text = take_text(text_at, text_len);
+    let given: Options =
+        serde_json::from_slice(&take(options_at, options_len)).expect("index.ts checks the types");
+    let literals: Vec<&str> = given.literals.iter().map(String::as_str).collect();
+    let mut options = FindOptions {
+        path: given.path.as_deref(),
+        literals: &literals,
+        honor_allow_comments: given.honor_allow_comments,
+        ..Default::default()
+    };
+    if let Some(limit) = given.time_limit_ms {
+        options.time_limit = Duration::from_millis(limit.into());
+    }
+    match filter.find(&text, &options) {
+        Ok(found) => {
+            set_result(&to_utf16(&text, &found));
+            true
+        }
+        Err(e) => {
+            let code = match e {
+                FindError::InputTooLarge => "INPUT_TOO_LARGE",
+                FindError::TimeLimit => "TIME_LIMIT",
+                FindError::TooManyFindings => "TOO_MANY_FINDINGS",
+                FindError::EmptyLiteral => "EMPTY_LITERAL",
+                _ => "RULE_TOO_LARGE",
+            };
+            fail(code, &e);
+            false
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mask(
+    filter: *const Filter,
+    text_at: *mut u8,
+    text_len: usize,
+    found_at: *mut u8,
+    found_len: usize,
+) -> bool {
+    // SAFETY: the host passes a filter that it has not freed.
+    let filter = unsafe { &*filter };
+    let text = take_text(text_at, text_len);
+    let items: Vec<Item> =
+        serde_json::from_slice(&take(found_at, found_len)).expect("index.ts checks the types");
+    let Some(found) = to_utf8(&text, items) else {
+        fail("RANGE", &"a finding does not belong to the text");
+        return false;
+    };
+    let masked = filter.mask(&text, &found, |item| {
+        set_result(&to_utf16(&text, std::slice::from_ref(item))[0]);
+        replace();
+        REPLACEMENT.take()
+    });
+    RESULT.set(masked.into_bytes());
+    true
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn set_replacement(at: *mut u8, len: usize) {
+    REPLACEMENT.set(take_text(at, len));
+}
+
+fn to_utf16(text: &str, found: &[Found]) -> Vec<Item> {
+    let mut places: Vec<usize> = found.iter().flat_map(|item| [item.start, item.end]).collect();
+    places.sort_unstable();
+    places.dedup();
+    let (mut units, mut at) = (0, 0);
+    let units: Vec<usize> = places
+        .iter()
+        .map(|&place| {
+            units += text[at..place].encode_utf16().count();
+            at = place;
+            units
+        })
+        .collect();
+    let unit = |place| units[places.binary_search(&place).expect("every place is listed")];
+    found
+        .iter()
+        .map(|item| Item {
+            rule: item.rule.to_string(),
+            name: item.name.to_string(),
+            class: match item.class {
+                Class::Key => "key",
+                Class::Assigned => "assigned",
+                Class::Guess => "guess",
+            }
+            .to_owned(),
+            start: unit(item.start),
+            end: unit(item.end),
+            line: item.line,
+        })
+        .collect()
+}
+
+/// Returns `None` when a range is not in the text or splits a character.
+fn to_utf8(text: &str, items: Vec<Item>) -> Option<Vec<Found>> {
+    let mut places: Vec<usize> = items.iter().flat_map(|item| [item.start, item.end]).collect();
+    places.sort_unstable();
+    places.dedup();
+    let mut bytes = Vec::with_capacity(places.len());
+    let mut units = 0;
+    let mut chars = text.char_indices();
+    for &place in &places {
+        while units < place {
+            units += chars.next()?.1.len_utf16();
+        }
+        if units > place {
+            return None;
+        }
+        bytes.push(chars.offset());
+    }
+    let byte = |place| bytes[places.binary_search(&place).expect("every place is listed")];
+    items
+        .into_iter()
+        .map(|item| {
+            let class = match item.class.as_str() {
+                "key" => Class::Key,
+                "assigned" => Class::Assigned,
+                _ => Class::Guess,
+            };
+            let (start, end) = (byte(item.start), byte(item.end));
+            (start <= end).then(|| Found {
+                rule: item.rule.into(),
+                name: item.name.into(),
+                class,
+                start,
+                end,
+                line: item.line,
+            })
+        })
+        .collect()
+}

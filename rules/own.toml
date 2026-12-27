@@ -1,0 +1,257 @@
+# Rules of secret-filter, in the format of gitleaks plus `class`.
+#
+# gitleaks can load this file as it is: it ignores `class`. The comparison in CI
+# relies on that, so patterns are written in the syntax of Go, without
+# lookaround. Parts of this file come from the configuration of agent-guard.
+title = "secret-filter"
+
+[extend]
+useDefault = true
+
+# ---- Key: the shape alone says what it is ----
+
+[[rules]]
+id = "vendor-token"
+class = "key"
+description = "Token with the prefix and the length of a known vendor"
+regex = '''\b(gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82}|(?:A3T[A-Z0-9]|AKIA|ASIA|ABIA|ACCA)[A-Z0-9]{16}|sk-(?:ant|proj|svcacct|admin)-[0-9A-Za-z_-]{20,}|npm_[0-9A-Za-z]{36}|AIza[0-9A-Za-z_-]{35}|xox[abeprs]-[0-9A-Za-z-]{20,}|glpat-[0-9A-Za-z_-]{20,}|dop_v1_[0-9a-f]{64}|sdk-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:[^0-9A-Za-z]|$)'''
+keywords = ["ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "a3t", "akia", "asia", "abia", "acca", "sk-ant-", "sk-proj-", "sk-svcacct-", "sk-admin-", "npm_", "aiza", "xoxa-", "xoxb-", "xoxe-", "xoxp-", "xoxr-", "xoxs-", "glpat-", "dop_v1_", "sdk-"]
+
+  # Placeholders of documentation. Both patterns cover the whole value.
+  [[rules.allowlists]]
+  regexes = [
+    '''(?i)^[a-z0-9._-]{0,12}x{12,}$''',
+    '''^(?:A3T[A-Z0-9]|AKIA|ASIA|ABIA|ACCA)[A-Z0-9]*EXAMPLE$''',
+  ]
+
+[[rules]]
+id = "json-web-token"
+class = "key"
+description = "JSON Web Token"
+regex = '''\b(eyJ[0-9A-Za-z_-]+\.eyJ[0-9A-Za-z_-]+\.[0-9A-Za-z_-]+)(?:[^0-9A-Za-z]|$)'''
+keywords = ["eyj"]
+
+[[rules]]
+id = "bearer-token"
+class = "key"
+description = "Value after the word Bearer"
+regex = '''(?i)\bbearer[ \t]+([\w.~+/-]{7,}[\w~+/-]={0,2})'''
+keywords = ["bearer"]
+
+  # Words, as in "bearer authentication" or "Bearer YOUR_API_TOKEN".
+  [[rules.allowlists]]
+  regexes = ['''^[A-Za-z]{1,16}(?:[-_./][A-Za-z]{1,16}){0,3}$''']
+
+[[rules]]
+id = "url-login"
+class = "key"
+description = "Password in the address of a server"
+regex = '''(?i)\b[a-z][a-z0-9+.-]*://[^\s/:@"'`<>]*:([^\s/@"'`<>]+)@[\w\[]'''
+keywords = ["://"]
+
+  [[rules.allowlists]]
+  regexes = [
+    '''(?i)^(?:pass|passwd|password|pwd|pw|secret|token|key|\*+|x+|\.+|…)$''',
+    # references: $NAME, $env:NAME, ${NAME}, {name}, {{ name }}, [name]
+    '''^(?:\$(?:env:)?[A-Za-z_]\w*|\$?\{[\w.]*\}|\$?\{\{[^{}]*\}\}|\[[^\[\]]*\])$''',
+  ]
+
+# A rule of its own, so that an exception for the longer value leaves the value
+# of url-login in place.
+[[rules]]
+id = "url-login-with-at"
+class = "key"
+description = "Password with an @ in the address of a server"
+regex = '''(?i)\b[a-z][a-z0-9+.-]*://[^\s/:@"'`<>]*:([^\s/@"'`<>]*@[^\s/"'`<>]{0,256})@[\w\[]'''
+keywords = ["://"]
+
+  [[rules.allowlists]]
+  # references: {{ name }}, [name]
+  regexes = ['''^(?:\$?\{\{[^{}]*\}\}|\[[^\[\]]*\])$''']
+
+# ---- Assigned: a secret name, and its value right behind it ----
+#
+# The four patterns below share one list of names: a secret word, what may
+# stand before it, and a few words that may follow. The value is, in this order:
+# a word with a digit behind a note in brackets or an empty default, text glued
+# to a short quoted piece, a quoted text, a text in brackets, a bare word.
+
+[[rules]]
+id = "assigned-value"
+class = "assigned"
+description = "Value assigned to a secret name"
+regex = '''(?i)[\w.-]*(?:passw(?:or)?d|passphrase|db[_-]?pass|secret|token|(?:secret|session|api|access|private|signing|encryption)[_-]?key|credential|bearer|webhook|[_-](?:pat|pwd))(?:[_-](?:ids?|val(?:ue)?|hash|b64|base64|hex|enc|encrypted|encoded|raw|str|string|pem|cert|json|prod|production|dev|development|staging|stage|test|local|old|new|current|primary|secondary|backup|main|default|[0-9]+))*\\?["'`]?[ \t]*:?=[ \t]*(?:(?:[\[(<][^\[\](){}<>\n]{1,80}[\])>]+|"(?:\$\{[^{}"\n]*\}|<[^<>"\n]*>)")[ \t]*([^\s"'`,;|&<>(){}\[\]\\]*[0-9][^\s"'`,;|&<>(){}\[\]\\]*)|(?:"[^"\n]{0,3}"|'[^'\n]{0,3}')([^\s"'`,;|&<>(){}\[\]\\]+)|\\?"((?:\\[^"]|[^"\\\n])+)|\\?'([^'\n]+)|`([!-(*+\-/-9<-_a-~][^`\n]*)|([\[(][^\[\](){}<>,:=|"'`\n]+[\])]+)|(<[^<>\n]*[0-9][^<>\n]*>)|([\[({<]+[^\s"'`,;|&<>(){}\[\]\\]*[0-9][^\s"'`,;|&<>(){}\[\]\\]*[\])}>]*)|([{<]+[^\s"'`,;|&<>(){}\[\]\\]+[}>]+)|([^\s"'`=,;|&<>(){}\[\]\\][^\s"'`,;|&<>(){}\[\]\\]*)(?:[\s"'`,;|&<>)}\]\\]|$))'''
+keywords = ["passw", "passphrase", "dbpass", "db_pass", "db-pass", "secret", "token", "sessionkey", "session_key", "session-key", "apikey", "api_key", "api-key", "accesskey", "access_key", "access-key", "privatekey", "private_key", "private-key", "signingkey", "signing_key", "signing-key", "encryptionkey", "encryption_key", "encryption-key", "credential", "bearer", "webhook", "_pat", "-pat", "_pwd", "-pwd"]
+
+[[rules]]
+id = "assigned-member"
+class = "assigned"
+description = "Value of a quoted secret name"
+regex = '''(?i)["'`][\w.-]*(?:passw(?:or)?d|passphrase|db[_-]?pass|secret|token|(?:secret|session|api|access|private|signing|encryption)[_-]?key|credential|bearer|webhook|[_-](?:pat|pwd))(?:[_-](?:ids?|val(?:ue)?|hash|b64|base64|hex|enc|encrypted|encoded|raw|str|string|pem|cert|json|prod|production|dev|development|staging|stage|test|local|old|new|current|primary|secondary|backup|main|default|[0-9]+))*\\?["'`][ \t]*(?::|=>)[ \t]*(?:\\?"((?:\\[^"]|[^"\\\n])+)|\\?'([^'\n]+)|`([^`\n]+))'''
+keywords = ["passw", "passphrase", "dbpass", "db_pass", "db-pass", "secret", "token", "sessionkey", "session_key", "session-key", "apikey", "api_key", "api-key", "accesskey", "access_key", "access-key", "privatekey", "private_key", "private-key", "signingkey", "signing_key", "signing-key", "encryptionkey", "encryption_key", "encryption-key", "credential", "bearer", "webhook", "_pat", "-pat", "_pwd", "-pwd"]
+
+[[rules]]
+id = "assigned-line"
+class = "assigned"
+description = "Line that holds only a secret name and a value"
+regex = '''(?im)^[ \t]*(?:[-+*>][ \t]+)?[\w.-]*(?:passw(?:or)?d|passphrase|db[_-]?pass|secret|token|(?:secret|session|api|access|private|signing|encryption)[_-]?key|credential|bearer|webhook|[_-](?:pat|pwd))(?:[_-](?:ids?|val(?:ue)?|hash|b64|base64|hex|enc|encrypted|encoded|raw|str|string|pem|cert|json|prod|production|dev|development|staging|stage|test|local|old|new|current|primary|secondary|backup|main|default|[0-9]+))*:[ \t]*(?:"((?:\\[^"]|[^"\\\n])+)"|'([^'\n]+)'|`([^`\n]+)`|([^\s"'`=:,;|&<>(){}\[\]\\][^\s"'`,;|&<>(){}\[\]\\]*))[,;]?[ \t]*\r?$'''
+keywords = ["passw", "passphrase", "dbpass", "db_pass", "db-pass", "secret", "token", "sessionkey", "session_key", "session-key", "apikey", "api_key", "api-key", "accesskey", "access_key", "access-key", "privatekey", "private_key", "private-key", "signingkey", "signing_key", "signing-key", "encryptionkey", "encryption_key", "encryption-key", "credential", "bearer", "webhook", "_pat", "-pat", "_pwd", "-pwd"]
+
+[[rules]]
+id = "assigned-fallback"
+class = "assigned"
+description = "Value that code uses when a secret is not set"
+regex = '''(?i)[\w.-]*(?:passw(?:or)?d|passphrase|db[_-]?pass|secret|token|(?:secret|session|api|access|private|signing|encryption)[_-]?key|credential|bearer|webhook|[_-](?:pat|pwd))(?:[_-](?:ids?|val(?:ue)?|hash|b64|base64|hex|enc|encrypted|encoded|raw|str|string|pem|cert|json|prod|production|dev|development|staging|stage|test|local|old|new|current|primary|secondary|backup|main|default|[0-9]+))*["']?[ \t]*(?::=|=|:)[ \t]*[^\s=;][^\n;]{0,80}?(?:\?\?|\|\||\) or )[ \t]*(?:"([^"\n]+)"|'([^'\n]+)'|([a-z][\w-]*[0-9][\w-]*)(?:[\s,;)}\]]|$))'''
+# The operators are rarer than the names, so the rule is prepared less often.
+keywords = ["??", "||", ") or "]
+
+# ---- Guess ----
+
+[[rules]]
+id = "generic-named-value"
+class = "guess"
+description = "Value after a secret name and a colon"
+regex = '''(?i)[\w.-]*(?:passw(?:or)?d|passphrase|db[_-]?pass|secret|token|(?:secret|session|api|access|private|signing|encryption)[_-]?key|credential|bearer|webhook|[_-](?:pat|pwd))(?:[_-](?:ids?|val(?:ue)?|hash|b64|base64|hex|enc|encrypted|encoded|raw|str|string|pem|cert|json|prod|production|dev|development|staging|stage|test|local|old|new|current|primary|secondary|backup|main|default|[0-9]+))*\\?["'`]?[ \t]*:[ \t]*(?:\\?["'`][ \t]+([^"'`\n]*[0-9][^"'`\n]*)["'`]|\\?"([^\s"\\](?:\\[^"]|[^"\\\n])*)|\\?'([!-&(-~][^'\n]*)|`([!-(*+\-/-9<-_a-~][^`\n]*)|(<[^<>\n]*[0-9][^<>\n]*>)|([\[(<]+[^\s"'`:,;|&<>(){}\[\]\\]*[0-9][^\s"'`,;|&<>(){}\[\]\\]*[\])>]*)|([\[(<]+[^\s"'`:,;|&<>(){}\[\]\\]+[\])>]+)|([!#-%*+\-./0-9?@A-Z^_a-z~][^\s"'`,;|&<>(){}\[\]\\]*)(?:[\s"'`,;|&<>)}\]\\]|$))'''
+keywords = ["passw", "passphrase", "dbpass", "db_pass", "db-pass", "secret", "token", "sessionkey", "session_key", "session-key", "apikey", "api_key", "api-key", "accesskey", "access_key", "access-key", "privatekey", "private_key", "private-key", "signingkey", "signing_key", "signing-key", "encryptionkey", "encryption_key", "encryption-key", "credential", "bearer", "webhook", "_pat", "-pat", "_pwd", "-pwd"]
+
+[[rules]]
+id = "generic-nearby-value"
+class = "guess"
+description = "Long random word on the line of a secret name, or alone on the next line"
+regex = '''(?i)(?:passw(?:or)?d|passphrase|db[_-]?pass|secret|token|(?:secret|session|api|access|private|signing|encryption)[_-]?key|credential|bearer|webhook|[_-](?:pat|pwd))(?:[_-](?:ids?|val(?:ue)?|hash|b64|base64|hex|enc|encrypted|encoded|raw|str|string|pem|cert|json|prod|production|dev|development|staging|stage|test|local|old|new|current|primary|secondary|backup|main|default|[0-9]+))*\\?["'`]?[ \t]*[:=](?:(?:[^\n]{0,80}?[^\w+/.=-])?(\w[\w+=-]{15,})(?:[^\w+=-]|$)|[^\n]{0,80}\n[ \t]*(\w[\w+=-]{15,})[ \t]*\r?(?:\n|$))'''
+entropy = 3.5
+keywords = ["passw", "passphrase", "dbpass", "db_pass", "db-pass", "secret", "token", "sessionkey", "session_key", "session-key", "apikey", "api_key", "api-key", "accesskey", "access_key", "access-key", "privatekey", "private_key", "private-key", "signingkey", "signing_key", "signing-key", "encryptionkey", "encryption_key", "encryption-key", "credential", "bearer", "webhook", "_pat", "-pat", "_pwd", "-pwd"]
+
+  [[rules.allowlists]]
+  regexes = [
+    # words
+    '''(?i)^[a-z_-]+[0-9]{0,4}$''',
+    # object ids, record ids, dates
+    '''(?i)^[0-9a-f-]+$''',
+    '''^[0-9TZ_+-]+$''',
+  ]
+
+# The allowlists for UUIDs further down cover a value that is only a UUID. In
+# `x_ref="<uuid>"rest` the shell joins both parts to one longer word, which the
+# next two rules find.
+[[rules]]
+id = "generic-joined-reference-id"
+class = "guess"
+description = "UUID under the name of a reference, joined to more text"
+regex = '''(?i)[\w.-]{0,50}?(?:access|auth|(?-i:[Aa]pi|API)|credential|creds|key|passw(?:or)?d|secret|token)(?:[\w.-]{0,18}id|[\w.-]{0,17}ref)['"]?[ \t]*(?:(?:=|:|=>|:=)[ \t]*["'`]([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})["'`](?:[^ \t\n\r,;)\]}&|<>]|\r(?:[^\n]|$))|=[ \t]*["'`]([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})["'`][,\]}](?:[^ \t\n\r;)&|<>]|\r(?:[^\n]|$)))'''
+entropy = 3.5
+keywords = ["access", "auth", "api", "credential", "creds", "key", "passwd", "password", "secret", "token"]
+
+[[rules]]
+id = "generic-joined-idempotency-key"
+class = "guess"
+description = "UUID under the name of an idempotency key, joined to more text"
+regex = '''(?i)[\w.-]{0,50}?idempotency[_.-]?key['"]?[ \t]*(?:(?:=|:|=>|:=)[ \t]*["'`]([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})["'`](?:[^ \t\n\r,;)\]}&|<>]|\r(?:[^\n]|$))|=[ \t]*["'`]([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})["'`][,\]}](?:[^ \t\n\r;)&|<>]|\r(?:[^\n]|$))|(?:=|:|=>|:=)[ \t]*([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})["'`](?:[^ \t\n\r,;)\]}&|<>]|\r(?:[^\n]|$)|[,\]}](?:[^ \t\n\r;)&|<>]|\r(?:[^\n]|$))))'''
+entropy = 3.5
+keywords = ["idempotency"]
+
+# The regular expression of gitleaks 8.30.1 behind two added branches. A match
+# of `api:8080/v1/items` or `token-fix:<commit id>` does not show what stands
+# before it. The branches take in the scheme of an address and the name of the
+# option, so that an allowlist below can tell them from a secret.
+[[rules]]
+id = "generic-api-key"
+class = "guess"
+regex = '''(?i)(?:(?-i:https?://)[\w.-]{0,50}?(?:access|auth|(?-i:[Aa]pi|API)|credential|creds|key|passw(?:or)?d|secret|token)[\w.-]{0,20}:((?-i:[0-9]{2}/[a-z0-9/]{9,}|[0-9]{3}/[a-z0-9/]{8,}|[0-9]{4}/[a-z0-9/]{7,}|[0-9]{5}/[a-z0-9/]{6,}))(?:[\x60'"\s;]|\\[nr]|$)|--force-with-lease=[\w./@+-]+:([0-9a-f]{40}|[0-9a-f]{64})(?:\s|$)|[\w.-]{0,50}?(?:access|auth|(?-i:[Aa]pi|API)|credential|creds|key|passw(?:or)?d|secret|token)(?:[ \t\w.-]{0,20})[\s'"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\s=]{0,5}([\w.=-]{10,150}|[a-z0-9][a-z0-9+/]{11,}={0,3})(?:[\x60'"\s;]|\\[nr]|$))'''
+
+  [[rules.allowlists]]
+  description = "Ids, addresses and options that are not secret"
+  regexTarget = "match"
+  regexes = [
+    # http://api:8080/v1/items
+    '''^https?://[\w.-]+:[0-9]{2,5}(?:/(?:[a-z]{1,16}|[a-z]{1,8}[0-9]{1,3}|[0-9]{1,12})){1,8}/?(?:[\x60'"\s;]|\\[nr])?$''',
+    # git push --force-with-lease=<branch>:<commit id>
+    '''^--force-with-lease=''',
+    # "the token fix commit: <commit id>"
+    '''(?i)[ \t][(*\[]{0,2}(?:commits?|committed|sha(?:1|256)?|rev(?:ision)?|merge[ds]?|head|tree)[)*\]]{0,2}[ \t]*:[ \t]{0,3}\x60?(?-i:[0-9a-f]{40}|[0-9a-f]{64})[\x60\s]?$''',
+    # A UUID under clientId, tokenRef or credential_ref. The value of a name
+    # that ends in secretId or secret_ref is a secret in Vault and Consul. The
+    # pattern spells out, letter by letter, that the name is another one.
+    '''^(?:[\w.-]{0,4}[a-z0-9]|[\w.-]{0,5}s|[\w.-]*(?:[a-ru-z0-9]|(?:[0-9A-DF-Za-df-z_.-]|[0-9A-QS-Za-qs-z_.-][\w.-]|[0-9ABD-Zabd-z_.-][\w.-]{2}|[0-9A-DF-Za-df-z_.-][\w.-]{3}|[0-9A-RT-Za-rt-z_.-][\w.-]{4})t|(?:[0-9A-SU-Za-su-z_.-]|[0-9A-DF-Za-df-z_.-][\w.-]|[0-9A-QS-Za-qs-z_.-][\w.-]{2}|[0-9ABD-Zabd-z_.-][\w.-]{3}|[0-9A-DF-Za-df-z_.-][\w.-]{4}|[0-9A-RT-Za-rt-z_.-][\w.-]{5})s))(?:Id|Ref|_id|_ref)['"]?[ \t]*(?:=|:|=>|:=)[ \t]*(?:"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"|'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'|\x60[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\x60|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[ \t\n;]?)$''',
+    # "API request id: <uuid>"
+    '''^(?:[Aa]pi|API)[ \t]+(?i:request)[ \t]+(?i:id)[ \t]*:[ \t]*[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[ \t\n]?$''',
+    # Idempotency-Key: <uuid>
+    '''(?i)^[\w.-]{0,50}?idempotency[_.-]?key['"]?[ \t]*(?:=|:|=>|:=)[ \t]*(?:"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"|'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'|\x60[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\x60|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[ \t\n;'"\x60]?)$''',
+    # a numbered placeholder such as dummy-key-1
+    '''(?i)^[\w.-]{0,50}?(?:access|auth|api|credential|creds|key|passw(?:or)?d|secret|token)[ \t\w.-]{0,20}[\s'"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[ \t]*(?:dummy|example)[_-]?(?:token|key|secret|password)[_-][0-9]{1,12}[ \t\n]?$''',
+    # docker ps --filter name=<container>
+    '''[ \t](?:--filter|-f)[ \t]+name=['"\x60]?[\w.-]+['"\x60]?[ \t\n;]?$''',
+    # rg '"access":' src/i18n
+    '''(?i)^[\w.-]{0,50}?(?:access|auth|api|credential|creds|key|passw(?:or)?d|secret|token)[ \t\w.-]{0,20}['"]{0,2}[ \t]*[:=][ \t]*['"][ \t]+(?-i:[a-z0-9]+(?:/[a-z0-9]*)*/[a-z0-9]*)[ \t\n;]?$''',
+  ]
+
+  [[rules.allowlists]]
+  description = "Line that holds only a record id under the name key"
+  regexTarget = "line"
+  regexes = ['''^\n?[ \t]*"key"[ \t]*:[ \t]*"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",?[ \t]*\r?\n?$''']
+
+[[allowlists]]
+description = "Placeholders of documentation"
+regexes = [
+  '''(?i)^[a-z0-9]*(?:example|dummy)[_-]?(?:token|key|secret|password)[a-z0-9]*$''',
+  '''(?i)^not[-_ ]?a[-_ ]?real[-_ ]?(?:token|key|secret|password)$''',
+  '''(?i)^[\[(<]*(?:agent_guard_)?redacted[\])>]*$''',
+  '''(?i)^<?your(?:[-_ \t](?:your|my|the|a|an|api|access|auth|bearer|client|app|user|id|keys?|pass|password|secrets?|tokens?|value|personal|private|refresh|session|here))+>?$''',
+  '''(?i)^[A-Za-z0-9]*x{12,}[A-Za-z0-9]*$''',
+  '''^0{12,}$''',
+]
+
+[[allowlists]]
+description = "Page cursors, which a client has to send back"
+targetRules = ["generic-api-key", "assigned-member", "assigned-line", "generic-named-value", "generic-nearby-value"]
+regexTarget = "match"
+regexes = ['''^[\s"'`]*(?:(?:next|prev|previous)(?:PageToken|_page_token)|pageToken|page_token)["'`]?[ \t]*:''']
+
+# ---- What is not a secret behind a secret name ----
+
+[[allowlists]]
+description = "Values that hold no secret"
+targetRules = ["assigned-value", "assigned-member", "assigned-line", "assigned-fallback", "generic-named-value"]
+regexes = [
+  '''^.{0,3}$''',
+  # words of a configuration, and types
+  '''(?i)^[\[(<]*(?:true|false|null|none|nil|undefined|void|enabled|disabled|required|optional|missing|empty|unset|value|string|str|number|int|integer|float|bool|boolean|bytes|buffer|object|unknown|never|any)[\])>]*$''',
+  # already masked
+  '''(?i)^(?:gh[pousr]_|github_pat_|glpat-|xox[abposr]-|sk-|npm_|akia|asia)?(?:\*|•|x){3,}$''',
+  # the version of a page, as in "snapshotToken": "v:10"
+  '''^v:[0-9]{1,9}$''',
+  # placeholders
+  '''(?i)^<(?:[a-z]+[-_])*(?:token|key|secret|password|credential|value|id|name)>$''',
+  '''^<[^\s<>0-9_-]+(?:[ \t_-]+[^\s<>0-9_-]+)+>$''',
+  '''^[A-Za-z_-]{0,12}(?:…|\.\.\.)$''',
+  # references to a value kept elsewhere
+  '''^\$[A-Z][A-Z_]*(?:/[A-Za-z_/]*)?$''',
+  '''^(?:\$\{[A-Za-z_][\w.]*(?::?[-=?+]|:?\?[^{}]*)?\})+$''',
+  '''^\$?\{\{[^{}]*\}\}$''',
+  '''^(?:this|self|opts|options|config|cfg|conf|settings|props|params|args|ctx|context|env|input|data|req|request|state|app|user|process)(?:\.[A-Za-z_$]+)+$''',
+]
+
+# Source code names a variable, a field or a type after the secret it holds.
+[[allowlists]]
+description = "Names in source code"
+targetRules = ["assigned-value", "assigned-member", "assigned-line", "generic-named-value"]
+regexTarget = "match"
+regexes = [
+  # a name of listed words, one of them a secret word
+  '''(?i)^[ \t]*[\w.-]+["'`]?(?:[ \t]*:|[ \t]+=)[ \t]*(?:(?:(?:schemas?|inputs?|outputs?|types?|values?|hash(?:ed|er)?|ids?|names?|strength|length|fields?|refs?|providers?|services?|manager|config|options?|props?|params?|args?|state|store|storage|data|info|dto|model|entity|request|req|response|res|payload|body|encrypted|decrypted|plain|raw|new|old|current|next|prev|previous|last|first|user|client|server|refresh|auth|https?|db|database|default|test|mock|fake|dummy|stub|expected|actual|valid|invalid|is|has|get|set|with|from|to|for|of|by|env|var|file|path|url|uri|headers?|cookie|basic|oauth|jwt|csrf|validator|validation|verify|verified|generator|generated?|created?|updated?|reset|change|confirm(?:ation)?|repeat|check(?:er)?|encoder|policy|rules?|error|exception|handler|helper|utils?|factory|builder|context|form|column|attr|attribute|property|component|view|controller|repository|record|row|table|index|count|size|max|min|limit|expiry|expires|expired|ttl|at|time|date|timestamp|salt|digest|cipher|algorithm|encoded|decoded|string|text|bytes|buffer|object|list|array|enum|class|interface|optional|nullable|required|masked|redacted|hidden|label|placeholder|hint|message|title|description|me|smtp|imap|ldap|sso|mfa|otp|totp|proxy|xml|json|html|grpc|rest|aws|gcp|sdk|ssh|tls|ssl|rsa|internal|external|primary|secondary|remote|local|global|shared|base|parent|child|app|application|system|async|override|source|target|te?mp|configured|api|access|private|signing|session)[_.$]?)+(?:password|passwd|passphrase|secret|token|key|credential|webhook)s?(?:[_.$]?(?:schemas?|types?|ids?|names?|refs?|fields?|inputs?|options?|config|provider|request|response))?|(?:password|passwd|passphrase|secret|token|credential|webhook)s?(?:[_.$]?(?:schemas?|inputs?|outputs?|types?|values?|hash(?:ed|er)?|ids?|names?|strength|length|fields?|refs?|providers?|services?|manager|config|options?|props?|params?|args?|state|store|storage|data|info|dto|model|entity|request|response|payload|body|url|uri|headers?|validator|validation|generator|policy|rules?|error|handler|helper|utils?|factory|builder|context|form|column|property|component|repository|record|index|count|size|limit|expiry|ttl|digest|string|text|bytes|buffer|object|list|array|optional|required|override|label|placeholder|hint|key))+)[\s,;)|?<"'`]?$''',
+  # a field named exactly after its value or type
+  '''(?i)^[ \t]*(?:\w+\.)?(?:password["']?(?:[ \t]*:|[ \t]+=)[ \t]*password|passphrase["']?(?:[ \t]*:|[ \t]+=)[ \t]*passphrase|secret["']?(?:[ \t]*:|[ \t]+=)[ \t]*secret|token["']?(?:[ \t]*:|[ \t]+=)[ \t]*token|credential["']?(?:[ \t]*:|[ \t]+=)[ \t]*credential|webhook["']?(?:[ \t]*:|[ \t]+=)[ \t]*webhook|api_?key["']?(?:[ \t]*:|[ \t]+=)[ \t]*api_?key)s?[ \t,;)|<]?$''',
+  # the message of a shell for a missing variable, as in ${NAME:?message}
+  '''^\w+:\?''',
+  # a generic type
+  '''[ \t:](?:Promise|Array|Record|Map|Set|Option|Optional|Partial|Readonly|List|Vec|Result)<$''',
+]
+
+[[allowlists]]
+description = "Lines that only pass a variable on"
+targetRules = ["assigned-value"]
+regexTarget = "line"
+regexes = [
+  '''^(?:[^\s:]+:[0-9]+:)?[ \t]*(?:export[ \t]+)?(?:const|let|var)[ \t]+\w+[ \t]*=[ \t]*[A-Za-z_$]+(?:\.[A-Za-z_$]+)*;\r?$''',
+  '''(?i)^[ \t]*(?:password=password|passphrase=passphrase|secret=secret|token=token|credentials?=credentials?|api_key=api_key),?\r?$''',
+]

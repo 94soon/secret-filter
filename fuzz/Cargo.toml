@@ -1,0 +1,29 @@
+[package]
+name = "secret-filter-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+secret-filter = { path = ".." }
+
+[[bin]]
+name = "find"
+path = "find.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "config"
+path = "config.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
