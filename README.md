@@ -31,7 +31,7 @@ a release; `Cargo.lock` then holds its commit:
 
 ```toml
 [dependencies]
-secret-filter = { git = "https://github.com/94soon/secret-filter", tag = "v0.1.0" }
+secret-filter = { git = "https://github.com/94soon/secret-filter", tag = "v0.3.0" }
 ```
 
 ## TypeScript
@@ -48,8 +48,8 @@ The package runs in Bun and in Node. Install the file of a release, which needs 
 token:
 
 ```sh
-bun add https://github.com/94soon/secret-filter/releases/download/v0.1.0/94soon-secret-filter-0.1.0.tgz
-npm install https://github.com/94soon/secret-filter/releases/download/v0.1.0/94soon-secret-filter-0.1.0.tgz
+bun add https://github.com/94soon/secret-filter/releases/download/v0.3.0/94soon-secret-filter-0.3.0.tgz
+npm install https://github.com/94soon/secret-filter/releases/download/v0.3.0/94soon-secret-filter-0.3.0.tgz
 ```
 
 `bun.lock` or `package-lock.json` then holds the SHA-512 of the file, and an
@@ -58,7 +58,7 @@ To check that the release workflow built it on the main branch of this
 repository:
 
 ```sh
-gh attestation verify 94soon-secret-filter-0.1.0.tgz --repo 94soon/secret-filter \
+gh attestation verify 94soon-secret-filter-0.3.0.tgz --repo 94soon/secret-filter \
   --signer-workflow 94soon/secret-filter/.github/workflows/release.yml \
   --source-ref refs/heads/main
 ```
