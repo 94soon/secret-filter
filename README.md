@@ -3,8 +3,8 @@
 Finds secrets in text and masks them. A Rust crate, and the same code as
 WebAssembly for TypeScript.
 
-**Status:** early development. There is no release yet, and the interface can
-still change.
+**Status:** early development. The interface can still change. See the
+[releases](https://github.com/94soon/secret-filter/releases).
 
 It searches with the default rules of [gitleaks](https://github.com/gitleaks/gitleaks)
 8.30.1, unchanged, and with [rules of its own](rules/own.toml) for passwords and
@@ -26,8 +26,13 @@ let masked = filter.mask(text, &found, |_| "[hidden]");
 assert_eq!(masked, "clone https://deploy:[hidden]@git.example.com/app.git");
 ```
 
-The crate needs Rust 1.85 or later. It is not on crates.io. Depend on a commit
-of this repository.
+The crate needs Rust 1.85 or later. It is not on crates.io. Depend on the tag of
+a release; `Cargo.lock` then holds its commit:
+
+```toml
+[dependencies]
+secret-filter = { git = "https://github.com/94soon/secret-filter", tag = "v0.1.0" }
+```
 
 ## TypeScript
 
@@ -39,8 +44,26 @@ const found = filter.find(text);
 const masked = filter.mask(text, found, (item) => `[${item.rule}]`);
 ```
 
-The package is not on a registry. Build it as described [below](#build). The
-tests run in Bun.
+The package runs in Bun and in Node. Install the file of a release, which needs no
+token:
+
+```sh
+bun add https://github.com/94soon/secret-filter/releases/download/v0.1.0/94soon-secret-filter-0.1.0.tgz
+npm install https://github.com/94soon/secret-filter/releases/download/v0.1.0/94soon-secret-filter-0.1.0.tgz
+```
+
+`bun.lock` or `package-lock.json` then holds the SHA-512 of the file, and an
+install fails when the file is another one. A published file is never replaced.
+To check that the release workflow built it on the main branch of this
+repository:
+
+```sh
+gh attestation verify 94soon-secret-filter-0.1.0.tgz --repo 94soon/secret-filter \
+  --signer-workflow 94soon/secret-filter/.github/workflows/release.yml \
+  --source-ref refs/heads/main
+```
+
+The same file is on GitHub Packages, where every download needs a token.
 
 ## What a finding says
 
@@ -85,13 +108,24 @@ reason.
 
 ## Versions
 
-Versions follow [SemVer](https://semver.org). A major version is needed when the
-interface changes or when something that was found is no longer found. New rules
-and fewer false findings make a minor version. Before 1.0.0, the minor version
-takes the role of the major one. CI lists for each pull request which findings
-are new, lost, weaker (a smaller range or a less certain class) or moved, and
-fails for a lost or weaker one without such a version. See the
+Versions follow [SemVer](https://semver.org):
+
+| Change | From 1.0.0 | Before 1.0.0 |
+|---|---|---|
+| Something that was found is no longer found, or the interface changes | major | minor |
+| More is found, or fewer texts are masked by mistake | minor | minor |
+| Anything else | patch | patch |
+
+CI lists for each pull request which findings are new, lost, weaker (a smaller
+range or a less certain class) or moved compared with main. A lost or weaker one
+fails unless the pull request raises the version in the first row. See the
 [changelog](CHANGELOG.md).
+
+To release, set the version in `Cargo.toml` and `wasm/package.json`, write its
+section in the changelog, and start the workflow *Release* on main once CI has
+passed there. It builds and tests the package, attests it, publishes the release
+with its tag, and copies the file to GitHub Packages. When a step fails, start it
+again with the same version: it finishes what is missing, or says why it cannot.
 
 ## Build
 

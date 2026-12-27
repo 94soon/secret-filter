@@ -1,0 +1,166 @@
+name: Release
+# Started by hand on main. The tag comes last, together with the release, so a
+# version that fails a check leaves nothing behind. A pull request that changes
+# the release files runs it without the jobs that publish.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: version to release, such as 0.1.0
+        required: true
+      dry_run:
+        description: only check, build and test
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - .github/scripts/release.sh
+      - .github/workflows/release.yml
+      - CHANGELOG.md
+      - Cargo.toml
+      - LICENSE
+      - THIRD_PARTY_NOTICES
+      - rust-toolchain.toml
+      - scripts/ci-tools.sh
+      - scripts/test-package.sh
+      - wasm/build.sh
+      - wasm/bun.lock
+      - wasm/index.ts
+      - wasm/package.json
+      - wasm/tsconfig*.json
+permissions: {}
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  # Never stop a release halfway.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      checks: read
+      contents: read
+      packages: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      next: ${{ steps.plan.outputs.next }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Take the version
+        id: version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          [ -n "$VERSION" ] || VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
+          printf 'version=%s\n' "$VERSION" | head -n 1 >> "$GITHUB_OUTPUT"
+      - name: Check what is left to do
+        id: plan
+        env:
+          DRY_RUN: ${{ github.event_name == 'pull_request' || inputs.dry_run }}
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          npm config set //npm.pkg.github.com/:_authToken '${GH_TOKEN}'
+          bash .github/scripts/release.sh plan
+
+  build:
+    name: Build
+    needs: plan
+    if: needs.plan.outputs.next == 'build'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the tools
+        run: |
+          rustup toolchain install
+          sh scripts/ci-tools.sh "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Build and pack
+        working-directory: wasm
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+          mkdir "$RUNNER_TEMP/package"
+          npm pack --pack-destination "$RUNNER_TEMP/package"
+          sha256sum "$RUNNER_TEMP"/package/*.tgz | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Test the file
+        run: |
+          sh scripts/test-package.sh "$RUNNER_TEMP"/package/*.tgz
+          npm publish --dry-run "$RUNNER_TEMP"/package/*.tgz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: ${{ runner.temp }}/package
+          if-no-files-found: error
+
+  attest:
+    name: Attest
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && !inputs.dry_run
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+          path: package
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: package/*.tgz
+
+  release:
+    name: Release
+    needs: [plan, attest]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+          path: ${{ runner.temp }}/package
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: bash .github/scripts/release.sh release "$RUNNER_TEMP"/package/*.tgz
+
+  packages:
+    name: Packages
+    needs: [plan, release]
+    # Also when the release is out and only this job is left.
+    if: >-
+      !cancelled() && github.event_name == 'workflow_dispatch' && !inputs.dry_run &&
+      (needs.release.result == 'success' || needs.plan.outputs.next == 'package')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      attestations: read
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Publish the file of the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          npm config set //npm.pkg.github.com/:_authToken '${GH_TOKEN}'
+          bash .github/scripts/release.sh package
