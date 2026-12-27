@@ -12,10 +12,17 @@ The section of a version becomes the text of its release.
 - A configuration with a repetition above 1000, such as `[a-z]{1001}` or
   `(a{100}){11}`, is refused when it is read. Go has the same limit, so gitleaks
   does not load such a configuration either.
+- A configuration is refused when the copies of its allowlists for their
+  `targetRules` need more than 64 MiB, or those of a rule id for the commits of its
+  rules. `TooManyFindings` now also means that the ids and descriptions of all
+  findings need more than 32 MiB.
 
 ### Improved
 
 - The time limit also ends the search of a single rule.
+- The memory of a search no longer grows with the number of rules times the length of
+  the text. A filter keeps prepared rules up to about 512 MiB, or 128 MiB for a rule
+  file.
 - A rule file can have several thousand rules. It can have 1 MiB, and its regular
   expressions 400,000 parts together. The [limits](README.md#limits) for the number
   of rules, allowlists, keywords and stopwords are gone.

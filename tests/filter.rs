@@ -183,6 +183,31 @@ fn a_finding_says_where_its_rule_comes_from() {
     assert_eq!(origins(layers), [Gitleaks, Config, Config, Literal]);
 }
 
+#[test]
+fn a_configuration_whose_copies_need_too_much_memory_is_refused() {
+    let rule = |id: &str| format!("[[rules]]\nid = '{id}'\nregex = 'a'\n");
+    let targets = |count: usize| {
+        let long = "s".repeat(300_000);
+        let targets = "'a',".repeat(count);
+        format!("{}[[allowlists]]\ntargetRules = [{targets}]\nstopwords = ['{long}']", rule("a"))
+    };
+    let commits = |count: usize| {
+        let commits = "'c',".repeat(count);
+        format!("{}[[rules.allowlists]]\ncommits = [{commits}]", rule(&"i".repeat(300_000)))
+    };
+    for (toml, message) in [
+        (targets(1_000), "too large for the number of target rules"),
+        (commits(1_000), "too long for the number of commits"),
+    ] {
+        for result in [Filter::with_config(&toml), Filter::with_configs(&[&toml])] {
+            let error = result.unwrap_err().to_string();
+            assert!(error.contains(message), "{error}");
+        }
+    }
+    assert!(Filter::with_config(&targets(100)).is_ok());
+    assert_eq!(Filter::with_config(&commits(100)).unwrap().allowed_commits().len(), 100);
+}
+
 // `tools/layers.toml` compares more of this with gitleaks.
 #[test]
 fn configurations_are_laid_over_each_other() {

@@ -66,7 +66,7 @@ export interface FindOptions {
   honorAllowComments?: boolean;
   /**
    * How long the search may take, in milliseconds. The default is 10,000. A call
-   * ends within about 0.3 seconds after this limit. Rules that need much of it show
+   * ends within about 0.4 seconds after this limit. Rules that need much of it show
    * in {@link Filter.timeRules}.
    */
   timeLimitMs?: number;

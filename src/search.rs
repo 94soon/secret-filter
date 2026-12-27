@@ -10,9 +10,11 @@
 //!    rest of the text. It is fast with most texts and gives up with the others.
 //! 3. Then [`Steps`] goes on byte by byte.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::ops::{Range, RangeInclusive};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
 use memchr::memchr_iter;
 use regex_automata::hybrid;
@@ -35,56 +37,98 @@ use crate::rule_file;
 /// takes about 0.1 seconds at worst. The unit tests of this module have short texts.
 const WORK: usize = if cfg!(test) { 500 } else { 8_000_000 };
 
-/// A regular expression that is compiled when it is first used.
+/// The largest [`rule_file::parts`] times groups for the engine to look for groups. It
+/// needs up to 32 bytes for each. [`Steps::group`] needs less.
+const MAX_ENGINE_GROUPS: usize = 1_000_000;
+
+/// A regular expression that is compiled when it is used.
 #[derive(Debug)]
 pub(crate) struct Pattern {
     source: Str,
-    /// The largest compiled size, in bytes.
-    size_limit: usize,
-    /// Where to keep it compiled, if not here.
-    shelf: Option<Arc<Shelf>>,
-    compiled: OnceLock<Option<Arc<Compiled>>>,
+    shelf: Arc<Shelf>,
+    /// The way to `compiled` without a look at the shelf.
+    last: Mutex<Weak<Compiled>>,
 }
 
-/// Compiled patterns, but not all: those of a large rule file would need gigabytes.
-#[derive(Debug, Default)]
-pub(crate) struct Shelf(Mutex<Kept>);
+/// Compiled patterns, but not all: those of many rules would need gigabytes.
+#[derive(Debug)]
+pub(crate) struct Shelf {
+    /// The largest compiled size of one pattern, in bytes.
+    size_limit: usize,
+    /// The largest [`Kept::bytes`].
+    max_bytes: usize,
+    kept: Mutex<Kept>,
+}
 
 #[derive(Debug, Default)]
 struct Kept {
     compiled: HashMap<Str, Arc<Compiled>>,
     /// The first one is the next to go.
     order: VecDeque<Str>,
-    /// The sum of the [`rule_file::parts`].
-    parts: usize,
+    /// The sum of [`Compiled::counted`].
+    bytes: usize,
 }
 
-/// The largest [`Kept::parts`]. They need 100 MB at most, or 250 MB if most of them
-/// are groups.
-const MAX_KEPT_PARTS: usize = 20_000;
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 impl Shelf {
-    fn get(&self, pattern: &Pattern) -> Option<Arc<Compiled>> {
-        let kept = || self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(compiled) = kept().compiled.get(&pattern.source) {
+    pub fn new(size_limit: usize, max_bytes: usize) -> Arc<Shelf> {
+        Arc::new(Shelf { size_limit, max_bytes, kept: Mutex::default() })
+    }
+
+    fn get(&self, source: &Str) -> Option<Arc<Compiled>> {
+        if let Some(compiled) = lock(&self.kept).compiled.get(source) {
             return Some(Arc::clone(compiled));
         }
-        let new = Arc::new(pattern.compile()?);
-        let mut kept = kept();
-        if kept.compiled.insert(pattern.source.clone(), Arc::clone(&new)).is_none() {
-            kept.order.push_back(pattern.source.clone());
-            kept.parts += new.parts;
+        let new = Arc::new(Compiled::new(source)?);
+        let mut kept = lock(&self.kept);
+        if let Some(compiled) = kept.compiled.get(source) {
+            // Another thread was faster.
+            return Some(Arc::clone(compiled));
         }
-        while kept.parts > MAX_KEPT_PARTS {
+        kept.compiled.insert(source.clone(), Arc::clone(&new));
+        kept.order.push_back(source.clone());
+        Some(new)
+    }
+
+    /// Counts the memory of a pattern after a search, which can have added some. Then
+    /// drops the oldest patterns until the others fit.
+    fn count(&self, source: &Str, compiled: &Arc<Compiled>) {
+        // Most searches add nothing.
+        if !compiled.has_grown.load(Relaxed) {
+            return;
+        }
+        let mut kept = lock(&self.kept);
+        compiled.has_grown.store(false, Relaxed);
+        let bytes = compiled.bytes();
+        if !kept.compiled.get(source).is_some_and(|kept| Arc::ptr_eq(kept, compiled)) {
+            return;
+        }
+        kept.bytes = kept.bytes + bytes - compiled.counted.swap(bytes, Relaxed);
+        // The last one stays, whatever its size. Otherwise each search would compile
+        // it again.
+        while kept.bytes > self.max_bytes && kept.order.len() > 1 {
             let Some(old) = kept.order.pop_front().and_then(|key| kept.compiled.remove(&key))
             else {
                 break;
             };
-            kept.parts -= old.parts;
+            kept.bytes -= old.counted.load(Relaxed);
         }
-        Some(new)
+    }
+
+    /// The memory for the states that a search has seen. A search can fill it
+    /// whatever the size of the pattern, so it has to be small for a rule file with
+    /// many rules.
+    fn cache_size(&self) -> usize {
+        self.size_limit >> 5
     }
 }
+
+/// What the engine needs for a search, and how many bytes it had after the last one.
+/// It is too large to move for each search.
+type EngineMemory = (Box<meta::Cache>, usize);
 
 #[derive(Debug)]
 struct Compiled {
@@ -99,28 +143,40 @@ struct Compiled {
     /// How many of them a match can have.
     rare_count: usize,
     regex: OnceLock<Option<Regex>>,
+    /// The memory of finished searches with `regex`.
+    unused: Mutex<Vec<EngineMemory>>,
     steps: OnceLock<Option<Steps>>,
+    /// Whether it can need more memory than the shelf has counted.
+    has_grown: AtomicBool,
+    /// The bytes that the shelf has counted.
+    counted: AtomicUsize,
 }
 
 impl Pattern {
-    pub fn new(source: Str, size_limit: usize, shelf: Option<Arc<Shelf>>) -> Pattern {
-        Pattern { source, size_limit, shelf, compiled: OnceLock::new() }
+    pub fn new(source: Str, shelf: Arc<Shelf>) -> Pattern {
+        Pattern { source, shelf, last: Mutex::default() }
     }
 
     /// Prepares the pattern. `owner` is the rule that an error names.
     pub fn get<'p>(&'p self, owner: &'p str) -> Result<Searcher<'p>, FindError> {
-        let compiled = match &self.shelf {
-            Some(shelf) => shelf.get(self),
-            None => self.compiled.get_or_init(|| self.compile().map(Arc::new)).clone(),
+        let last = lock(&self.last).upgrade();
+        let compiled = match last {
+            Some(compiled) => compiled,
+            None => {
+                let compiled = self.shelf.get(&self.source).ok_or_else(|| too_large(owner))?;
+                *lock(&self.last) = Arc::downgrade(&compiled);
+                compiled
+            }
         };
-        let compiled = compiled.ok_or_else(|| too_large(owner))?;
-        Ok(Searcher { pattern: self, compiled, owner })
+        Ok(Searcher { pattern: self, compiled, owner, cache: RefCell::default() })
     }
+}
 
-    fn compile(&self) -> Option<Compiled> {
-        let ast = Parser::new().parse(&self.source).ok()?;
+impl Compiled {
+    fn new(source: &str) -> Option<Compiled> {
+        let ast = Parser::new().parse(source).ok()?;
         let mut translator = TranslatorBuilder::new().utf8(false).build();
-        let hir = translator.translate(&self.source, &ast).ok()?;
+        let hir = translator.translate(source, &ast).ok()?;
         let rare = Bytes::endless(&hir).except();
         Some(Compiled {
             parts: rule_file::parts(&ast),
@@ -130,15 +186,20 @@ impl Pattern {
             rare_count: rare.count(&hir),
             hir,
             regex: OnceLock::new(),
+            unused: Mutex::default(),
             steps: OnceLock::new(),
+            has_grown: AtomicBool::new(true),
+            counted: AtomicUsize::new(0),
         })
     }
 
-    /// The memory for the states that a search has seen. A search can fill it
-    /// whatever the size of the pattern, so it has to be small for a rule file with
-    /// many rules.
-    fn cache_size(&self) -> usize {
-        self.size_limit >> 5
+    /// About how much memory this needs. What the engine does not count is less than 32
+    /// KB for a small pattern.
+    fn bytes(&self) -> usize {
+        let regex = self.regex.get().and_then(Option::as_ref).map_or(0, Regex::memory_usage);
+        let caches: usize = lock(&self.unused).iter().map(|(_, bytes)| bytes).sum();
+        let steps = self.steps.get().and_then(Option::as_ref).map_or(0, Steps::bytes);
+        (32 << 10) + 64 * self.parts + regex + caches + steps
     }
 }
 
@@ -189,7 +250,17 @@ impl Parts {
             HirKind::Repetition(repetition) => {
                 let more = repetition.max.unwrap_or(repetition.min).max(1);
                 // No pattern that compiles has so many parts.
-                self.add(&repetition.sub, times.saturating_mul(more.into()).min(1 << 32));
+                let times = times.saturating_mul(more.into()).min(1 << 32);
+                // The NFA has states between the bytes for these, which take time too.
+                // Around a class or a word they count with its bytes.
+                if !matches!(repetition.sub.kind(), HirKind::Class(_) | HirKind::Literal(_)) {
+                    self.all += 8 * times;
+                }
+                self.add(&repetition.sub, times);
+            }
+            HirKind::Capture(capture) => {
+                self.all += 16 * times;
+                self.add(&capture.sub, times);
             }
             kind => kind.subs().iter().for_each(|item| self.add(item, times)),
         }
@@ -316,12 +387,27 @@ pub(crate) struct Searcher<'p> {
     pattern: &'p Pattern,
     compiled: Arc<Compiled>,
     owner: &'p str,
+    /// Is there after the first search of the engine.
+    cache: RefCell<Option<EngineMemory>>,
+}
+
+impl Drop for Searcher<'_> {
+    fn drop(&mut self) {
+        if let Some((cache, before)) = self.cache.take() {
+            let bytes = cache.memory_usage();
+            if bytes != before {
+                self.compiled.has_grown.store(true, Relaxed);
+            }
+            lock(&self.compiled.unused).push((cache, bytes));
+        }
+        self.pattern.shelf.count(&self.pattern.source, &self.compiled);
+    }
 }
 
 impl Searcher<'_> {
     pub fn is_match(&self, text: &[u8], deadline: &Deadline) -> Result<bool, FindError> {
         if self.is_quick(text.len()) {
-            return Ok(self.regex()?.is_match(text));
+            return self.engine(|regex, cache| regex.is_match_with(cache, &Input::new(text)));
         }
         Ok(self.matches(text).next(deadline)?.is_some())
     }
@@ -350,15 +436,21 @@ impl Searcher<'_> {
     ) -> Result<Option<Range<usize>>, FindError> {
         let numbers = if number == 0 { 1..=self.groups() } else { number..=number };
         // Each group takes more time.
-        if self.is_quick(text.len().saturating_mul(1 + self.groups())) {
-            let regex = self.regex()?;
-            let mut groups = regex.create_captures();
-            regex.captures(text, &mut groups);
+        if self.engine_has_groups() && self.is_quick(text.len().saturating_mul(1 + self.groups())) {
+            let groups = self.engine(|regex, cache| {
+                let mut groups = regex.create_captures();
+                regex.search_captures_with(cache, &Input::new(text), &mut groups);
+                groups
+            })?;
             let mut found = numbers.filter_map(|number| groups.get_group(number));
             return Ok(found.find(|group| !group.is_empty()).map(|group| group.range()));
         }
         let Some(whole) = self.matches(text).next(deadline)? else { return Ok(None) };
         self.steps()?.group(text, whole, numbers, deadline)
+    }
+
+    fn engine_has_groups(&self) -> bool {
+        self.compiled.parts.saturating_mul(self.groups()) <= MAX_ENGINE_GROUPS
     }
 
     fn is_quick(&self, len: usize) -> bool {
@@ -395,19 +487,35 @@ impl Searcher<'_> {
         Ok(Way::Quick(steps.quick_cache()))
     }
 
+    /// Runs a search of the engine.
+    fn engine<T>(&self, run: impl FnOnce(&Regex, &mut meta::Cache) -> T) -> Result<T, FindError> {
+        let regex = self.regex()?;
+        let unused = || lock(&self.compiled.unused).pop();
+        let mut cache = self.cache.borrow_mut();
+        let new = || unused().unwrap_or_else(|| (Box::new(regex.create_cache()), 0));
+        Ok(run(regex, &mut cache.get_or_insert_with(new).0))
+    }
+
     fn regex(&self) -> Result<&Regex, FindError> {
         let new = || {
+            let shelf = &self.pattern.shelf;
+            let captures =
+                if self.engine_has_groups() { WhichCaptures::All } else { WhichCaptures::Implicit };
             let config = meta::Config::new()
                 .utf8_empty(false)
-                .nfa_size_limit(Some(self.pattern.size_limit))
-                .hybrid_cache_capacity(self.pattern.cache_size());
+                .which_captures(captures)
+                .nfa_size_limit(Some(shelf.size_limit))
+                .hybrid_cache_capacity(shelf.cache_size());
             meta::Builder::new().configure(config).build_from_hir(&self.compiled.hir).ok()
         };
         self.compiled.regex.get_or_init(new).as_ref().ok_or_else(|| too_large(self.owner))
     }
 
     fn steps(&self) -> Result<&Steps, FindError> {
-        let new = || Steps::new(self.pattern, &self.compiled);
+        let new = || {
+            self.compiled.has_grown.store(true, Relaxed);
+            Steps::new(&self.pattern.shelf, &self.compiled)
+        };
         self.compiled.steps.get_or_init(new).as_ref().ok_or_else(|| too_large(self.owner))
     }
 }
@@ -473,7 +581,7 @@ impl Matches<'_, '_> {
                         *window = new;
                     }
                     let input = Input::new(text).range(at..window.end);
-                    match searcher.regex()?.find(input) {
+                    match searcher.engine(|regex, cache| regex.search_with(cache, &input))? {
                         Some(found) if found.start() < window.next => {
                             return Ok(Some(found.range()));
                         }
@@ -503,7 +611,8 @@ impl Drop for Matches<'_, '_> {
         let used = std::mem::replace(&mut self.way, Way::Windows(Window { end: 0, next: 0 }));
         if let Way::Quick(cache) = used {
             if let Ok(steps) = self.searcher.steps() {
-                steps.unused.lock().unwrap_or_else(PoisonError::into_inner).push(cache);
+                lock(&steps.unused).push(cache);
+                self.searcher.compiled.has_grown.store(true, Relaxed);
             }
         }
     }
@@ -534,7 +643,7 @@ const NEVER_GIVES_UP: &str = "no pattern has a Unicode word boundary, and the ca
                               for how often it is cleared";
 
 impl Steps {
-    fn new(pattern: &Pattern, compiled: &Compiled) -> Option<Steps> {
+    fn new(shelf: &Shelf, compiled: &Compiled) -> Option<Steps> {
         let &Compiled { ref hir, cost, .. } = compiled;
         let prefilter = Prefilter::from_hir_prefix(MatchKind::LeftmostFirst, hir);
         let automaton = |reverse: bool, prefilter: Option<Prefilter>| {
@@ -547,12 +656,12 @@ impl Steps {
                 .utf8(false)
                 .reverse(reverse)
                 .which_captures(captures)
-                .nfa_size_limit(Some(pattern.size_limit));
+                .nfa_size_limit(Some(shelf.size_limit));
             let nfa = NFA::compiler().configure(config).build_from_hir(hir).ok()?;
             let config = DFA::config()
                 .match_kind(kind)
                 .prefilter(prefilter)
-                .cache_capacity(pattern.cache_size())
+                .cache_capacity(shelf.cache_size())
                 .skip_cache_capacity_check(true);
             DFA::builder().configure(config).build_from_nfa(nfa).ok()
         };
@@ -566,7 +675,7 @@ impl Steps {
             quick: hybrid::regex::Builder::new()
                 .build_from_dfas(quick(&forward)?, quick(&reverse)?),
             unused: Mutex::default(),
-            cache_size: pattern.cache_size(),
+            cache_size: shelf.cache_size(),
             forward,
             reverse,
             prefilter,
@@ -574,9 +683,17 @@ impl Steps {
         })
     }
 
+    /// About how much memory this needs. `quick` shares the NFAs.
+    fn bytes(&self) -> usize {
+        let caches = lock(&self.unused);
+        self.forward.get_nfa().memory_usage()
+            + self.reverse.get_nfa().memory_usage()
+            + caches.iter().map(hybrid::regex::Cache::memory_usage).sum::<usize>()
+    }
+
     /// Memory for `quick` with room for more states.
     fn quick_cache(&self) -> hybrid::regex::Cache {
-        let cache = self.unused.lock().unwrap_or_else(PoisonError::into_inner).pop();
+        let cache = lock(&self.unused).pop();
         let mut cache = cache.unwrap_or_else(|| self.quick.create_cache());
         if cache.memory_usage() > self.cache_size / 2 {
             self.quick.reset_cache(&mut cache);
@@ -874,13 +991,36 @@ mod tests {
     }
 
     #[test]
+    fn a_shelf_drops_the_oldest_patterns() {
+        let deadline = Deadline::after(Duration::MAX);
+        let shelf = Shelf::new(1 << 24, 1 << 20);
+        let patterns: Vec<_> = (0..100)
+            .map(|i| Pattern::new(format!("[a-z]{{50}}{i}#").into(), Arc::clone(&shelf)))
+            .collect();
+        for _ in 0..2 {
+            for (i, pattern) in patterns.iter().enumerate() {
+                let text = format!("{}{i}#", "a".repeat(60));
+                let searcher = pattern.get("a").unwrap();
+                let end = Some(10..text.len());
+                assert_eq!(searcher.matches(text.as_bytes()).next(&deadline), Ok(end));
+                drop(searcher);
+                let kept = lock(&shelf.kept);
+                assert!(kept.bytes <= 1 << 20 && kept.compiled.contains_key(&pattern.source));
+                let sum = kept.compiled.values().map(|kept| kept.bytes()).sum::<usize>();
+                assert_eq!((kept.bytes, kept.order.len()), (sum, kept.compiled.len()));
+            }
+        }
+        assert!(lock(&shelf.kept).order.len() < 50);
+    }
+
+    #[test]
     fn every_way_to_search_finds_the_same() {
         let deadline = Deadline::after(Duration::MAX);
         let mut random = Random(1);
         let mut windows = 0;
         for _ in 0..4000 {
             let source = random.pattern(5);
-            let pattern = Pattern::new(source.clone().into(), 1 << 24, None);
+            let pattern = Pattern::new(source.clone().into(), Shelf::new(1 << 24, 1 << 24));
             let searcher = pattern.get(&source).unwrap();
             let (regex, steps) = (searcher.regex().unwrap(), searcher.steps().unwrap());
             let len = random.below(400);

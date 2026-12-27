@@ -5,7 +5,7 @@
 //! TOML when it runs.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 use regex_syntax::hir::{Hir, HirKind};
@@ -19,6 +19,10 @@ pub(crate) type List<T> = Cow<'static, [T]>;
 /// How many files that extend each other gitleaks reads. It ignores the
 /// `[extend]` of the last one.
 const MAX_LAYERS: usize = 3;
+
+/// How large the copies of an allowlist for its target rules can be, all together,
+/// and those of a rule id for the commits of the rule.
+const MAX_COPIED_BYTES: usize = 64 << 20;
 
 /// What a rule finds: a secret, with how sure the rule is, or personal data.
 ///
@@ -224,7 +228,7 @@ impl Rules {
         if !file.extend.path.is_empty() || !file.extend.url.is_empty() {
             return error("extend.path and extend.url are not followed, pass one merged file");
         }
-        self.rules.retain(|rule| !file.extend.disabled_rules.iter().any(|id| *id == rule.id));
+        self.disable(file.extend.disabled_rules);
 
         let mut index = self.index();
         for rule in file.rules {
@@ -239,21 +243,18 @@ impl Rules {
             rule.validate(&index)?;
         }
 
+        let mut targeted = Vec::new();
         for list in one_or_many(file.allowlists, file.allowlist, "")? {
             let targets = list.target_rules.clone();
             let allowlist = Allowlist::from_file(list, "allowlists")?;
             if targets.is_empty() {
                 self.allowlists.push(allowlist);
-                continue;
-            }
-            for id in targets {
-                let Some(&i) = index.get(id.as_str()) else {
-                    return error(format!("allowlists: target rule {id} does not exist"));
-                };
-                self.rules[i].allowlists.to_mut().push(allowlist.clone());
+            } else {
+                targeted.push((targets, allowlist));
             }
         }
-        Ok(())
+        self.target(targeted, &index)?;
+        self.check_commits()
     }
 
     /// Lays configurations over each other, the innermost first, as gitleaks
@@ -312,7 +313,7 @@ impl Rules {
             rule.check_required(|id| own.contains_key(id))?;
         }
 
-        self.rules.retain(|rule| !file.extend.disabled_rules.iter().any(|id| *id == rule.id));
+        self.disable(file.extend.disabled_rules);
         let mut index = self.index();
         for (rule, class) in rules {
             self.add(rule, class, &mut index);
@@ -345,15 +346,47 @@ impl Rules {
                 rule.skip_report = true;
             }
         }
+        self.target(targeted, &index)?;
+        self.check_commits()
+    }
+
+    /// Gives allowlists to the rules that they name.
+    fn target(
+        &mut self,
+        targeted: Vec<(Vec<String>, Allowlist)>,
+        index: &HashMap<Str, usize>,
+    ) -> Result<(), ConfigError> {
+        let mut bytes = 0;
         for (targets, allowlist) in targeted {
             for id in targets {
                 let Some(&i) = index.get(id.as_str()) else {
                     return error(format!("allowlists: target rule {id} does not exist"));
                 };
+                bytes += allowlist.bytes();
+                if bytes > MAX_COPIED_BYTES {
+                    return error("allowlists: they are too large for the number of target rules");
+                }
                 self.rules[i].allowlists.to_mut().push(allowlist.clone());
             }
         }
         Ok(())
+    }
+
+    /// The filter names the rule of each commit.
+    fn check_commits(&self) -> Result<(), ConfigError> {
+        let mut bytes = 0;
+        for rule in &self.rules {
+            bytes += rule.allowlists.iter().map(|a| a.commits.len()).sum::<usize>() * rule.id.len();
+            if bytes > MAX_COPIED_BYTES {
+                return error("the ids of the rules are too long for the number of commits");
+            }
+        }
+        Ok(())
+    }
+
+    fn disable(&mut self, ids: Vec<String>) {
+        let ids: HashSet<String> = ids.into_iter().collect();
+        self.rules.retain(|rule| !ids.contains(&*rule.id));
     }
 
     fn index(&self) -> HashMap<Str, usize> {
@@ -526,6 +559,13 @@ impl Allowlist {
             stopwords: strings(file.stopwords, |word| word.to_lowercase()),
             commits: strings(file.commits, |commit| commit.trim().to_lowercase()),
         })
+    }
+
+    /// The memory that a copy needs.
+    fn bytes(&self) -> usize {
+        let words = [&self.stopwords, &self.commits].into_iter().flat_map(|words| words.iter());
+        let texts = [&self.paths, &self.regexes].into_iter().flatten();
+        size_of::<Self>() + words.chain(texts).map(|s| size_of::<Str>() + s.len()).sum::<usize>()
     }
 }
 

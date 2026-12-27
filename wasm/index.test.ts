@@ -198,7 +198,12 @@ test("keeps the time limit with one rule and with many", () => {
     { length: 800 },
     (_, i) => `[[rules]]\nid = "${i}"\nregex = 'a.{0,480}${i}#'\nkeywords = ["a"]\n`,
   ).join("");
+  const nested = (open: string, close: string) => `(?:${open.repeat(50)}a?b?${close.repeat(50)}){1000}[0-9]`;
   const filters = [
+    new Filter(`[[rules]]\nid = "a"\nregex = '${nested("(", ")")}'`),
+    new Filter(`[[rules]]\nid = "a"\nregex = '${nested("(", ")?")}'`),
+    new Filter(`[[rules]]\nid = "a"\nregex = '(?s).+'\n[[allowlists]]\nregexes = ['${nested("(", ")")}']`),
+    new Filter(`[[rules]]\nid = "a"\nregex = '(?s).+'\n[[rules.allowlists]]\nregexes = ['${nested("(", ")")}']`),
     new Filter({ ruleFile: `version = 1\n${manyRules}` }),
     new Filter(`[[rules]]\nid = "a"\nregex = '${letters}[0-9]'`),
     new Filter(`[[rules]]\nid = "a"\nregex = '${letters}.*[0-9]'`),
@@ -219,6 +224,23 @@ test("keeps the time limit with one rule and with many", () => {
       expect(performance.now() - start).toBeLessThan(600);
     }
   }
+});
+
+test("needs no more memory for many rules that find a long text", () => {
+  const rules = Array.from({ length: 8_000 }, (_, i) => `[[rules]]\nid = "${i}"\nregex = '(?s)^.+'\n`).join("");
+  for (const filter of [new Filter({ ruleFile: `version = 1\n${rules}` }), new Filter([rules])]) {
+    expect(filter.find("ab".repeat(50_000), { timeLimitMs: 60_000 })).toHaveLength(8_000);
+    const { wasm } = filter as unknown as { wasm: { memory: WebAssembly.Memory } };
+    expect(wasm.memory.buffer.byteLength).toBeLessThan(200 << 20);
+  }
+}, 60_000);
+
+test("reads many rules with the same keywords in less than 2 seconds", () => {
+  const keywords = JSON.stringify([..."abcdefghijklmnopqrst"]);
+  const rules = Array.from({ length: 8_000 }, (_, i) => `[[rules]]\nid = "${i}"\nregex = "a"\nkeywords = ${keywords}\n`);
+  const start = performance.now();
+  new Filter({ ruleFile: `version = 1\n${rules.join("")}` });
+  expect(performance.now() - start).toBeLessThan(2_000);
 });
 
 test("lays configurations over each other", () => {

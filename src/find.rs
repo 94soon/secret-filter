@@ -19,6 +19,10 @@ pub const MAX_INPUT_BYTES: usize = 32 << 20;
 /// The number of findings after which [`Filter::find`] gives up.
 pub const MAX_FINDINGS: usize = 100_000;
 
+/// How long the ids and descriptions of all findings can be together, in bytes. Each
+/// finding has its own copy.
+const MAX_NAME_BYTES: usize = 32 << 20;
+
 /// How often a text is decoded and searched again.
 const DECODE_PASSES: usize = 5;
 
@@ -44,7 +48,7 @@ pub struct FindOptions<'a> {
     /// there. Leave this off for text whose author is not trusted.
     pub honor_allow_comments: bool,
     /// How long the search may take. The clock is read often, also while one rule
-    /// searches, so a call ends within about 0.3 seconds after this limit. Rules that
+    /// searches, so a call ends within about 0.4 seconds after this limit. Rules that
     /// need much of it show in [`Filter::time_rules`].
     pub time_limit: Duration,
 }
@@ -108,7 +112,8 @@ pub enum FindError {
     InputTooLarge,
     /// The search did not finish within [`FindOptions::time_limit`].
     TimeLimit,
-    /// There are more than [`MAX_FINDINGS`] findings.
+    /// There are more than [`MAX_FINDINGS`] findings, or their ids and descriptions
+    /// need more than 32 MiB together.
     TooManyFindings,
     /// One of [`FindOptions::literals`] is empty.
     EmptyLiteral,
@@ -123,7 +128,10 @@ impl fmt::Display for FindError {
                 write!(f, "the input is larger than {MAX_INPUT_BYTES} bytes")
             }
             FindError::TimeLimit => f.write_str("the search did not finish in time"),
-            FindError::TooManyFindings => write!(f, "there are more than {MAX_FINDINGS} findings"),
+            FindError::TooManyFindings => write!(
+                f,
+                "there are more than {MAX_FINDINGS} findings, or their names are too long together"
+            ),
             FindError::EmptyLiteral => f.write_str("a literal is empty"),
             FindError::RuleTooLarge(rule) => {
                 write!(f, "the regular expression of rule {rule} is too large")
@@ -154,8 +162,10 @@ struct Hit {
     range: Range<usize>,
     /// The start of the whole match in the input.
     match_start: usize,
-    /// The secret as the rule saw it, after decoding.
-    secret: Vec<u8>,
+    /// How many decoding passes the text of the rule has behind it.
+    pass: usize,
+    /// The place of the secret in that text.
+    value: Range<usize>,
 }
 
 struct Search<'a> {
@@ -168,6 +178,8 @@ struct Search<'a> {
     literals: Option<AhoCorasick>,
     /// The segments of every decoding pass so far.
     passes: Vec<Vec<Segment>>,
+    /// The text after each of these passes.
+    decoded: Vec<Vec<u8>>,
     /// The places of the line breaks in the input.
     newlines: OnceCell<Vec<usize>>,
 }
@@ -283,6 +295,7 @@ impl Filter {
             deadline,
             literals,
             passes: Vec::new(),
+            decoded: Vec::new(),
             newlines: OnceCell::new(),
         };
         let hits = search.run()?;
@@ -299,12 +312,17 @@ impl Search<'_> {
         while let Some((text, segments)) = current {
             self.passes.push(segments);
             self.pass(&text, use_rules, &mut hits)?;
-            if self.passes.len() == DECODE_PASSES {
-                break;
-            }
-            current = decode::decode(&text);
+            let is_last = self.passes.len() == DECODE_PASSES;
+            current = if is_last { None } else { decode::decode(&text) };
+            self.decoded.push(text);
         }
         Ok(hits)
+    }
+
+    /// The secret as the rule saw it, after decoding.
+    fn secret(&self, hit: &Hit) -> &[u8] {
+        let text = hit.pass.checked_sub(1).map_or(self.input, |i| &self.decoded[i]);
+        &text[hit.value.clone()]
     }
 
     /// Searches the input, or what a decoding pass made of it.
@@ -315,7 +333,8 @@ impl Search<'_> {
                 if self.is_new(&found.range()) {
                     let range = self.in_input(found.range());
                     let match_start = range.start;
-                    self.push(hits, Hit { rule: None, range, match_start, secret: Vec::new() })?;
+                    let (pass, value) = (self.passes.len(), found.range());
+                    self.push(hits, Hit { rule: None, range, match_start, pass, value })?;
                 }
             }
         }
@@ -411,7 +430,8 @@ impl Search<'_> {
                     rule: Some(index),
                     range: 0..0,
                     match_start: 0,
-                    secret: Vec::new(),
+                    pass: 0,
+                    value: 0..0,
                 });
             }
             return Ok(hits);
@@ -439,7 +459,7 @@ impl Search<'_> {
                 }
             }
             let value = &text[secret.clone()];
-            if rule.entropy != 0.0 && entropy(value) <= rule.entropy {
+            if rule.entropy != 0.0 && entropy(value, &self.deadline)? <= rule.entropy {
                 continue;
             }
             if self.allowed(&self.filter.allowlists, "allowlists", text, &matched, value)?
@@ -449,7 +469,8 @@ impl Search<'_> {
             }
             let hit = Hit {
                 rule: Some(index),
-                secret: value.to_vec(),
+                pass: self.passes.len(),
+                value: secret.clone(),
                 range: self.in_input(if rule.whole_match {
                     unescaped(text, matched)
                 } else {
@@ -523,6 +544,13 @@ impl Search<'_> {
         self.drop_generic(&mut hits, line)?;
         hits.sort_by_key(|hit| (hit.range.start, hit.range.end, hit.rule));
         hits.dedup_by(|a, b| a.rule == b.rule && a.range == b.range);
+        let names = hits.iter().filter_map(|hit| {
+            let rule = &self.filter.rules[hit.rule?];
+            Some(rule.id.len() + rule.description.len())
+        });
+        if names.sum::<usize>() > MAX_NAME_BYTES {
+            return Err(FindError::TooManyFindings);
+        }
         Ok(hits
             .into_iter()
             .map(|hit| {
@@ -561,25 +589,32 @@ impl Search<'_> {
             return Ok(());
         }
         let is_own = |rule: &Rule| rule.origin == Origin::SecretFilter;
-        let mut specific: HashMap<usize, Vec<(bool, Vec<u8>)>> = HashMap::new();
+        let mut specific: HashMap<usize, Vec<(bool, &[u8])>> = HashMap::new();
         for hit in hits.iter() {
             let Some(rule) = rule(hit) else { continue };
             if !is_generic(rule) && rule.class != Class::Assigned {
-                let value = (is_own(rule), hit.secret.clone());
+                let value = (is_own(rule), self.secret(hit));
                 specific.entry(line(hit.match_start)).or_default().push(value);
             }
         }
         let mut late = Ok(());
+        // Reading the clock costs more than a search in a short value.
+        let mut unchecked = 0;
         hits.retain(|hit| {
             if late.is_err() || !rule(hit).is_some_and(is_generic) {
                 return true;
             }
-            late = self.deadline.check();
             let same_line = specific.get(&line(hit.match_start));
             !same_line.is_some_and(|values| {
                 values.iter().any(|(own, value)| {
-                    (!own || rule(hit).is_some_and(is_own))
-                        && memmem::find(value, &hit.secret).is_some()
+                    unchecked += 100 + value.len();
+                    if unchecked > 100_000 {
+                        unchecked = 0;
+                        late = self.deadline.check();
+                    }
+                    late.is_err()
+                        || (!own || rule(hit).is_some_and(is_own))
+                            && memmem::find(value, self.secret(hit)).is_some()
                 })
             })
         });
@@ -615,11 +650,15 @@ fn line_of<'t>(text: &'t [u8], range: &Range<usize>) -> &'t [u8] {
 
 /// The Shannon entropy in bits per character, computed like gitleaks does:
 /// characters are counted, and the total is the number of bytes.
-fn entropy(value: &[u8]) -> f64 {
+fn entropy(value: &[u8], deadline: &Deadline) -> Result<f64, FindError> {
     let mut counts: HashMap<char, u32> = HashMap::new();
-    for c in String::from_utf8_lossy(value).chars() {
+    for (i, c) in String::from_utf8_lossy(value).chars().enumerate() {
+        if i % 100_000 == 99_999 {
+            deadline.check()?;
+        }
         *counts.entry(c).or_default() += 1;
     }
     let total = value.len() as f64;
-    counts.values().map(|&count| f64::from(count) / total).map(|share| -share * share.log2()).sum()
+    let shares = counts.values().map(|&count| f64::from(count) / total);
+    Ok(shares.map(|share| -share * share.log2()).sum())
 }

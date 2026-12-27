@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -8,11 +9,18 @@ use crate::clock::Deadline;
 use crate::config::{self, Class, ConfigError, List, Origin, Rules, Str, Target};
 use crate::find::FindError;
 use crate::rule_file::{self, RuleFileError};
-use crate::search::Pattern;
+use crate::search::{Pattern, Shelf};
 
 /// The largest compiled pattern of a rule file, in bytes. The reader refuses
 /// patterns long before they reach it, by their number of parts.
 const RULE_FILE_PATTERN_LIMIT: usize = 4 << 20;
+
+/// How much memory the compiled patterns of a rule file can keep, in bytes.
+const RULE_FILE_MEMORY: usize = 128 << 20;
+
+/// The same for the built-in rules and a configuration. All built-in rules need far
+/// less.
+const MEMORY: usize = 512 << 20;
 
 mod builtin {
     use crate::config::{Allowlist, Class, Origin, Rule, Target};
@@ -23,17 +31,17 @@ mod builtin {
 
 /// A set of rules that finds and masks secrets.
 ///
-/// A rule is prepared the first time one of its words occurs in a text, and
-/// stays prepared as long as the filter lives. Create one filter and keep it. It
-/// can be shared between threads.
+/// A rule is prepared the first time one of its words occurs in a text, and then
+/// kept for the next one. A filter with very many rules keeps only some of them.
+/// Create one filter and keep it. It can be shared between threads.
 #[derive(Debug)]
 pub struct Filter {
     pub(crate) rules: Vec<Rule>,
     /// Allowlists that apply to every rule.
     pub(crate) allowlists: Vec<Allowlist>,
     keywords: AhoCorasick,
-    /// The rule of every pattern in `keywords`.
-    keyword_rules: Vec<usize>,
+    /// The rules of every pattern in `keywords`.
+    keyword_rules: Vec<Vec<usize>>,
     allowed_commits: Vec<AllowedCommit>,
 }
 
@@ -271,10 +279,8 @@ impl Filter {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn from_rule_file(toml: &str) -> Result<Filter, RuleFileError> {
-        let shelf = Arc::default();
-        Ok(Filter::with_patterns(rule_file::read(toml)?, |source| {
-            Pattern::new(source.clone(), RULE_FILE_PATTERN_LIMIT, Some(Arc::clone(&shelf)))
-        }))
+        let shelf = Shelf::new(RULE_FILE_PATTERN_LIMIT, RULE_FILE_MEMORY);
+        Ok(Filter::with_shelf(rule_file::read(toml)?, &shelf))
     }
 
     /// Whether the configuration excludes a file or a folder as a whole.
@@ -320,14 +326,17 @@ impl Filter {
     }
 
     fn new(rules: Rules) -> Filter {
-        Filter::with_patterns(rules, |source| {
-            Pattern::new(source.clone(), config::PATTERN_LIMIT, None)
-        })
+        Filter::with_shelf(rules, &Shelf::new(config::PATTERN_LIMIT, MEMORY))
     }
 
-    fn with_patterns(rules: Rules, pattern: impl Fn(&Str) -> Pattern + Copy) -> Filter {
-        let index_of = |id: &str| rules.rules.iter().position(|rule| rule.id == id);
-        let mut keyword_rules = Vec::new();
+    fn with_shelf(rules: Rules, shelf: &Arc<Shelf>) -> Filter {
+        let pattern = |source: &Str| Pattern::new(source.clone(), Arc::clone(shelf));
+        let index: HashMap<&str, usize> =
+            rules.rules.iter().enumerate().map(|(i, rule)| (&*rule.id, i)).collect();
+        // Many rules can share a keyword, so it is searched for only once.
+        let mut words: HashMap<&str, usize> = HashMap::new();
+        let mut keywords = Vec::new();
+        let mut keyword_rules: Vec<Vec<usize>> = Vec::new();
         let mut allowed_commits = Vec::new();
         let mut note_commits =
             |rule: Option<&Str>, lists: &[config::Allowlist]| {
@@ -340,10 +349,17 @@ impl Filter {
             };
         note_commits(None, &rules.allowlists);
         for (index, rule) in rules.rules.iter().enumerate() {
-            keyword_rules.extend(rule.keywords.iter().map(|_| index));
+            for word in rule.keywords.iter() {
+                let i = *words.entry(word).or_insert(keywords.len());
+                if i == keywords.len() {
+                    keywords.push(word);
+                    keyword_rules.push(Vec::new());
+                }
+                keyword_rules[i].push(index);
+            }
             note_commits(Some(&rule.id), &rule.allowlists);
         }
-        let keywords = word_automaton(rules.rules.iter().flat_map(|rule| rule.keywords.iter()));
+        let keywords = word_automaton(keywords.into_iter());
         let compiled = rules
             .rules
             .iter()
@@ -362,7 +378,7 @@ impl Filter {
                     .required
                     .iter()
                     .map(|required| Required {
-                        rule: index_of(&required.id).expect("the configuration was validated"),
+                        rule: *index.get(&*required.id).expect("the configuration was validated"),
                         within_lines: required.within_lines,
                         within_columns: required.within_columns,
                     })
@@ -391,12 +407,17 @@ impl Filter {
         deadline: &Deadline,
     ) -> Result<Vec<usize>, FindError> {
         let mut candidate: Vec<bool> = self.rules.iter().map(|rule| !rule.has_keywords).collect();
+        let mut seen = vec![false; self.keyword_rules.len()];
         for (count, word) in self.keywords.find_overlapping_iter(text).enumerate() {
             // Reading the clock costs more than finding a word.
             if count % 1000 == 0 {
                 deadline.check()?;
             }
-            candidate[self.keyword_rules[word.pattern()]] = true;
+            if !std::mem::replace(&mut seen[word.pattern()], true) {
+                for &rule in &self.keyword_rules[word.pattern()] {
+                    candidate[rule] = true;
+                }
+            }
         }
         Ok((0..candidate.len()).filter(|&index| candidate[index]).collect())
     }

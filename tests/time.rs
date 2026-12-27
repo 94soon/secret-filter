@@ -117,6 +117,9 @@ fn a_rule_file_is_read_within_two_seconds() {
     let keywords =
         |words: &str| format!("rules = [{{ id = 'a', regex = 'a', keywords = [{words}] }}]");
     let long_words: String = (0..21_000).map(|i| format!("'{i:045}',")).collect();
+    let letters: Vec<String> = ('a'..='t').map(|c| format!("'{c}'")).collect();
+    let with_letters = format!("regex = 'a'\nkeywords = [{}]", letters.join(","));
+    let same_keywords = rules(8_000, "a").replace("regex = 'a'", &with_letters);
     for (name, accepted, file) in [
         ("fields that are unknown", false, fields(80_000)),
         ("far too many of them", false, fields(300_000)),
@@ -130,6 +133,7 @@ fn a_rule_file_is_read_within_two_seconds() {
             false,
             format!("rules = [{{ regex = '{}' }}]", r"(?i)\pL".repeat(145_000)),
         ),
+        ("the same keywords in many rules", true, same_keywords),
         ("one keyword again and again", true, keywords(&"'a',".repeat(250_000))),
         ("many long keywords", true, keywords(&long_words)),
         ("one long keyword", true, keywords(&format!("'{}'", "ab".repeat(520_000)))),
@@ -175,9 +179,25 @@ fn the_search_of_a_single_rule_keeps_the_time_limit() {
     let file = |toml: &str| Filter::from_rule_file(&format!("version = 1\n{toml}")).unwrap();
     let rule = |regex: &str| format!("[[rules]]\nid = 'a'\nregex = '{regex}'\n");
     let letters = "[a-z]{1000}".repeat(10);
+    // Nearly all the work is between the bytes.
+    let nested = |open: &str, close: &str| {
+        format!("(?:{}a?b?{}){{1000}}[0-9]", open.repeat(50), close.repeat(50))
+    };
+    let groups = nested("(", ")");
     // It finds the whole text, so that an allowlist and a group have it all.
     let whole = rule("(?s).+");
     let filters = [
+        ("config, nested groups", config(&rule(&groups))),
+        ("config, nested options", config(&rule(&nested("(?:", ")?")))),
+        ("config, both", config(&rule(&nested("(", ")?")))),
+        (
+            "config, nested groups in an allowlist",
+            config(&format!("{whole}[[allowlists]]\nregexes = ['{groups}']")),
+        ),
+        (
+            "config, nested groups in the allowlist of a rule",
+            config(&format!("{whole}[[rules.allowlists]]\nregexes = ['{groups}']")),
+        ),
         ("config, limited", config(&rule(&format!("{letters}[0-9]")))),
         ("config, unlimited", config(&rule(&format!("{letters}.*[0-9]")))),
         ("config, every byte", config(&rule(r"(?s)a.{1000}b.*c.{1000}d"))),
