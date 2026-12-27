@@ -1,6 +1,6 @@
 {
   "name": "@94soon/secret-filter",
-  "version": "0.3.0",
+  "version": "0.2.0",
   "description": "Finds and masks secrets in text",
   "license": "MIT",
   "repository": {

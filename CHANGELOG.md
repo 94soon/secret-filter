@@ -1,9 +1,23 @@
 # Changelog
 
-Versions follow the rule in the [README](README.md#versions). The section of a
-version becomes the text of its release.
+A change adds its entry under "Unreleased", below a heading that says what kind it
+is: `### Breaking`, `### Improved` or `### Other`. The version follows from these
+headings by the rule in the [README](README.md#versions); nobody writes one here.
+The section of a version becomes the text of its release.
 
-## 0.3.0
+## Unreleased
+
+### Breaking
+
+- Fewer texts are masked by mistake: an image with a tag and a digest, more text
+  behind the port of `localhost` or an IP address, a regular expression with a
+  class such as `[:alnum:]` in an address, and a UUID in quotes under a name such
+  as `credentialsId`.
+- Masking a value between escaped quotes, as in code inside JSON, keeps the
+  backslash of the closing quote, so the JSON can still be read.
+- Code that builds a `Found` has to set its new field `origin`.
+
+### Improved
 
 - `Filter::with_configs` lays up to three configurations over each other, as
   gitleaks does with files that extend each other by `path`.
@@ -14,13 +28,6 @@ version becomes the text of its release.
   `filter.excludesPath(path)`.
 - `Found::origin` tells whether a rule comes from gitleaks, from this package or
   from the caller's configuration, or whether the caller asked for the value.
-  Code that builds a `Found` has to set it.
-- Fewer texts are masked by mistake: an image with a tag and a digest, more text
-  behind the port of `localhost` or an IP address, a regular expression with a
-  class such as `[:alnum:]` in an address, and a UUID in quotes under a name such
-  as `credentialsId`.
-- Masking a value between escaped quotes, as in code inside JSON, keeps the
-  backslash of the closing quote, so the JSON can still be read.
 
 ## 0.2.0
 
