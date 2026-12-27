@@ -136,8 +136,9 @@ No entry leads from 0.x to 1.0.0. A change that no user notices needs no entry.
 
 CI lists for each pull request which findings are new, lost, weaker (a smaller
 range or a less certain class) or moved compared with main. A lost or weaker one
-fails unless the pull request adds an entry under `### Breaking`. CI also fails
-when a pull request sets a version itself.
+fails unless the pull request adds an entry under `### Breaking`. Such an entry
+stays there until it is released, also when its change is taken back; its text may
+say so. CI also fails when a pull request sets a version itself.
 
 To release, merge the pull request of the branch `release-pr`. The workflow
 *Release PR* keeps it open while there are unreleased entries, and renews it with
@@ -149,8 +150,9 @@ the package, attests it, publishes the release with its tag, and copies the file
 GitHub Packages. Any other merge releases nothing.
 
 When a step fails, choose *Re-run failed jobs* in that run: it finishes what is
-missing, or says why it cannot. If the workflow itself needed a fix, start *Release*
-on main with the same version instead. Do this before the next release pull request
+missing, or says why it cannot. If a file in `.github/workflows` has changed on main
+since the merge, start *Release* on main with the same version instead: GitHub does
+not let the older run make the release any more. Do this before the next release pull request
 is merged. If the merge did not match the entries on main, because another one came
 in between, nothing is released: revert it, and the pull request comes again.
 

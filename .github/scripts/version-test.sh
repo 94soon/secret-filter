@@ -21,6 +21,7 @@ start() { # VERSION ENTRIES: commits a main with this version and these entries
     tee Cargo.lock > fuzz/Cargo.lock
   printf '{\n  "name": "@94soon/secret-filter",\n  "version": "%s",\n  "type": "module"\n}\n' "$1" > wasm/package.json
   printf '# Changelog\n\n## Unreleased\n%b\n## %s\n\n- Before.\n' "$2" "$1" > CHANGELOG.md
+  printf 'gitleaks 8.30.1\ntag = "v%s" }\nadd https://example.com/download/v%s/94soon-secret-filter-%s.tgz\n' "$1" "$1" "$1" > README.md
   echo code > code
   git add -A
   git commit -q --allow-empty -m main
@@ -67,25 +68,38 @@ start 0.2.3 '\n- Something.\n'
 expect fail "is not under" next
 start 0.2.3 "$other\n### Fixed\n\n- Something.\n"
 expect fail "is not under" next
+expect fail "is not under" prepare
 
 name="no heading for the entries"
 echo "# Changelog" > CHANGELOG.md
 expect fail "needs one heading" next
 
 name="breaking entries"
+start 0.2.3 "$other"
 start 0.2.3 "$breaking$other"
-expect pass "- A call is gone." breaking
+expect pass more breaking
+start 0.2.3 "${breaking/is gone/\n  went away}$other"
+expect pass "" breaking
+start 0.2.3 "$breaking- Another one is gone.\n$other"
+expect pass more breaking
+start 0.2.3 "$breaking$other- Another one is gone.\n"
+expect fail "stays there until it is released" breaking
 
 name="the merge of a release pull request"
 start 0.2.3 "$breaking$other"
 bash "$script" prepare
 merge
 expect pass 0.3.0 merged
+expect pass "" breaking
 expect pass "" next
 [ "$(cat Cargo.toml Cargo.lock fuzz/Cargo.lock wasm/package.json | grep -Ec '^version = "0.3.0"$|^  "version": "0.3.0",$')" = 4 ] ||
   { echo "FAILED: $name: a file has another version"; failed=1; }
-[ "$(git show --format= --name-only | xargs)" = "CHANGELOG.md Cargo.lock Cargo.toml fuzz/Cargo.lock wasm/package.json" ] ||
+[ "$(git show --format= --name-only | xargs)" = "CHANGELOG.md Cargo.lock Cargo.toml README.md fuzz/Cargo.lock wasm/package.json" ] ||
   { echo "FAILED: $name: other files changed"; failed=1; }
+[ "$(cat README.md)" = 'gitleaks 8.30.1
+tag = "v0.3.0" }
+add https://example.com/download/v0.3.0/94soon-secret-filter-0.3.0.tgz' ] ||
+  { echo "FAILED: $name: the README has $(cat README.md)"; failed=1; }
 [ "$(git diff HEAD^ -- CHANGELOG.md | grep '^[+-][^+-]')" = "+## 0.3.0" ] ||
   { echo "FAILED: $name: the changelog has another change"; failed=1; }
 
@@ -104,7 +118,7 @@ expect pass "" merged
 name="a release with something else in it"
 start 0.2.3 "$other"
 bash "$script" prepare
-echo "more code" > code
+chmod +x code
 merge
 expect fail "0.2.4 does not come from a release pull request alone" merged
 
