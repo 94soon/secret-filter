@@ -5,7 +5,9 @@ use libfuzzer_sys::fuzz_target;
 use secret_filter::{Filter, FindOptions};
 
 fuzz_target!(|toml: &str| {
-    if let Ok(filter) = Filter::with_config(toml) {
+    let layers: Vec<&str> = toml.split("\n---\n").collect();
+    for filter in [Filter::with_config(toml), Filter::with_configs(&layers)].into_iter().flatten() {
         let _ = filter.find(toml, &FindOptions::default());
+        let _ = filter.excludes_path("src");
     }
 });
