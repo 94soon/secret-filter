@@ -249,6 +249,10 @@ impl Filter {
     /// A finding has the origin [`Origin::RuleFile`]. Its `name` is the
     /// `description` of the rule, or the id of a rule without one.
     ///
+    /// How long a rule takes depends on its regular expression. Measure the rules
+    /// with [`Filter::time_rules`] before you accept a file. A regular expression
+    /// that is too large to compile shows there too, not in the error here.
+    ///
     /// [README]: https://github.com/94soon/secret-filter#rule-files
     ///
     /// # Errors

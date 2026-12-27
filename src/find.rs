@@ -8,7 +8,7 @@ use aho_corasick::{AhoCorasick, AhoCorasickKind};
 use memchr::{memchr, memchr_iter, memmem, memrchr};
 
 use crate::Filter;
-use crate::clock::Deadline;
+use crate::clock::{self, Deadline};
 use crate::config::{Class, Origin, Str, Target};
 use crate::decode::{self, Segment};
 use crate::filter::{Allowlist, Rule, exclude};
@@ -44,7 +44,9 @@ pub struct FindOptions<'a> {
     /// there. Leave this off for text whose author is not trusted.
     pub honor_allow_comments: bool,
     /// How long the search may take. The clock is read between two searches of
-    /// one rule, so a call can take a little longer than this.
+    /// one rule, so a call can take a little longer than this. With a slow rule of
+    /// the caller it can take much longer in a large text. Such rules show in
+    /// [`Filter::time_rules`].
     pub time_limit: Duration,
 }
 
@@ -133,6 +135,17 @@ impl fmt::Display for FindError {
 
 impl std::error::Error for FindError {}
 
+/// How long a text took with one rule. See [`Filter::time_rules`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RuleTime {
+    /// The id of the rule.
+    pub rule: Str,
+    /// The time of the search, also when it failed.
+    pub time: Duration,
+    /// Why the search did not finish, or `None` when it did.
+    pub error: Option<FindError>,
+}
+
 /// The rule of a [`Hit`]; `None` stands for a literal.
 type RuleIndex = Option<usize>;
 
@@ -150,6 +163,8 @@ struct Search<'a> {
     filter: &'a Filter,
     input: &'a [u8],
     options: &'a FindOptions<'a>,
+    /// The only rule to search with, whatever its words are.
+    only: Option<usize>,
     deadline: Deadline,
     literals: Option<AhoCorasick>,
     /// The segments of every decoding pass so far.
@@ -178,7 +193,67 @@ impl Filter {
         input: impl AsRef<[u8]>,
         options: &FindOptions,
     ) -> Result<Vec<Found>, FindError> {
-        let input = input.as_ref();
+        self.search(input.as_ref(), options, None)
+    }
+
+    /// Measures how long [`Filter::find`] takes with each rule alone.
+    ///
+    /// Use it to check a rule file before you accept it, and to name the rule that
+    /// is too slow or finds too much. Pass a text like those you will search, and
+    /// as long. The result has the order of the file.
+    ///
+    /// Each rule searches the text even if none of its keywords occurs there, so
+    /// that its cost shows. It gets the whole [`FindOptions::time_limit`] for
+    /// itself. [`FindOptions::literals`] are not searched.
+    ///
+    /// The first call on a filter includes the time to prepare the rules.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::time::Duration;
+    ///
+    /// use secret_filter::{Filter, FindOptions};
+    ///
+    /// let filter = Filter::from_rule_file(
+    ///     r"
+    ///     version = 1
+    ///     rules = [
+    ///       { id = 'customer-number', regex = '\bCUST-[0-9]{6}\b' },
+    ///       { id = 'too-large', regex = '(\pL{1000}){1000}' },
+    ///     ]
+    ///     ",
+    /// )?;
+    /// let text = "A text like those of the program. ".repeat(1200);
+    /// let times = filter.time_rules(&text, &FindOptions::default());
+    /// let refused: Vec<_> = times
+    ///     .iter()
+    ///     .filter(|item| item.error.is_some() || item.time > Duration::from_secs(1))
+    ///     .map(|item| &*item.rule)
+    ///     .collect();
+    /// assert_eq!(refused, ["too-large"]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn time_rules(&self, input: impl AsRef<[u8]>, options: &FindOptions) -> Vec<RuleTime> {
+        let options = FindOptions { literals: &[], ..*options };
+        let reported = self.rules.iter().enumerate().filter(|(_, rule)| !rule.skip_report);
+        reported
+            .map(|(index, rule)| {
+                let start = clock::now();
+                let result = self.search(input.as_ref(), &options, Some(index));
+                let time = clock::now().saturating_sub(start);
+                RuleTime { rule: rule.id.clone(), time, error: result.err() }
+            })
+            .collect()
+    }
+
+    /// Searches with the rules whose words occur in the input, or with `only` one.
+    fn search(
+        &self,
+        input: &[u8],
+        options: &FindOptions,
+        only: Option<usize>,
+    ) -> Result<Vec<Found>, FindError> {
         if input.len() > MAX_INPUT_BYTES {
             return Err(FindError::InputTooLarge);
         }
@@ -200,6 +275,7 @@ impl Filter {
             filter: self,
             input,
             options,
+            only,
             deadline,
             literals,
             passes: Vec::new(),
@@ -240,7 +316,9 @@ impl Search<'_> {
             }
         }
         if use_rules {
-            for index in self.filter.candidates(text) {
+            let candidates =
+                self.only.map_or_else(|| self.filter.candidates(text), |index| vec![index]);
+            for index in candidates {
                 if !self.filter.rules[index].skip_report {
                     self.rule(index, text, hits)?;
                 }

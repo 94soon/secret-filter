@@ -49,6 +49,40 @@ fn long_words_that_repeat_themselves_are_prepared_fast() {
     assert_eq!(find(&stopword, "ticket-1234 ticket-5678", &[]), [(12, 23)]);
 }
 
+#[test]
+fn the_slow_rules_of_a_rule_file_are_named() {
+    let filter = Filter::from_rule_file(
+        r"
+        version = 1
+        rules = [
+          { id = 'quick', regex = 'CUST-[0-9]{6}', keywords = ['cust-'] },
+          { id = 'slow', regex = '([^a]{0,9}[a-z]{0,9}){90}#', keywords = ['cust-'] },
+          { id = 'wide', regex = '[a-z]' },
+          { id = 'large', regex = '(.{0,100}a){50}#' },
+        ]
+        ",
+    )
+    .unwrap();
+    // No keyword is in it, so that `find` would skip the first two rules.
+    let text = "the quick brown fox ".repeat(8_000);
+    let options = FindOptions { literals: &["fox"], ..Default::default() };
+    let times = filter.time_rules(&text, &options);
+    let errors: Vec<_> = times.iter().map(|item| (&*item.rule, item.error.clone())).collect();
+    let too_large = FindError::RuleTooLarge("large".into());
+    assert_eq!(
+        errors,
+        [
+            ("quick", None),
+            ("slow", None),
+            ("wide", Some(FindError::TooManyFindings)),
+            ("large", Some(too_large))
+        ]
+    );
+    assert!(times[1].time > 5 * times[0].time, "{times:?}");
+    // The largest regular expressions that a rule file can have take this long.
+    assert!(times[1].time < Duration::from_secs(2), "{times:?}");
+}
+
 /// Texts of 1 MB that give the search a lot to do.
 #[test]
 fn a_megabyte_takes_seconds_at_most() {

@@ -34,7 +34,7 @@ mod syntax;
 
 pub use config::{Class, ConfigError, Origin};
 pub use filter::{AllowedCommit, Filter};
-pub use find::{FindError, FindOptions, Found, MAX_FINDINGS, MAX_INPUT_BYTES};
+pub use find::{FindError, FindOptions, Found, MAX_FINDINGS, MAX_INPUT_BYTES, RuleTime};
 pub use rule_file::{RuleFileError, RuleFileIssue};
 
 /// Examples of rule files, with what [`Filter::from_rule_file`] answers and what
