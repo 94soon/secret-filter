@@ -184,6 +184,7 @@ fn the_search_of_a_single_rule_keeps_the_time_limit() {
         format!("(?:{}a?b?{}){{1000}}[0-9]", open.repeat(50), close.repeat(50))
     };
     let groups = nested("(", ")");
+    let unicode = r"(?:\pL{0,100})+";
     // It finds the whole text, so that an allowlist and a group have it all.
     let whole = rule("(?s).+");
     let filters = [
@@ -211,6 +212,15 @@ fn the_search_of_a_single_rule_keeps_the_time_limit() {
         (
             "file, allowlist",
             file(&format!("{whole}[[rules.allowlists]]\nregexes = ['.{{0,490}}#']")),
+        ),
+        ("config, Unicode class", config(&rule(unicode))),
+        (
+            "config, Unicode class in an allowlist",
+            config(&format!("{whole}[[allowlists]]\nregexes = ['{unicode}']")),
+        ),
+        (
+            "config, Unicode class in the allowlist of a rule",
+            config(&format!("{whole}[[rules.allowlists]]\nregexes = ['{unicode}']")),
         ),
     ];
     // Letters without a pattern, by a linear congruential generator.

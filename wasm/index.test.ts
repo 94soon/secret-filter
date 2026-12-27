@@ -199,11 +199,15 @@ test("keeps the time limit with one rule and with many", () => {
     (_, i) => `[[rules]]\nid = "${i}"\nregex = 'a.{0,480}${i}#'\nkeywords = ["a"]\n`,
   ).join("");
   const nested = (open: string, close: string) => `(?:${open.repeat(50)}a?b?${close.repeat(50)}){1000}[0-9]`;
+  const unicode = String.raw`(?:\pL{0,100})+`;
   const filters = [
     new Filter(`[[rules]]\nid = "a"\nregex = '${nested("(", ")")}'`),
     new Filter(`[[rules]]\nid = "a"\nregex = '${nested("(", ")?")}'`),
     new Filter(`[[rules]]\nid = "a"\nregex = '(?s).+'\n[[allowlists]]\nregexes = ['${nested("(", ")")}']`),
     new Filter(`[[rules]]\nid = "a"\nregex = '(?s).+'\n[[rules.allowlists]]\nregexes = ['${nested("(", ")")}']`),
+    new Filter(`[[rules]]\nid = "a"\nregex = '${unicode}'`),
+    new Filter(`[[rules]]\nid = "a"\nregex = '(?s).+'\n[[allowlists]]\nregexes = ['${unicode}']`),
+    new Filter(`[[rules]]\nid = "a"\nregex = '(?s).+'\n[[rules.allowlists]]\nregexes = ['${unicode}']`),
     new Filter({ ruleFile: `version = 1\n${manyRules}` }),
     new Filter(`[[rules]]\nid = "a"\nregex = '${letters}[0-9]'`),
     new Filter(`[[rules]]\nid = "a"\nregex = '${letters}.*[0-9]'`),

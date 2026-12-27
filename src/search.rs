@@ -27,6 +27,7 @@ use regex_automata::{Anchored, Input, MatchKind};
 use regex_syntax::ast::parse::Parser;
 use regex_syntax::hir::translate::TranslatorBuilder;
 use regex_syntax::hir::{Class, Hir, HirKind};
+use regex_syntax::utf8::Utf8Sequences;
 
 use crate::clock::Deadline;
 use crate::config::Str;
@@ -240,6 +241,12 @@ impl Parts {
             }
             HirKind::Class(Class::Unicode(class)) => {
                 let ranges = class.ranges().iter();
+                // The NFA has states of its own for each sequence of bytes that is not
+                // ASCII. A class such as `\pL` has hundreds. The few of `.` or `[^a]`
+                // take little time.
+                let wide = ranges.clone().filter(|range| !range.end().is_ascii());
+                let sequences = wide.flat_map(|r| Utf8Sequences::new(r.start(), r.end()));
+                self.all += times * sequences.skip(12).count() as i64;
                 self.add_class(ranges.map(|r| (r.start().into(), r.end().into())), times);
             }
             HirKind::Literal(literal) => {
