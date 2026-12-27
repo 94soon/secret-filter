@@ -7,6 +7,8 @@ The section of a version becomes the text of its release.
 
 ## Unreleased
 
+## 0.6.0
+
 ### Breaking
 
 - A configuration with a repetition above 1000, such as `[a-z]{1001}` or
