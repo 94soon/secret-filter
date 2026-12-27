@@ -7,6 +7,8 @@ The section of a version becomes the text of its release.
 
 ## Unreleased
 
+## 0.3.0
+
 ### Breaking
 
 - Fewer texts are masked by mistake: an image with a tag and a digest, a mail
