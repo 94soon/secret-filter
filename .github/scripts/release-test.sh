@@ -27,7 +27,7 @@ stop() { echo "$1" >&2; exit 1; }
 sha256() { sha256sum "$1" | cut -d' ' -f1; }
 case "$*" in
   *"/check-runs "*) answer "{\"check_runs\":[{\"app\":{\"slug\":\"github-actions\"},\"conclusion\":$(cat "$STATE/checks")}]}" "$@" ;;
-  *"/commits/heads/main "*) answer "{\"sha\":\"$(cat "$STATE/main")\"}" "$@" ;;
+  *"/contents/Cargo.toml?ref=main") echo "version = \"$(cat "$STATE/main")\"" ;;
   *"/commits/tags/v"*) answer "{\"sha\":\"$(cat "$STATE/tag")\"}" "$@" ;;
   *"/commits/v"*) answer '{"sha":"a branch with the name of the tag"}' "$@" ;;
   *"/releases/tags/v"*)
@@ -78,7 +78,10 @@ esac
 [ -f "$STATE/$file" ] || error E404
 jq -R . "$STATE/$file"
 NPM
-printf '#!/bin/sh\n' > "$work/bin/sleep"
+cat > "$work/bin/sleep" << 'SLEEP'
+#!/bin/sh
+[ ! -f "$STATE/checks-later" ] || mv "$STATE/checks-later" "$STATE/checks"
+SLEEP
 chmod +x "$work"/bin/*
 
 cd "$work/repository"
@@ -99,7 +102,7 @@ state() { # NAME [FILE=TEXT...]
   rm -rf "$STATE"
   mkdir "$STATE"
   echo '"success"' > "$STATE/checks"
-  echo commit-1 > "$STATE/main"
+  echo 0.1.0 > "$STATE/main"
   echo refs/heads/main > "$STATE/built-ref"
   for item in "$@"; do echo "${item#*=}" > "$STATE/${item%%=*}"; done
 }
@@ -143,7 +146,7 @@ state "only the release is there" publish-fails=
 expect pass "Released v0.1.0" release "$file"
 expect fail "npm error 503" package
 rm "$STATE/publish-fails"
-echo commit-2 > "$STATE/main"
+echo 0.2.0 > "$STATE/main"
 expect pass "Released v0.1.0" release "$file"
 GITHUB_SHA=commit-2 expect pass next=package plan
 GITHUB_REF=refs/heads/other expect fail "not main" plan
@@ -179,9 +182,9 @@ expect fail "without a release" plan
 state "a package without a release" package=sha512-other
 expect fail "without a release" plan
 
-state "main has moved" main=commit-2
-expect fail "not the latest commit of main" plan
-expect fail "not the latest commit of main" release "$file"
+state "main has the next version" main=0.2.0
+expect fail "main does not have the version" plan
+expect fail "main does not have the version" release "$file"
 nothing_published
 
 state "the checks" 'checks="failure"'
@@ -189,6 +192,8 @@ expect fail "CI has not passed" plan
 echo null > "$STATE/checks"
 expect fail "CI has not passed" plan
 DRY_RUN=true expect pass "would stop here" plan
+echo '"success"' > "$STATE/checks-later"
+expect pass next=build plan
 
 state "the version"
 GITHUB_REF=refs/heads/other expect fail "not main" plan

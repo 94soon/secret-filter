@@ -1,7 +1,11 @@
 # Changelog
 
-Versions follow the rule in the [README](README.md#versions). The section of a
-version becomes the text of its release.
+A change adds its entry under "Unreleased", below a heading that says what kind it
+is: `### Breaking`, `### Improved` or `### Other`. The version follows from these
+headings by the rule in the [README](README.md#versions); nobody writes one here.
+The section of a version becomes the text of its release.
+
+## Unreleased
 
 ## 0.2.0
 
