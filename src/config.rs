@@ -50,7 +50,8 @@ pub(crate) struct Rule {
     pub path: Option<Str>,
     pub entropy: f64,
     pub secret_group: usize,
-    /// Lowercase words, one of which has to occur in the text.
+    /// Words, one of which has to occur in the text. Their ASCII letters are
+    /// lowercase.
     pub keywords: List<Str>,
     pub allowlists: List<Allowlist>,
     pub required: List<Required>,
@@ -87,8 +88,8 @@ pub(crate) struct Required {
 
 /// The reason why a rule configuration was not accepted.
 ///
-/// The message names the rule and the problem. It does not quote a regular
-/// expression.
+/// The message names the rule or the line, and the problem. It does not quote a
+/// value of the configuration, except for the id of a rule.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConfigError(String);
 
@@ -242,10 +243,17 @@ fn parse(toml: &str) -> Result<File, ConfigError> {
             other => other,
         }
     }
-    // The full error text of the toml crate quotes the line it failed on.
-    let message = |e: toml::de::Error| ConfigError(e.message().to_owned());
-    let table: toml::Table = toml.parse().map_err(message)?;
-    lowercase_keys(table.into()).try_into().map_err(message)
+    // Most messages of the toml crate quote what they are about.
+    let table: toml::Table = toml.parse().map_err(|e: toml::de::Error| {
+        let before = toml.get(..e.span().map_or(0, |span| span.start)).unwrap_or_default();
+        ConfigError(format!("line {} is not valid TOML", before.matches('\n').count() + 1))
+    })?;
+    lowercase_keys(table.into()).try_into().map_err(|e: toml::de::Error| {
+        let message = e.message();
+        // These two quote only the names of fields.
+        let safe = ["unknown field", "missing field"].iter().any(|s| message.starts_with(s));
+        ConfigError(if safe { message } else { "a field has a value it cannot have" }.to_owned())
+    })
 }
 
 /// Joins the current `allowlists` and the older single `allowlist`.
@@ -281,7 +289,7 @@ impl Rule {
             class: file.class.unwrap_or(Class::Key),
             entropy: file.entropy,
             secret_group: file.secret_group,
-            keywords: strings(file.keywords, |word| word.to_lowercase()),
+            keywords: strings(file.keywords, |word| word.to_ascii_lowercase()),
             allowlists: Cow::Owned(allowlists),
             required: file
                 .required

@@ -1,3 +1,4 @@
+use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::fmt;
 use std::ops::Range;
@@ -24,14 +25,20 @@ const DECODE_PASSES: usize = 5;
 const ALLOW_COMMENT: &[u8] = b"gitleaks:allow";
 
 /// What [`Filter::find`] knows about the input besides its bytes.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 pub struct FindOptions<'a> {
     /// Where the text comes from, with `/` between folders. Some rules and
     /// allowlists apply to certain files only.
+    ///
+    /// As in gitleaks, an allowlist can exclude a path as a whole. No rule
+    /// searches the text then, only [`literals`](Self::literals) are found. Leave
+    /// the path out when its author is not trusted.
     pub path: Option<&'a str>,
     /// Values that are known to be secret, such as a token the caller holds.
-    /// They are found wherever they occur, also in encoded text, and no
-    /// allowlist or comment hides them.
+    ///
+    /// Every place where the input holds one of them exactly as given is found.
+    /// The decoded forms of the input are searched too. No path, allowlist or
+    /// comment hides a literal.
     pub literals: &'a [&'a str],
     /// Whether a `gitleaks:allow` comment on a line hides what rules find
     /// there. Leave this off for text whose author is not trusted.
@@ -50,6 +57,18 @@ impl Default for FindOptions<'_> {
             honor_allow_comments: false,
             time_limit: Duration::from_secs(10),
         }
+    }
+}
+
+/// Shows how many literals there are, but not the literals.
+impl fmt::Debug for FindOptions<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.debug_struct("FindOptions")
+            .field("path", &self.path)
+            .field("literals", &format_args!("{} values", self.literals.len()))
+            .field("honor_allow_comments", &self.honor_allow_comments)
+            .field("time_limit", &self.time_limit)
+            .finish()
     }
 }
 
@@ -131,13 +150,20 @@ struct Search<'a> {
     literals: Option<AhoCorasick>,
     /// The segments of every decoding pass so far.
     passes: Vec<Vec<Segment>>,
+    /// The places of the line breaks in the input.
+    newlines: OnceCell<Vec<usize>>,
 }
 
 impl Filter {
     /// Finds the secrets in `input`, in the order of their place.
     ///
     /// Results can overlap: two rules may recognize the same value.
-    /// [`Filter::mask`] merges them. The input does not have to be UTF-8.
+    /// [`Filter::mask`] merges them.
+    ///
+    /// The input does not have to be UTF-8. To mask bytes, turn them into a
+    /// string first, for example with [`String::from_utf8_lossy`], and pass that
+    /// same string to `find` and to `mask`. The places in the bytes and in the
+    /// string can differ.
     ///
     /// # Errors
     ///
@@ -168,6 +194,7 @@ impl Filter {
             deadline: Deadline::after(options.time_limit),
             literals,
             passes: Vec::new(),
+            newlines: OnceCell::new(),
         };
         let hits = search.run()?;
         search.report(hits)
@@ -240,20 +267,27 @@ impl Search<'_> {
             if found.is_empty() {
                 break;
             }
-            let others = self.matches(required.rule, text)?;
+            let others: Vec<_> = self
+                .matches(required.rule, text)?
+                .iter()
+                .map(|other| self.position(other.match_start))
+                .collect();
             let near = |limit: Option<usize>, a: usize, b: usize| {
                 limit.is_none_or(|limit| a.abs_diff(b) <= limit)
             };
             let mut kept = Vec::new();
             for hit in found {
-                self.deadline.check()?;
                 let at = self.position(hit.match_start);
-                if others.iter().any(|other| {
-                    let other = self.position(other.match_start);
-                    near(required.within_lines, at.0, other.0)
-                        && near(required.within_columns, at.1, other.1)
-                }) {
-                    kept.push(hit);
+                // Reading the clock costs more than comparing two places.
+                for others in others.chunks(1000) {
+                    self.deadline.check()?;
+                    if others.iter().any(|other| {
+                        near(required.within_lines, at.0, other.0)
+                            && near(required.within_columns, at.1, other.1)
+                    }) {
+                        kept.push(hit);
+                        break;
+                    }
                 }
             }
             found = kept;
@@ -393,15 +427,14 @@ impl Search<'_> {
 
     /// The line, counted from 0, and the column of a byte of the input.
     fn position(&self, at: usize) -> (usize, usize) {
-        let before = &self.input[..at];
-        let line_start = memrchr(b'\n', before).map_or(0, |i| i + 1);
-        (memchr_iter(b'\n', before).count(), at - line_start)
+        let newlines =
+            self.newlines.get_or_init(|| memchr_iter(b'\n', self.input).collect::<Vec<_>>());
+        let line = newlines.partition_point(|&newline| newline < at);
+        (line, at - line.checked_sub(1).map_or(0, |i| newlines[i] + 1))
     }
 
     fn report(&self, mut hits: Vec<Hit>) -> Result<Vec<Found>, FindError> {
-        let newlines: Vec<usize> =
-            if hits.is_empty() { Vec::new() } else { memchr_iter(b'\n', self.input).collect() };
-        let line = |at: usize| newlines.partition_point(|&newline| newline < at);
+        let line = |at: usize| self.position(at).0;
 
         self.drop_generic(&mut hits, line)?;
         hits.sort_by_key(|hit| (hit.range.start, hit.range.end, hit.rule));

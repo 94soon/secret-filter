@@ -95,6 +95,40 @@ fn a_configuration_reports_the_commits_it_excludes() {
 }
 
 #[test]
+fn a_configuration_error_does_not_quote_a_pattern() {
+    let message = |toml| Filter::with_config(toml).unwrap_err().to_string();
+    for toml in [
+        "[[allowlists]]\nregexes = 'ticket-[0-9]{4}'",
+        "[[rules]]\nid = 'a'\nregex = ['ticket-[0-9]{4}']",
+        "[[rules]]\nid = 'a'\nclass = 'ticket-[0-9]{4}'",
+        "[[rules]]\nregex = 'ticket-[0-9]{4}",
+        "[[rules]]\nid = 'a'\nregex = 'ticket-[0-9]{4}('",
+    ] {
+        assert!(!message(toml).contains("ticket"), "{}", message(toml));
+    }
+    assert!(message("[[rules]]\nid = 'a'\nregexp = 'b'").contains("unknown field `regexp`"));
+    assert!(message("\n[[rules]").contains("line 2"));
+}
+
+#[test]
+fn a_keyword_can_have_letters_beyond_ascii() {
+    let filter = with_rule(
+        "[[rules]]\nid = 'ticket'\nregex = '(?i)ключ-[0-9]{4}'\nkeywords = ['Ключ-', 'ticket-']",
+    );
+    for text in ["ключ-1234", "Ключ-1234", "КЛЮЧ-1234"] {
+        assert_eq!(filter.find(text, &FindOptions::default()).unwrap().len(), 1, "{text}");
+    }
+}
+
+#[test]
+fn options_do_not_show_the_literals() {
+    let options = FindOptions { literals: &["hunter2", "swordfish"], ..Default::default() };
+    let shown = format!("{options:?}");
+    assert!(shown.contains("literals: 2 values"), "{shown}");
+    assert!(!shown.contains("hunter2") && !shown.contains("swordfish"));
+}
+
+#[test]
 fn a_rule_can_need_another_one_nearby() {
     let filter = with_rule(
         r"
@@ -116,6 +150,18 @@ fn a_rule_can_need_another_one_nearby() {
     let count = |text| filter.find(text, &FindOptions::default()).unwrap().len();
     assert_eq!(count("left-1\nright-1"), 1);
     assert_eq!(count("left-1\n\nright-1"), 0);
+}
+
+#[test]
+fn mask_refuses_places_that_do_not_fit_without_quoting_the_text() {
+    let filter = Filter::builtin();
+    let found = find(URL, &FindOptions::default());
+    // The first text is too short, the other one has no character that starts there.
+    for text in ["hunter2", &"값".repeat(30)] {
+        let panic = std::panic::catch_unwind(|| filter.mask(text, &found, |_| "")).unwrap_err();
+        let message = panic.downcast_ref::<&str>().copied();
+        assert_eq!(message, Some("a finding does not fit the text"));
+    }
 }
 
 #[test]

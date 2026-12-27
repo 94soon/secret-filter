@@ -2,6 +2,34 @@ use std::time::{Duration, Instant};
 
 use secret_filter::{Filter, FindError, FindOptions};
 
+#[test]
+fn a_rule_that_needs_another_one_keeps_the_time_limit() {
+    let filter = Filter::with_config(
+        r"
+        [[rules]]
+        id = 'pair'
+        regex = 'left'
+        keywords = ['left']
+        [[rules.required]]
+        id = 'right'
+        withinLines = 1
+
+        [[rules]]
+        id = 'right'
+        regex = 'right'
+        keywords = ['right']
+        ",
+    )
+    .unwrap();
+    let text = "left\n".repeat(80_000) + &"\n".repeat(4_000_000) + &"right\n".repeat(80_000);
+    let options = FindOptions { time_limit: Duration::from_millis(500), ..Default::default() };
+    let start = Instant::now();
+    let result = filter.find(&text, &options);
+    let took = start.elapsed();
+    assert!(result == Err(FindError::TimeLimit) || took < options.time_limit, "{took:?}");
+    assert!(took < Duration::from_millis(1500), "{took:?}");
+}
+
 /// Texts of 1 MB that give the search a lot to do.
 #[test]
 fn a_megabyte_takes_seconds_at_most() {

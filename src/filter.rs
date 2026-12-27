@@ -209,7 +209,10 @@ impl Filter {
                     })
                     .collect(),
                 skip_report: rule.skip_report,
-                has_keywords: !rule.keywords.is_empty(),
+                // The search for keywords ignores the case of ASCII letters only.
+                // A rule with other letters is tried on every text.
+                has_keywords: !rule.keywords.is_empty()
+                    && rule.keywords.iter().all(|word| word.is_ascii()),
             })
             .collect();
         Filter {

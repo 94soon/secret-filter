@@ -8,10 +8,15 @@ impl Filter {
     /// `start` and `end` widened to the whole replaced range. Findings without a
     /// range in the text are skipped.
     ///
+    /// `text` has to be the string that [`Filter::find`] searched. With another
+    /// one, `mask` replaces the wrong places. To mask bytes, turn them into a
+    /// string first and pass that same string to both.
+    ///
     /// # Panics
     ///
-    /// Panics when a finding does not lie on character boundaries of `text`,
-    /// which happens when `found` belongs to another text.
+    /// Panics when a finding is outside of `text` or splits one of its characters.
+    /// The message does not quote the text. Not every text that differs from the
+    /// searched one leads to a panic.
     pub fn mask<R: AsRef<str>>(
         &self,
         text: &str,
@@ -38,6 +43,9 @@ impl Filter {
         let mut out = String::with_capacity(text.len());
         let mut copied = 0;
         for item in &merged {
+            // Slicing would quote the text in its panic message.
+            let fits = text.is_char_boundary(item.start) && text.is_char_boundary(item.end);
+            assert!(fits, "a finding does not fit the text");
             out.push_str(&text[copied..item.start]);
             out.push_str(replacement(item).as_ref());
             copied = item.end;
