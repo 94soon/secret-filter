@@ -21,6 +21,7 @@ start() { # VERSION ENTRIES: commits a main with this version and these entries
     tee Cargo.lock > fuzz/Cargo.lock
   printf '{\n  "name": "@94soon/secret-filter",\n  "version": "%s",\n  "type": "module"\n}\n' "$1" > wasm/package.json
   printf '# Changelog\n\n## Unreleased\n%b\n## %s\n\n- Before.\n' "$2" "$1" > CHANGELOG.md
+  printf 'gitleaks 8.30.1\ntag = "v%s" }\nadd https://example.com/download/v%s/94soon-secret-filter-%s.tgz\n' "$1" "$1" "$1" > README.md
   echo code > code
   git add -A
   git commit -q --allow-empty -m main
@@ -93,8 +94,12 @@ expect pass "" breaking
 expect pass "" next
 [ "$(cat Cargo.toml Cargo.lock fuzz/Cargo.lock wasm/package.json | grep -Ec '^version = "0.3.0"$|^  "version": "0.3.0",$')" = 4 ] ||
   { echo "FAILED: $name: a file has another version"; failed=1; }
-[ "$(git show --format= --name-only | xargs)" = "CHANGELOG.md Cargo.lock Cargo.toml fuzz/Cargo.lock wasm/package.json" ] ||
+[ "$(git show --format= --name-only | xargs)" = "CHANGELOG.md Cargo.lock Cargo.toml README.md fuzz/Cargo.lock wasm/package.json" ] ||
   { echo "FAILED: $name: other files changed"; failed=1; }
+[ "$(cat README.md)" = 'gitleaks 8.30.1
+tag = "v0.3.0" }
+add https://example.com/download/v0.3.0/94soon-secret-filter-0.3.0.tgz' ] ||
+  { echo "FAILED: $name: the README has $(cat README.md)"; failed=1; }
 [ "$(git diff HEAD^ -- CHANGELOG.md | grep '^[+-][^+-]')" = "+## 0.3.0" ] ||
   { echo "FAILED: $name: the changelog has another change"; failed=1; }
 
