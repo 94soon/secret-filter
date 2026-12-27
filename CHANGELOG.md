@@ -22,7 +22,8 @@ The section of a version becomes the text of its release.
 - The time limit also ends the search of a single rule.
 - The memory of a search no longer grows with the number of rules times the length of
   the text. A filter keeps prepared rules up to about 512 MiB, or 128 MiB for a rule
-  file.
+  file. With a configuration that needs more, later calls are slower than before,
+  because they prepare some rules again.
 - A rule file can have several thousand rules. It can have 1 MiB, and its regular
   expressions 400,000 parts together. The [limits](README.md#limits) for the number
   of rules, allowlists, keywords and stopwords are gone.

@@ -129,8 +129,10 @@ impl Filter {
     /// # Errors
     ///
     /// Fails for text that is not TOML, an unknown field, a regular expression
-    /// that does not parse, and `extend.path` or `extend.url`, because this crate
-    /// opens no files.
+    /// that does not parse or has a repetition above 1000, and `extend.path` or
+    /// `extend.url`, because this crate opens no files. It also fails when the copies
+    /// of allowlists for their `targetRules`, or those of a rule id for the commits of
+    /// its rules, need more than 64 MiB.
     ///
     /// # Examples
     ///
@@ -181,10 +183,11 @@ impl Filter {
     ///
     /// # Errors
     ///
-    /// Fails like [`Filter::with_config`], apart from `extend.path` and
-    /// `extend.url`. It also fails for more than three texts, which is as far as
-    /// gitleaks goes, for a text with both `extend.path` and `extend.useDefault`,
-    /// and for a rule that requires one which is not in the same text.
+    /// Fails like [`Filter::with_config`], also for a repetition above 1000 and
+    /// copies above 64 MiB, but not for `extend.path` and `extend.url`. It also
+    /// fails for more than three texts, which is as far as gitleaks goes, for a text
+    /// with both `extend.path` and `extend.useDefault`, and for a rule that requires
+    /// one which is not in the same text.
     ///
     /// # Examples
     ///

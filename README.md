@@ -259,10 +259,11 @@ top and is not measured. To see what a rule finds, search the sample with `find`
 
 The time limit also ends the search of a single rule. On an Apple M5 Max a call ended
 within about 0.4 seconds after its limit, in Rust and in WebAssembly, for texts up to
-1 MB with the slowest rules that we tried. Most of that is the time to prepare a very large
-regular expression, which cannot be stopped. An ordinary rule takes about 1 ms for 40 KB. A slow rule that matches often looks for a match many times, and a text with
-encoded parts is searched again after each decoding. Then `find` can take up to the
-time limit, even for 40 KB.
+1 MB with the slowest rules that we tried. Most of that is the time to prepare a very
+large regular expression, which cannot be stopped. An ordinary rule takes about 1 ms
+for 40 KB. A slow rule that matches often looks for a match many times, and a text
+with encoded parts is searched again after each decoding. Then `find` can take up to
+the time limit, even for 40 KB.
 
 ### Test your program
 
