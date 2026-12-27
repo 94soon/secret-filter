@@ -156,6 +156,95 @@ impl Filter {
         Ok(Filter::new(rules))
     }
 
+    /// Creates a filter from gitleaks configurations that are laid over each
+    /// other.
+    ///
+    /// The first text is the innermost one. Each later text changes what the ones
+    /// before it say, as a file does in gitleaks 8.30.1 with the file that its
+    /// `extend.path` names. The caller opens the files and decides the order, so
+    /// `extend.path` itself has no effect here.
+    ///
+    /// The result is that of gitleaks:
+    ///
+    /// - For a rule with the same id, a later text replaces the description, the
+    ///   regular expression, the path, the entropy and the group that it sets.
+    ///   Keywords and allowlists add up. `required` and `skipReport` stay those
+    ///   of the earlier text.
+    /// - `extend.disabledRules` removes rules of the texts before it.
+    /// - Allowlists for every rule add up. Those with `targetRules` count only in
+    ///   the last text.
+    /// - `extend.useDefault` puts the built-in rules of this crate below the first
+    ///   text. Without it there are no built-in rules, unlike with
+    ///   [`Filter::with_config`]. Like gitleaks, this ignores it in the first of
+    ///   three texts.
+    ///
+    /// Without any text, the filter has the built-in rules.
+    ///
+    /// # Errors
+    ///
+    /// Fails like [`Filter::with_config`], apart from `extend.path` and
+    /// `extend.url`. It also fails for more than three texts, which is as far as
+    /// gitleaks goes, for a text with both `extend.path` and `extend.useDefault`,
+    /// and for a rule that requires one which is not in the same text.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use secret_filter::{Filter, FindOptions};
+    ///
+    /// let base = r#"
+    ///     [[rules]]
+    ///     id = "ticket"
+    ///     regex = '''\bticket-[0-9]{4}\b'''
+    /// "#;
+    /// let user = r#"
+    ///     [extend]
+    ///     path = "base.toml"
+    ///
+    ///     [[rules]]
+    ///     id = "ticket"
+    ///     regex = '''\bticket-[0-9]{6}\b'''
+    /// "#;
+    /// let filter = Filter::with_configs(&[base, user])?;
+    /// let found = filter.find("ticket-1234 ticket-123456", &FindOptions::default())?;
+    /// assert_eq!((found.len(), found[0].start), (1, 12));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn with_configs(tomls: &[&str]) -> Result<Filter, ConfigError> {
+        if tomls.is_empty() {
+            return Ok(Filter::builtin());
+        }
+        Ok(Filter::new(Rules::layered(tomls, Filter::builtin_rules)?))
+    }
+
+    /// Whether the configuration excludes a file or a folder as a whole.
+    ///
+    /// This asks the allowlists that apply to every rule, as gitleaks does while
+    /// it walks through a folder. It does not go below a folder that is excluded.
+    /// Pass the path as the walk names it, with `/` between folders and none at
+    /// the end.
+    ///
+    /// An allowlist with `condition = "AND"` and something else beside the paths
+    /// excludes no path as a whole: whether it applies depends on the text.
+    /// [`Filter::find`] with [`FindOptions::path`](crate::FindOptions::path)
+    /// decides the same way.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the regular expression of an allowlist is too large to compile.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let filter = secret_filter::Filter::builtin();
+    /// assert!(filter.excludes_path("web/node_modules")?);
+    /// assert!(!filter.excludes_path("web/src")?);
+    /// # Ok::<(), secret_filter::FindError>(())
+    /// ```
+    pub fn excludes_path(&self, path: &str) -> Result<bool, FindError> {
+        Ok(!path.is_empty() && exclude(&self.allowlists, path, "allowlists")?)
+    }
+
     /// The commits that the configuration excludes.
     ///
     /// A text has no commit, so [`Filter::find`] does not use them. A caller that
@@ -232,6 +321,24 @@ impl Filter {
             candidate[self.keyword_rules[word.pattern()]] = true;
         }
         (0..candidate.len()).filter(|&index| candidate[index]).collect()
+    }
+}
+
+/// Whether one of the allowlists excludes the path, whatever the text says.
+pub(crate) fn exclude(lists: &[Allowlist], path: &str, owner: &str) -> Result<bool, FindError> {
+    for list in lists {
+        let only_path = list.regexes.is_none() && list.stopwords.is_none() && !list.has_commits;
+        if (!list.all || only_path) && list.has_path(path, owner)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+impl Allowlist {
+    pub fn has_path(&self, path: &str, owner: &str) -> Result<bool, FindError> {
+        let Some(pattern) = &self.paths else { return Ok(false) };
+        Ok(pattern.get(owner)?.is_match(path.as_bytes()))
     }
 }
 

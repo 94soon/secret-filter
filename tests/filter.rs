@@ -94,6 +94,52 @@ fn a_configuration_reports_the_commits_it_excludes() {
     assert_eq!((commit.rule.as_deref(), &*commit.commit), (None, "abcdef0"));
 }
 
+// `tools/layers.toml` compares more of this with gitleaks.
+#[test]
+fn configurations_are_laid_over_each_other() {
+    let ticket = "[[rules]]\nid = 'ticket'\nregex = 'ticket-[0-9]{4}'\n";
+    let over = "[extend]\npath = 'base.toml'\n";
+    let found = |tomls: &[&str]| -> Vec<String> {
+        let filter = Filter::with_configs(tomls).unwrap();
+        let found = filter.find(format!("ticket-1234 {URL}"), &FindOptions::default()).unwrap();
+        found.iter().map(|item| item.rule.to_string()).collect()
+    };
+    let default = format!("[extend]\nuseDefault = true\n{ticket}");
+    assert_eq!(found(&[]), ["url-login"]);
+    assert_eq!(found(&[ticket]), ["ticket"]);
+    assert_eq!(found(&[&default]), ["ticket", "url-login"]);
+    assert_eq!(found(&[&default, over]), ["ticket", "url-login"]);
+    assert_eq!(found(&[&default, over, over]), ["ticket"]);
+    let disabled = "[extend]\npath = 'base.toml'\ndisabledRules = ['ticket', 'url-login']";
+    assert!(found(&[&default, disabled]).is_empty());
+
+    let error = |tomls: &[&str]| Filter::with_configs(tomls).unwrap_err().to_string();
+    assert!(error(&[ticket, over, over, over]).contains("at most 3"));
+    assert!(error(&[ticket, "[[rules]"]).contains("text 2: line 1"));
+}
+
+#[test]
+fn an_allowlist_excludes_a_path_only_without_other_conditions() {
+    let excludes = |list: &str| {
+        let filter = with_rule(&format!("[[allowlists]]\npaths = ['^docs$']\n{list}"));
+        filter.excludes_path("docs").unwrap()
+    };
+    assert!(excludes(""));
+    assert!(excludes("stopwords = ['sample']"));
+    assert!(excludes("condition = 'AND'"));
+    for other in ["stopwords = ['sample']", "regexes = ['sample']", "commits = ['abcdef0']"] {
+        assert!(!excludes(&format!("condition = 'AND'\n{other}")), "{other}");
+    }
+
+    let filter = with_rule("[[allowlists]]\npaths = ['']\n[[allowlists]]\npaths = ['^$']");
+    assert!(!filter.excludes_path("").unwrap());
+    let filter = with_rule(
+        r"[[allowlists]]
+        paths = ['((\pL{1000}){1000}){1000}']",
+    );
+    assert_eq!(filter.excludes_path("a"), Err(FindError::RuleTooLarge("allowlists".into())));
+}
+
 #[test]
 fn a_password_in_an_address_has_a_limited_length() {
     let text = "https://localhost:8080,".to_owned() + &"me@example.com,".repeat(70_000);

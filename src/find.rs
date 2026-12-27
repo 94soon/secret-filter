@@ -11,7 +11,7 @@ use crate::Filter;
 use crate::clock::Deadline;
 use crate::config::{Class, Str, Target};
 use crate::decode::{self, Segment};
-use crate::filter::{Allowlist, Rule};
+use crate::filter::{Allowlist, Rule, exclude};
 
 /// The largest input of [`Filter::find`], in bytes.
 pub const MAX_INPUT_BYTES: usize = 32 << 20;
@@ -372,20 +372,11 @@ impl Search<'_> {
 
     /// Whether an allowlist excludes the path as a whole.
     fn path_allowed(&self, lists: &[Allowlist], owner: &str) -> Result<bool, FindError> {
-        for list in lists {
-            let only_path = list.regexes.is_none() && list.stopwords.is_none() && !list.has_commits;
-            if (!list.all || only_path) && self.path_matches(list, owner)? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
+        self.options.path.map_or(Ok(false), |path| exclude(lists, path, owner))
     }
 
     fn path_matches(&self, list: &Allowlist, owner: &str) -> Result<bool, FindError> {
-        let (Some(pattern), Some(path)) = (&list.paths, self.options.path) else {
-            return Ok(false);
-        };
-        Ok(pattern.get(owner)?.is_match(path.as_bytes()))
+        self.options.path.map_or(Ok(false), |path| list.has_path(path, owner))
     }
 
     /// Whether an allowlist excludes one match.
