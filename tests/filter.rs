@@ -168,7 +168,7 @@ fn mask_refuses_places_that_do_not_fit_without_quoting_the_text() {
     let filter = Filter::builtin();
     let found = find(&url(), &FindOptions::default());
     // The first text is too short, the other one has no character that starts there.
-    for text in ["short", &"값".repeat(30)] {
+    for text in ["short", &format!("a{}", "값".repeat(30))] {
         let panic = std::panic::catch_unwind(|| filter.mask(text, &found, |_| "")).unwrap_err();
         let message = panic.downcast_ref::<&str>().copied();
         assert_eq!(message, Some("a finding does not fit the text"));

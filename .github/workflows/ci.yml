@@ -169,7 +169,7 @@ jobs:
           mkdir -p fuzz/corpus/find fuzz/corpus/config
           cargo fuzz build -s none
           cargo run --release --locked -p secret-filter-tools -- unpack cases "$RUNNER_TEMP/cases"
-          cargo fuzz run -s none find fuzz/corpus/find "$RUNNER_TEMP/cases" ---max_total_time=60 -max_len=4096
+          cargo fuzz run -s none find fuzz/corpus/find "$RUNNER_TEMP/cases" -- -max_total_time=60 -max_len=4096
           cargo fuzz run -s none config fuzz/corpus/config rules -- -max_total_time=60 -max_len=20000
 
   time:
