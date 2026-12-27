@@ -12,6 +12,8 @@ version becomes the text of its release.
   beside the paths excludes none, while `gitleaks dir` 8.30.1 skips its paths.
 - Both are in the TypeScript package too: `new Filter([base, user])` and
   `filter.excludesPath(path)`.
+- Masking a value between escaped quotes, as in code inside JSON, keeps the
+  backslash of the closing quote, so the JSON can still be read.
 
 ## 0.2.0
 
