@@ -67,6 +67,8 @@ jobs:
         run: |
           bash .github/scripts/version-test.sh
           bash .github/scripts/release-test.sh
+      - name: Test when the gitleaks samples start over
+        run: bash scripts/gitleaks-samples-test.sh
       - name: Check the changelog and that only a release pull request sets a version
         run: |
           bash .github/scripts/version.sh next
