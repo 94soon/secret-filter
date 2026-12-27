@@ -27,6 +27,17 @@ The section of a version becomes the text of its release.
   `filter.timeRules(text)`.
 - `RULE_FILE_EXAMPLES`, or `@94soon/secret-filter/rule-file-examples.json`, has
   rule files with their answers for the tests of other programs.
+
+### Other
+
+- The TypeScript package reads a surrogate without its partner in a configuration,
+  an option or a finding as U+FFFD, as it does in a text. Before, it stopped with an
+  error of WebAssembly.
+
+## 0.4.0
+
+### Improved
+
 - The found range covers the whole value for every rule.
 - `fake("github-pat", seed())` makes a fake secret when a test runs, so that no file
   has to hold one. It works for all rules, in Rust with the crate
@@ -35,9 +46,6 @@ The section of a version becomes the text of its release.
 
 ### Other
 
-- The TypeScript package reads a surrogate without its partner in a configuration,
-  an option or a finding as U+FFFD, as it does in a text. Before, it stopped with an
-  error of WebAssembly.
 - The TypeScript package is on npm: `npm install @94soon/secret-filter` or
   `bun add @94soon/secret-filter`.
 
