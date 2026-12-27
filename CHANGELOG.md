@@ -7,6 +7,8 @@ The section of a version becomes the text of its release.
 
 ## Unreleased
 
+## 0.5.0
+
 ### Breaking
 
 - `Class` has the new value `Personal` and `Origin` the new value `RuleFile`
