@@ -1,6 +1,10 @@
 # Values that their shape gives away.
 
 [[case]]
+text = "https://deploy:«P@ssw0rd$1»@git.example.com/app.git"
+rules = { url-login = "key" }
+
+[[case]]
 text = "git clone https://deploy:«hunter2»@git.example.com/app.git"
 rules = { url-login = "key" }
 
