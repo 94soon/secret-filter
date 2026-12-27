@@ -38,17 +38,36 @@ fn an_unfinished_check_is_an_error() {
 
 #[test]
 fn a_rule_that_does_not_fit_in_memory_is_an_error() {
-    let filter = with_rule(
-        r"
-        [[rules]]
-        id = 'huge'
-        regex = '((\pL{1000}){1000}){1000}'
-        keywords = ['huge']
-        ",
-    );
+    let filter = with_rule(&format!(
+        "[[rules]]\nid = 'huge'\nregex = '{}'\nkeywords = ['huge']",
+        r"\pL{1000}".repeat(20)
+    ));
     let options = FindOptions::default();
     assert_eq!(filter.find("huge", &options), Err(FindError::RuleTooLarge("huge".into())));
     assert_eq!(filter.find("small", &options), Ok(vec![]));
+}
+
+#[test]
+fn a_repetition_has_the_limit_of_go() {
+    let read = |regex: &str| {
+        let rule = format!("[[rules]]\nid = 'a'\nregex = '''{regex}'''");
+        let list = format!("[[allowlists]]\nregexes = ['''{regex}''']");
+        let results = [rule, list].map(|config| Filter::with_config(&config).map(|_| ()));
+        assert_eq!(results[0].is_ok(), results[1].is_ok(), "{regex}");
+        results.into_iter().next().unwrap().map_err(|e| e.to_string())
+    };
+    for regex in
+        ["a{1000}", "a{1000}b{1000}", "(a{10}){100}", "(a{2,}){500}", "(a+){1000}", "(a{1000})*"]
+    {
+        assert_eq!(read(regex), Ok(()), "{regex}");
+    }
+    for regex in ["a{1001}", "a{0,1001}", "a{1001,}", "(a{10}b){101}", "(a{2,}|b){501}"] {
+        let message = read(regex).unwrap_err();
+        assert!(
+            message.ends_with("a repetition is larger than 1000, the limit of Go"),
+            "{message}"
+        );
+    }
 }
 
 #[test]
@@ -201,10 +220,7 @@ fn an_allowlist_excludes_a_path_only_without_other_conditions() {
 
     let filter = with_rule("[[allowlists]]\npaths = ['']\n[[allowlists]]\npaths = ['^$']");
     assert!(!filter.excludes_path("").unwrap());
-    let filter = with_rule(
-        r"[[allowlists]]
-        paths = ['((\pL{1000}){1000}){1000}']",
-    );
+    let filter = with_rule(&format!("[[allowlists]]\npaths = ['{}']", r"\pL{1000}".repeat(20)));
     assert_eq!(filter.excludes_path("a"), Err(FindError::RuleTooLarge("allowlists".into())));
 }
 

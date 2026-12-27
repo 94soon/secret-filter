@@ -243,18 +243,12 @@ rule above. An allowlist takes time only where its rule finds something. A searc
 with all rules can take the sum of the times. The search for the keywords comes on
 top and is not measured. To see what a rule finds, search the sample with `find`.
 
-A rule looks for one match after the other. The time limit is checked between them,
-but not while it looks for the next one. So the time to look for one match is also
-how far a call can pass its time limit. On an Apple M5 Max it was about:
-
-| Text | Ordinary rule | Slowest rule in Rust | Slowest rule in WebAssembly |
-|---|---|---|---|
-| 40 KB | 1 ms | 0.3 s | 0.5 s |
-| 1 MB | 4 ms | 5 s | 8 s |
-
-This is not the time of a whole `find`. A slow rule that matches often looks for a
-match many times, and a text with encoded parts is searched again after each
-decoding. Then `find` can take up to the time limit, even for 40 KB.
+The time limit also ends the search of a single rule. On an Apple M5 Max a call ended
+at most 0.1 seconds after its limit, in Rust and in WebAssembly, for texts of 100 KB
+and 1 MB with the slowest rules that we tried. An ordinary rule takes about 1 ms for
+40 KB. A slow rule that matches often looks for a match many times, and a text with
+encoded parts is searched again after each decoding. Then `find` can take up to the
+time limit, even for 40 KB.
 
 ### Test your program
 

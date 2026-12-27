@@ -43,11 +43,9 @@ pub struct FindOptions<'a> {
     /// Whether a `gitleaks:allow` comment on a line hides what rules find
     /// there. Leave this off for text whose author is not trusted.
     pub honor_allow_comments: bool,
-    /// How long the search may take. The clock is read between two searches of
-    /// one rule, so a call can take a little longer than this. With a slow rule of
-    /// the caller it can take much longer in a large text: the slowest rule that a
-    /// rule file can have goes on for some seconds in 1 MB. Such rules show in
-    /// [`Filter::time_rules`].
+    /// How long the search may take. The clock is read often, also while one rule
+    /// searches, so a call ends within about 0.3 seconds after this limit. Rules that
+    /// need much of it show in [`Filter::time_rules`].
     pub time_limit: Duration,
 }
 
@@ -402,7 +400,7 @@ impl Search<'_> {
         }
         if let Some(pattern) = &rule.path {
             let path = self.options.path.unwrap_or_default();
-            if !pattern.get(&rule.id)?.is_match(path.as_bytes()) {
+            if !pattern.get(&rule.id)?.is_match(path.as_bytes(), &self.deadline)? {
                 return Ok(hits);
             }
         }
@@ -419,12 +417,12 @@ impl Search<'_> {
             return Ok(hits);
         };
         let regex = pattern.get(&rule.id)?;
-        for found in regex.find_iter(text) {
-            self.deadline.check()?;
-            if !self.is_new(&found.range()) {
+        let mut matches = regex.matches(text);
+        while let Some(found) = matches.next(&self.deadline)? {
+            if !self.is_new(&found) {
                 continue;
             }
-            let matched = trim_newlines(text, found.range());
+            let matched = trim_newlines(text, found);
             let in_input = self.in_input(matched.clone());
             if self.options.honor_allow_comments
                 && memmem::find(line_of(self.input, &in_input), ALLOW_COMMENT).is_some()
@@ -434,15 +432,10 @@ impl Search<'_> {
             // gitleaks reads the groups from the match alone, without the text
             // around it. Patterns in its rule file rely on that.
             let mut secret = matched.clone();
-            if regex.captures_len() > 1 {
-                if let Some(groups) = regex.captures(&text[matched.clone()]) {
-                    let group = match rule.secret_group {
-                        0 => groups.iter().skip(1).flatten().find(|group| !group.is_empty()),
-                        n => groups.get(n).filter(|group| !group.is_empty()),
-                    };
-                    if let Some(group) = group {
-                        secret = matched.start + group.start()..matched.start + group.end();
-                    }
+            if regex.has_groups() {
+                let whole = &text[matched.clone()];
+                if let Some(group) = regex.group(whole, rule.secret_group, &self.deadline)? {
+                    secret = matched.start + group.start..matched.start + group.end;
                 }
             }
             let value = &text[secret.clone()];
@@ -471,11 +464,11 @@ impl Search<'_> {
 
     /// Whether an allowlist excludes the path as a whole.
     fn path_allowed(&self, lists: &[Allowlist], owner: &str) -> Result<bool, FindError> {
-        self.options.path.map_or(Ok(false), |path| exclude(lists, path, owner))
+        self.options.path.map_or(Ok(false), |path| exclude(lists, path, owner, &self.deadline))
     }
 
     fn path_matches(&self, list: &Allowlist, owner: &str) -> Result<bool, FindError> {
-        self.options.path.map_or(Ok(false), |path| list.has_path(path, owner))
+        self.options.path.map_or(Ok(false), |path| list.has_path(path, owner, &self.deadline))
     }
 
     /// Whether an allowlist excludes one match.
@@ -496,7 +489,7 @@ impl Search<'_> {
                     Target::Match => &text[matched.clone()],
                     Target::Line => line_of(text, matched),
                 };
-                Ok(pattern.get(owner)?.is_match(target))
+                pattern.get(owner)?.is_match(target, &self.deadline)
             };
             let stopword = || list.stopwords.as_ref().is_some_and(|words| words.is_match(secret));
             let allowed = if list.all {

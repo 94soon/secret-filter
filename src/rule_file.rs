@@ -77,8 +77,7 @@ const MAX_ISSUES: usize = 100;
 
 /// The largest regular expression, in [`parts`]. The time of a search and the
 /// memory grow with it. With no shape that was tried does the search for the next
-/// match take longer than half a second in 40 KB in WebAssembly. A call can pass its
-/// time limit by that much. It can search many times until then.
+/// match take longer than half a second in 40 KB in WebAssembly.
 const MAX_PARTS: usize = 500;
 
 /// The sum of the [`parts`] of all regular expressions in a file. It keeps the

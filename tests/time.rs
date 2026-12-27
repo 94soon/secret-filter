@@ -165,6 +165,50 @@ fn keywords_that_match_everywhere_keep_the_time_limit() {
     }
 }
 
+/// Each configuration or rule file needs far longer than the limit for one search.
+#[test]
+fn the_search_of_a_single_rule_keeps_the_time_limit() {
+    let config = |toml: &str| Filter::with_config(toml).unwrap();
+    let file = |toml: &str| Filter::from_rule_file(&format!("version = 1\n{toml}")).unwrap();
+    let rule = |regex: &str| format!("[[rules]]\nid = 'a'\nregex = '{regex}'\n");
+    let letters = "[a-z]{1000}".repeat(10);
+    // It finds the whole text, so that an allowlist and a group have it all.
+    let whole = rule("(?s).+");
+    let filters = [
+        ("config, limited", config(&rule(&format!("{letters}[0-9]")))),
+        ("config, unlimited", config(&rule(&format!("{letters}.*[0-9]")))),
+        ("config, every byte", config(&rule(r"(?s)a.{1000}b.*c.{1000}d"))),
+        ("config, group", config(&rule(r"(?s)((?:.{0,900}a){1,1}.{0,900}a.{0,900}a)*.*"))),
+        (
+            "config, allowlist",
+            config(&format!("{whole}[[allowlists]]\nregexes = ['{letters}[0-9]']")),
+        ),
+        ("file, limited", file(&rule(".{0,490}#"))),
+        ("file, unlimited", file(&rule(r"(?s)a.{0,480}b.*#"))),
+        (
+            "file, allowlist",
+            file(&format!("{whole}[[rules.allowlists]]\nregexes = ['.{{0,490}}#']")),
+        ),
+    ];
+    // Letters without a pattern, by a linear congruential generator.
+    let mut state = 1_u32;
+    let mut letter = || {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        if state >> 31 == 0 { 'a' } else { 'b' }
+    };
+    let text: String = (0..1_000_000).map(|_| letter()).collect();
+    let time_limit = Duration::from_millis(100);
+    for (name, filter) in &filters {
+        for text in [&text[..100_000], &text] {
+            let start = Instant::now();
+            let result = filter.find(text, &FindOptions { time_limit, ..Default::default() });
+            let took = start.elapsed();
+            println!("{took:>12.1?}  {name}, {} bytes: {:?}", text.len(), result.as_ref().err());
+            assert!(took < time_limit + A_SECOND / 2, "{name}, {} bytes: {took:?}", text.len());
+        }
+    }
+}
+
 /// Texts of 1 MB that give the search a lot to do.
 #[test]
 fn a_megabyte_takes_seconds_at_most() {

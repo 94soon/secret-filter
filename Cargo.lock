@@ -99,6 +99,7 @@ dependencies = [
  "aho-corasick",
  "memchr",
  "regex",
+ "regex-automata",
  "regex-syntax",
  "secret-filter-fake",
  "serde",

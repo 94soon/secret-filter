@@ -1,13 +1,14 @@
 use std::borrow::Cow;
 use std::sync::OnceLock;
+use std::time::Duration;
 
 use aho_corasick::{AhoCorasick, AhoCorasickBuilder, AhoCorasickKind};
-use regex::bytes::Regex;
 
 use crate::clock::Deadline;
 use crate::config::{self, Class, ConfigError, List, Origin, Rules, Str, Target};
 use crate::find::FindError;
 use crate::rule_file::{self, RuleFileError};
+use crate::search::Pattern;
 
 /// The largest compiled pattern of a rule file, in bytes. The reader refuses
 /// patterns long before they reach it, by their number of parts.
@@ -78,28 +79,6 @@ pub(crate) struct Allowlist {
     pub regexes: Option<Pattern>,
     pub stopwords: Option<Stopwords>,
     pub has_commits: bool,
-}
-
-/// A regular expression that is compiled when it is first used.
-#[derive(Debug)]
-pub(crate) struct Pattern {
-    source: Str,
-    /// The largest compiled size, in bytes.
-    size_limit: usize,
-    regex: OnceLock<Option<Regex>>,
-}
-
-impl Pattern {
-    fn new(source: Str, size_limit: usize) -> Pattern {
-        Pattern { source, size_limit, regex: OnceLock::new() }
-    }
-
-    pub fn get(&self, owner: &str) -> Result<&Regex, FindError> {
-        self.regex
-            .get_or_init(|| config::compile(&self.source, self.size_limit).ok())
-            .as_ref()
-            .ok_or_else(|| FindError::RuleTooLarge(owner.to_owned().into()))
-    }
 }
 
 /// Lowercase words that are searched for without regard to ASCII case.
@@ -321,7 +300,8 @@ impl Filter {
     /// # Ok::<(), secret_filter::FindError>(())
     /// ```
     pub fn excludes_path(&self, path: &str) -> Result<bool, FindError> {
-        Ok(!path.is_empty() && exclude(&self.allowlists, path, "allowlists")?)
+        let deadline = Deadline::after(Duration::MAX);
+        Ok(!path.is_empty() && exclude(&self.allowlists, path, "allowlists", &deadline)?)
     }
 
     /// The commits that the configuration excludes.
@@ -419,10 +399,15 @@ impl Filter {
 }
 
 /// Whether one of the allowlists excludes the path, whatever the text says.
-pub(crate) fn exclude(lists: &[Allowlist], path: &str, owner: &str) -> Result<bool, FindError> {
+pub(crate) fn exclude(
+    lists: &[Allowlist],
+    path: &str,
+    owner: &str,
+    deadline: &Deadline,
+) -> Result<bool, FindError> {
     for list in lists {
         let only_path = list.regexes.is_none() && list.stopwords.is_none() && !list.has_commits;
-        if (!list.all || only_path) && list.has_path(path, owner)? {
+        if (!list.all || only_path) && list.has_path(path, owner, deadline)? {
             return Ok(true);
         }
     }
@@ -430,9 +415,14 @@ pub(crate) fn exclude(lists: &[Allowlist], path: &str, owner: &str) -> Result<bo
 }
 
 impl Allowlist {
-    pub fn has_path(&self, path: &str, owner: &str) -> Result<bool, FindError> {
+    pub fn has_path(
+        &self,
+        path: &str,
+        owner: &str,
+        deadline: &Deadline,
+    ) -> Result<bool, FindError> {
         let Some(pattern) = &self.paths else { return Ok(false) };
-        Ok(pattern.get(owner)?.is_match(path.as_bytes()))
+        pattern.get(owner)?.is_match(path.as_bytes(), deadline)
     }
 }
 

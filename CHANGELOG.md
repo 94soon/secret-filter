@@ -13,6 +13,9 @@ The section of a version becomes the text of its release.
   (`"personal"` and `"rule-file"` in TypeScript). Code that lists all values has
   to handle them. Only a rule file leads to them, and what the built-in rules find
   stays the same.
+- A configuration with a repetition above 1000, such as `[a-z]{1001}` or
+  `(a{100}){11}`, is refused when it is read. Go has the same limit, so gitleaks
+  does not load such a configuration either.
 
 ### Improved
 
@@ -27,6 +30,7 @@ The section of a version becomes the text of its release.
   `filter.timeRules(text)`.
 - `RULE_FILE_EXAMPLES`, or `@94soon/secret-filter/rule-file-examples.json`, has
   rule files with their answers for the tests of other programs.
+- The time limit also ends the search of a single rule.
 
 ### Other
 

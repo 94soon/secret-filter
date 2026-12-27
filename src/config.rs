@@ -8,7 +8,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt;
 
-use regex_syntax::hir::Hir;
+use regex_syntax::hir::{Hir, HirKind};
 use serde::Deserialize;
 
 use crate::syntax;
@@ -556,11 +556,32 @@ fn pattern(sources: &[String], owner: &str) -> Result<Option<Str>, ConfigError> 
 pub(crate) fn translate(source: &str) -> Result<(String, Hir), String> {
     let source = syntax::from_go(source);
     match regex_syntax::ParserBuilder::new().utf8(false).build().parse(&source) {
+        Ok(hir) if repeats_more_than(&hir, MAX_REPEAT) => {
+            Err(format!("a repetition is larger than {MAX_REPEAT}, the limit of Go"))
+        }
         Ok(hir) => Ok((source, hir)),
         Err(regex_syntax::Error::Parse(e)) => Err(e.kind().to_string()),
         Err(regex_syntax::Error::Translate(e)) => Err(e.kind().to_string()),
         Err(_) => Err("unknown error".to_owned()),
     }
+}
+
+/// The largest repetition of a Go pattern. The numbers of repetitions inside each
+/// other are multiplied.
+const MAX_REPEAT: u32 = 1000;
+
+fn repeats_more_than(hir: &Hir, limit: u32) -> bool {
+    let limit = match hir.kind() {
+        HirKind::Repetition(repetition) => {
+            let times = repetition.max.unwrap_or(repetition.min);
+            if times > limit {
+                return true;
+            }
+            limit / times.max(1)
+        }
+        _ => limit,
+    };
+    hir.kind().subs().iter().any(|item| repeats_more_than(item, limit))
 }
 
 /// Joins translated patterns into one.
@@ -574,19 +595,6 @@ pub(crate) fn alternation(patterns: &[String]) -> Str {
 /// The largest compiled pattern of the built-in rules and of a configuration in
 /// the format of gitleaks, in bytes.
 pub(crate) const PATTERN_LIMIT: usize = 64 << 20;
-
-/// Compiles a translated pattern. The limits bound the memory of one rule. A search
-/// can fill its cache whatever the size of the pattern, so the cache of a rule file
-/// with many rules has to be small.
-pub(crate) fn compile(
-    pattern: &str,
-    size_limit: usize,
-) -> Result<regex::bytes::Regex, regex::Error> {
-    regex::bytes::RegexBuilder::new(pattern)
-        .size_limit(size_limit)
-        .dfa_size_limit(size_limit >> 5)
-        .build()
-}
 
 fn capture_groups(pattern: &str) -> usize {
     regex_syntax::ParserBuilder::new()

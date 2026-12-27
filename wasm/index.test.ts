@@ -192,6 +192,30 @@ describe("a rule file", () => {
   });
 });
 
+test("keeps the time limit in the search of a single rule", () => {
+  const letters = "[a-z]{1000}".repeat(10);
+  const filters = [
+    new Filter(`[[rules]]\nid = "a"\nregex = '${letters}[0-9]'`),
+    new Filter(`[[rules]]\nid = "a"\nregex = '${letters}.*[0-9]'`),
+    new Filter(`[[rules]]\nid = "a"\nregex = '(?s).+'\n[[allowlists]]\nregexes = ['${letters}[0-9]']`),
+    new Filter({ ruleFile: `version = 1\nrules = [{ id = "a", regex = '.{0,490}#' }]` }),
+    new Filter({ ruleFile: `version = 1\nrules = [{ id = "a", regex = '(?s)a.{0,480}b.*#' }]` }),
+  ];
+  let state = 1;
+  const letter = () => {
+    state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
+    return state >>> 31 ? "a" : "b";
+  };
+  const text = Array.from({ length: 1_000_000 }, letter).join("");
+  for (const filter of filters) {
+    for (const size of [100_000, 1_000_000]) {
+      const start = performance.now();
+      expect(codeOf(() => filter.find(text.slice(0, size), { timeLimitMs: 100 }))).toBe("TIME_LIMIT");
+      expect(performance.now() - start).toBeLessThan(600);
+    }
+  }
+});
+
 test("lays configurations over each other", () => {
   const base = "[[rules]]\nid = 'ticket'\nregex = 'ticket-[0-9]{4}'";
   const user = "[extend]\npath = 'base.toml'\n[[allowlists]]\npaths = ['^docs$']\n[[rules]]\nid = 'ticket'\nregex = 'ticket-[0-9]{6}'";
