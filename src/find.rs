@@ -603,10 +603,13 @@ fn trim_newlines(text: &[u8], mut range: Range<usize>) -> Range<usize> {
     range
 }
 
-/// The range without the backslash at its end, which belongs to a quote behind it.
-fn unescaped(text: &[u8], range: Range<usize>) -> Range<usize> {
-    let value = &text[range.clone()];
-    range.start..range.end - usize::from(value.ends_with(b"\\"))
+/// The range without the backslashes at its end, which belong to what is behind it,
+/// such as a quote.
+fn unescaped(text: &[u8], mut range: Range<usize>) -> Range<usize> {
+    while text[range.clone()].ends_with(b"\\") {
+        range.end -= 1;
+    }
+    range
 }
 
 /// The lines that hold `range`, without the last line break.

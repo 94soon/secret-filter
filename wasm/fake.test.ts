@@ -19,6 +19,21 @@ test("makes a value that masking takes away as a whole", () => {
   }
 });
 
+test("JSON in JSON in JSON stays JSON after masking", () => {
+  const filter = new Filter();
+  const wrap = (value: string) => JSON.stringify({ a: JSON.stringify({ b: JSON.stringify({ c: value }) }) });
+  const text = wrap(fake("jwt-base64").value);
+  const masked = filter.mask(text, filter.find(text), () => "***");
+  expect(JSON.parse(JSON.parse(JSON.parse(masked).a).b)).toEqual({ c: "***" });
+});
+
+test("JSON stays JSON when a backslash follows the value", () => {
+  const filter = new Filter();
+  const text = JSON.stringify({ a: `${fake("jwt-base64").value}\\` });
+  const masked = filter.mask(text, filter.find(text), () => "***");
+  expect(JSON.parse(masked)).toEqual({ a: "***\\" });
+});
+
 test("makes the same value for the same seed only", () => {
   expect(fake("github-pat")).toEqual(fake("github-pat", seed()));
   expect(fake("github-pat").value).not.toBe(fake("github-pat", seed() + 1).value);
