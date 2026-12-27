@@ -237,12 +237,14 @@ fn to_utf16(text: &str, found: &[Found]) -> Vec<Item> {
                 Class::Key => "key",
                 Class::Assigned => "assigned",
                 Class::Guess => "guess",
+                Class::Personal => "personal",
             }
             .to_owned(),
             origin: match item.origin {
                 Origin::Gitleaks => "gitleaks",
                 Origin::SecretFilter => "secret-filter",
                 Origin::Config => "config",
+                Origin::RuleFile => "rule-file",
                 Origin::Literal => "literal",
             }
             .to_owned(),
@@ -277,11 +279,13 @@ fn to_utf8(text: &str, items: Vec<Item>) -> Option<Vec<Found>> {
             let class = match item.class.as_str() {
                 "key" => Class::Key,
                 "assigned" => Class::Assigned,
+                "personal" => Class::Personal,
                 _ => Class::Guess,
             };
             let origin = match item.origin.as_str() {
                 "gitleaks" => Origin::Gitleaks,
                 "secret-filter" => Origin::SecretFilter,
+                "rule-file" => Origin::RuleFile,
                 "literal" => Origin::Literal,
                 _ => Origin::Config,
             };

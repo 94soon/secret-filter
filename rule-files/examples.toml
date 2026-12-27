@@ -1,0 +1,349 @@
+# Examples of rule files, with what a filter for each file has to answer. The
+# tests in Rust and in TypeScript read them, and so can the tests of a program
+# that uses rule files.
+#
+# An example has a `name` and the rule `file`, and either `issues` or `texts`:
+#
+# - `issues` is everything that is wrong with the file.
+# - `texts` are searched with the filter, one at a time and with `path` if there is
+#   one. `found` lists the findings in their order. `value` is the found part of the
+#   text. The origin is always that of a rule file.
+
+[[examples]]
+name = "personal data"
+file = '''
+version = 1
+
+[[rules]]
+id = "customer-number"
+description = "Customer number"
+regex = '\bCUST-[0-9]{6}\b'
+keywords = ["CUST-"]
+class = "personal"
+'''
+
+  [[examples.texts]]
+  text = """
+고객 번호는 CUST-123456 입니다.
+お客様番号 CUST-654321
+CUST-1234567 is too long.
+"""
+  found = [
+    { rule = "customer-number", name = "Customer number", class = "personal", value = "CUST-123456", line = 1 },
+    { rule = "customer-number", name = "Customer number", class = "personal", value = "CUST-654321", line = 2 },
+  ]
+
+  [[examples.texts]]
+  text = "Escapes are decoded: CUST%2D123456"
+  found = [
+    { rule = "customer-number", name = "Customer number", class = "personal", value = "CUST%2D123456", line = 1 },
+  ]
+
+[[examples]]
+name = "classes, and a rule without a description"
+file = '''
+version = 1
+rules = [
+  { id = "one", regex = 'one-[0-9]' },
+  { id = "two", regex = 'two-[0-9]', class = "key" },
+  { id = "three", regex = 'three-[0-9]', class = "assigned" },
+  { id = "four", regex = 'four-[0-9]', class = "guess" },
+]
+'''
+
+  [[examples.texts]]
+  text = "one-1 two-2 three-3 four-4"
+  found = [
+    { rule = "one", name = "one", class = "key", value = "one-1", line = 1 },
+    { rule = "two", name = "two", class = "key", value = "two-2", line = 1 },
+    { rule = "three", name = "three", class = "assigned", value = "three-3", line = 1 },
+    { rule = "four", name = "four", class = "guess", value = "four-4", line = 1 },
+  ]
+
+[[examples]]
+name = "groups"
+file = '''
+version = 1
+
+[[rules]]
+id = "first-group"
+regex = 'badge=([a-z]+)-([0-9]+)'
+
+[[rules]]
+id = "second-group"
+regex = 'staff=([a-z]+)-([0-9]+)'
+secretGroup = 2
+'''
+
+  [[examples.texts]]
+  text = "badge=blue-17 staff=blue-17"
+  found = [
+    { rule = "first-group", name = "first-group", class = "key", value = "blue", line = 1 },
+    { rule = "second-group", name = "second-group", class = "key", value = "17", line = 1 },
+  ]
+
+[[examples]]
+name = "keywords decide whether a rule is tried, in any case of their letters"
+file = '''
+version = 1
+
+[[rules]]
+id = "order"
+regex = '[A-Z]{2}-[0-9]{4}'
+keywords = ["Order", "invoice"]
+'''
+
+  [[examples.texts]]
+  text = "ORDER AB-1234"
+  found = [{ rule = "order", name = "order", class = "key", value = "AB-1234", line = 1 }]
+
+  [[examples.texts]]
+  text = "Flight AB-1234"
+  found = []
+
+[[examples]]
+name = "entropy has to be higher than the number"
+file = '''
+version = 1
+
+[[rules]]
+id = "code"
+regex = 'code-([a-z]{4})'
+entropy = 1
+'''
+
+  [[examples.texts]]
+  text = "code-aabb code-abcd"
+  found = [{ rule = "code", name = "code", class = "key", value = "abcd", line = 1 }]
+
+[[examples]]
+name = "an allowlist belongs to its rule"
+file = '''
+version = 1
+
+[[rules]]
+id = "ticket"
+regex = 'ticket-[0-9]{4}'
+
+  [[rules.allowlists]]
+  description = "Tickets of the documentation"
+  regexes = ['-0000$', '-9999$']
+  stopwords = ["1234"]
+
+  [[rules.allowlists]]
+  regexTarget = "line"
+  regexes = ['^Example:']
+
+  [[rules.allowlists]]
+  condition = "AND"
+  paths = ['^docs/']
+  stopwords = ["5678"]
+
+[[rules]]
+id = "same-shape"
+regex = 'ticket-[0-9]{4}'
+class = "guess"
+'''
+
+  [[examples.texts]]
+  text = "ticket-0000 ticket-1234 ticket-5678"
+  found = [
+    { rule = "same-shape", name = "same-shape", class = "guess", value = "ticket-0000", line = 1 },
+    { rule = "same-shape", name = "same-shape", class = "guess", value = "ticket-1234", line = 1 },
+    { rule = "ticket", name = "ticket", class = "key", value = "ticket-5678", line = 1 },
+    { rule = "same-shape", name = "same-shape", class = "guess", value = "ticket-5678", line = 1 },
+  ]
+
+  [[examples.texts]]
+  text = "Example: ticket-4321"
+  found = [
+    { rule = "same-shape", name = "same-shape", class = "guess", value = "ticket-4321", line = 1 },
+  ]
+
+  [[examples.texts]]
+  path = "docs/tickets.md"
+  text = "ticket-5678"
+  found = [
+    { rule = "same-shape", name = "same-shape", class = "guess", value = "ticket-5678", line = 1 },
+  ]
+
+[[examples]]
+name = "ids have no meaning: one is that of a built-in rule, one says generic"
+file = '''
+version = 1
+
+[[rules]]
+id = "url-login"
+regex = 'badge-[0-9]{4}'
+
+[[rules]]
+id = "generic-badge"
+regex = 'badge-[0-9]{4}'
+'''
+
+  [[examples.texts]]
+  text = "badge-1234"
+  found = [
+    { rule = "url-login", name = "url-login", class = "key", value = "badge-1234", line = 1 },
+    { rule = "generic-badge", name = "generic-badge", class = "key", value = "badge-1234", line = 1 },
+  ]
+
+[[examples]]
+name = "a file without rules"
+file = "version = 1"
+
+  [[examples.texts]]
+  text = "CUST-123456"
+  found = []
+
+[[examples]]
+name = "text that is not TOML"
+file = '''
+version = 1
+
+[[rules]]
+id = "customer-number
+regex = 'CUST-[0-9]{6}'
+regex = 'CUST-[0-9]{8}'
+'''
+issues = [
+  { line = 4, message = "invalid basic string, expected `\"`" },
+  { line = 6, message = "duplicate key" },
+]
+
+[[examples]]
+name = "fields that a rule file does not have"
+file = '''
+version = 1
+title = "Acme"
+
+[extend]
+useDefault = false
+disabledRules = ["url-login"]
+
+[[allowlists]]
+stopwords = ["sample"]
+
+[[rules]]
+id = "customer-number"
+regex = 'CUST-[0-9]{6}'
+path = '\.csv$'
+secretgroup = 1
+
+  [[rules.allowlists]]
+  targetRules = ["url-login"]
+  stopwords = ["sample"]
+  commits = ["abcdef0"]
+'''
+issues = [
+  { line = 2, message = "`title` is unknown, a rule file has version and rules" },
+  { line = 4, message = "`extend` is unknown, a rule file has version and rules" },
+  { line = 8, message = "`allowlists` is unknown, a rule file has version and rules" },
+  { line = 14, message = "`path` is unknown, a rule has id, description, regex, secretGroup, keywords, entropy, class and allowlists" },
+  { line = 15, message = "`secretgroup` is unknown, a rule has id, description, regex, secretGroup, keywords, entropy, class and allowlists" },
+  { line = 18, message = "`targetRules` is unknown, an allowlist has description, condition, regexTarget, regexes, stopwords and paths" },
+  { line = 20, message = "`commits` is unknown, an allowlist has description, condition, regexTarget, regexes, stopwords and paths" },
+]
+
+[[examples]]
+name = "fields that are missing"
+file = '''
+[[rules]]
+id = "customer-number"
+
+[[rules]]
+regex = 'CUST-[0-9]{6}'
+
+  [[rules.allowlists]]
+  description = "Numbers of the documentation"
+'''
+issues = [
+  { line = 1, message = "`version = 1` is missing" },
+  { line = 1, message = "the rule has no `regex`" },
+  { line = 4, message = "the rule has no `id`" },
+  { line = 7, message = "the allowlist has no `regexes`, `stopwords` or `paths`" },
+]
+
+[[examples]]
+name = "values that a field cannot have"
+file = '''
+version = 2
+
+[[rules]]
+id = "one"
+description = 1
+regex = 'one-([0-9])'
+secretGroup = 2
+keywords = "one"
+entropy = "high"
+class = "secret"
+
+[[rules]]
+id = "one"
+regex = ['two']
+secretGroup = -1
+keywords = [
+  "two",
+  "",
+]
+allowlists = [
+  "two",
+  { condition = "NOT", regexTarget = "text", stopwords = [] },
+]
+'''
+issues = [
+  { line = 1, message = "`version` has to be 1" },
+  { line = 5, message = "`description` has to be a string that is not empty" },
+  { line = 7, message = "`secretGroup` has to be at most 1, the number of groups in `regex`" },
+  { line = 8, message = "`keywords` has to be a list that is not empty" },
+  { line = 9, message = "`entropy` has to be a number, 0 or larger" },
+  { line = 10, message = "`class` has to be one of key, assigned, guess, personal" },
+  { line = 13, message = "the id `one` is also in line 4" },
+  { line = 14, message = "`regex` has to be a string that is not empty" },
+  { line = 15, message = "`secretGroup` has to be a whole number, 0 or larger" },
+  { line = 18, message = "an item of `keywords` has to be a string that is not empty" },
+  { line = 21, message = "an item of `allowlists` has to be a table" },
+  { line = 22, message = "`condition` has to be one of OR, AND" },
+  { line = 22, message = "`regexTarget` has to be one of secret, match, line" },
+  { line = 22, message = "`stopwords` has to be a list that is not empty" },
+]
+
+[[examples]]
+name = "regular expressions that are refused"
+file = '''
+version = 1
+
+[[rules]]
+id = "empty-text"
+regex = '[0-9]*'
+
+[[rules]]
+id = "only-a-boundary"
+regex = '\b'
+
+[[rules]]
+id = "lookahead"
+regex = 'CUST-(?=[0-9])'
+
+[[rules]]
+id = "backreference"
+regex = '([0-9])\1'
+
+[[rules]]
+id = "open-group"
+regex = 'CUST-([0-9]'
+
+  [[rules.allowlists]]
+  regexes = [
+    'CUST-0+',
+    'CUST-[0-9',
+  ]
+'''
+issues = [
+  { line = 5, message = "`regex` matches an empty text" },
+  { line = 9, message = "`regex` matches an empty text" },
+  { line = 13, message = "`regex` does not parse: look-around, including look-ahead and look-behind, is not supported" },
+  { line = 17, message = "`regex` does not parse: backreferences are not supported" },
+  { line = 21, message = "`regex` does not parse: unclosed group" },
+  { line = 26, message = "an item of `regexes` does not parse: unclosed character class" },
+]

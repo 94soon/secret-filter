@@ -10,4 +10,7 @@ fuzz_target!(|toml: &str| {
         let _ = filter.find(toml, &FindOptions::default());
         let _ = filter.excludes_path("src");
     }
+    if let Ok(filter) = Filter::from_rule_file(&format!("version = 1\n{toml}")) {
+        let _ = filter.find(toml, &FindOptions::default());
+    }
 });

@@ -79,7 +79,7 @@ fn check_patterns(rules: &Rules) {
     }
     for (owner, sources) in patterns {
         for source in sources {
-            if let Err(e) = config::compile(&source) {
+            if let Err(e) = config::compile(&source, config::PATTERN_LIMIT) {
                 panic!("{owner}: {e}");
             }
         }

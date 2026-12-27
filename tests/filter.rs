@@ -224,6 +224,37 @@ fn a_value_keeps_the_origins_of_all_its_rules() {
 }
 
 #[test]
+fn a_rule_file_does_not_change_what_the_built_in_rules_find() {
+    let builtin = Filter::builtin();
+    let options = FindOptions::default();
+    let password = hex(&mut 1, 12);
+    let text = format!("https://deploy:{password}@git.example.com/app.git");
+    let before = builtin.find(&text, &options).unwrap();
+    assert_eq!(before[0].rule, "url-login");
+    let company = |rule: &str| {
+        Filter::from_rule_file(&format!("version = 1\n[[rules]]\nid = 'url-login'\n{rule}"))
+            .unwrap()
+            .find(&text, &options)
+    };
+    let mask = |more: Vec<Found>| {
+        let found = [before.clone(), more].concat();
+        builtin.mask(&text, &found, |item| format!("<{:?}>", item.class))
+    };
+
+    let same_place = company("class = 'personal'\nregex = 'y:([0-9a-f]+)'").unwrap();
+    assert_eq!((same_place[0].start, same_place[0].end), (before[0].start, before[0].end));
+    assert_eq!(mask(same_place), text.replace(&password, "<Key>"));
+    let whole_text = company("regex = '.+'\nclass = 'personal'").unwrap();
+    assert_eq!(mask(whole_text), "<Key>");
+
+    // The caller has the findings of the built-in rules when the other call fails.
+    let too_large = company(r"regex = '(\pL{1000}){1000}'");
+    assert_eq!(too_large, Err(FindError::RuleTooLarge("url-login".into())));
+    let too_many = Filter::from_rule_file("version = 1\n[[rules]]\nid = 'a'\nregex = '.'").unwrap();
+    assert_eq!(too_many.find("a".repeat(200_000), &options), Err(FindError::TooManyFindings));
+}
+
+#[test]
 fn only_mail_addresses_are_left_behind_a_port() {
     let filter = Filter::builtin();
     let find = |text: &str| filter.find(text, &FindOptions::default()).unwrap();

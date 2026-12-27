@@ -462,14 +462,17 @@ impl Search<'_> {
 
     /// Drops what a generic rule found when a specific rule found the same value
     /// on the same line. A rule of this crate drops only what its own generic
-    /// rules found, so that the origins of a value stay complete.
+    /// rules found, so that the origins of a value stay complete. In a rule file
+    /// the id of a rule has no such meaning.
     fn drop_generic(
         &self,
         hits: &mut Vec<Hit>,
         line: impl Fn(usize) -> usize,
     ) -> Result<(), FindError> {
         let rule = |hit: &Hit| hit.rule.map(|index| &self.filter.rules[index]);
-        let is_generic = |rule: &Rule| rule.id.to_lowercase().contains("generic");
+        let is_generic = |rule: &Rule| {
+            rule.origin != Origin::RuleFile && rule.id.to_lowercase().contains("generic")
+        };
         if !hits.iter().filter_map(rule).any(is_generic) {
             return Ok(());
         }
