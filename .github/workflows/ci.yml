@@ -31,11 +31,19 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The version is compared with the one of the first parent.
+          fetch-depth: 2
           persist-credentials: false
       - name: Check the hash of the gitleaks rules
         run: echo "$(sed -n 's/^sha256=//p' rules/gitleaks.version)  rules/gitleaks.toml" | sha256sum -c -
       - name: Test the steps of the release workflow
-        run: bash .github/scripts/release-test.sh
+        run: |
+          bash .github/scripts/version-test.sh
+          bash .github/scripts/release-test.sh
+      - name: Check the changelog and that only a release pull request sets a version
+        run: |
+          bash .github/scripts/version.sh next
+          bash .github/scripts/version.sh merged
       - name: Install the toolchain of rust-toolchain.toml
         run: rustup toolchain install
       - run: cargo fmt --all --check
@@ -104,9 +112,11 @@ jobs:
           main="$RUNNER_TEMP/main"
           if [ -d "$main/tools" ]; then
             set -- "$@" "$main/target/release/secret-filter-tools"
-            # A major version may lose findings. Before 1.0.0, a minor one may.
-            major() { sed -n 's/^version = "\(0\.[0-9]*\|[1-9][0-9]*\)\..*/\1/p' "$1/Cargo.toml"; }
-            if [ "$(major .)" != "$(major "$main")" ]; then export LOST_IS_FINE=1; fi
+            # Findings may be lost with a new entry that makes the next version a major
+            # one. Before 1.0.0, a minor one.
+            if bash .github/scripts/version.sh breaking | grep -vxFf "$main/CHANGELOG.md"; then
+              export LOST_IS_FINE=1
+            fi
           fi
           sh scripts/compare.sh "$@" | tee -a "$GITHUB_STEP_SUMMARY"
 
