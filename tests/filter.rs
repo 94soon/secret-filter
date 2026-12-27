@@ -169,6 +169,34 @@ fn a_password_in_an_address_has_a_limited_length() {
     assert!(found.iter().all(|item| item.end - item.start < 300), "{found:?}");
 }
 
+/// `count` hexadecimal digits that follow from the seed (SplitMix64).
+fn hex(seed: &mut u64, count: usize) -> String {
+    let mut digits = String::new();
+    while digits.len() < count {
+        *seed = seed.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = *seed;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        digits += &format!("{:016x}", z ^ (z >> 31));
+    }
+    digits.truncate(count);
+    digits
+}
+
+#[test]
+fn a_digest_and_a_reference_id_are_not_found() {
+    for start in 0..200 {
+        let seed = &mut start.clone();
+        let digest = hex(seed, 64);
+        let id = [8, 4, 4, 4, 12].map(|count| hex(seed, count)).join("-");
+        for text in
+            [format!("docker://alpine:3.22@sha256:{digest}"), format!("`credentialsId: '{id}'`,")]
+        {
+            assert_eq!(find(&text, &FindOptions::default()), [], "seed {start}");
+        }
+    }
+}
+
 #[test]
 fn a_configuration_error_does_not_quote_a_pattern() {
     let message = |toml| Filter::with_config(toml).unwrap_err().to_string();

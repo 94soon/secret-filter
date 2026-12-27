@@ -10,16 +10,10 @@ text = "https://deploy:$GIT_PW@example.com/acme/api.git"
 text = "http://admin:{v}@api:8080/v1/items"
 
 [[case]]
-text = "docker://alpine:3.22@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-
-[[case]]
 text = "open http://localhost:3000&email=a@b or http://127.0.0.1:8080?to=a@b,c@d"
 
 [[case]]
 text = "sed -E 's#https://([[:alnum:]_]+)@github.com#https://github.com#'"
-
-[[case]]
-text = "`credentialsId: 'c13edd7a-6b82-25b2-9c4f-4c4fc44e175e'`,"
 
 [[case]]
 text = "GITHUB_TOKEN=$GITHUB_TOKEN"
