@@ -14,7 +14,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::ops::{Range, RangeInclusive};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock, Weak};
 
 use memchr::memchr_iter;
 use regex_automata::hybrid;
@@ -48,7 +48,7 @@ pub(crate) struct Pattern {
     source: Str,
     shelf: Arc<Shelf>,
     /// The way to `compiled` without a look at the shelf.
-    last: Mutex<Weak<Compiled>>,
+    last: RwLock<Weak<Compiled>>,
 }
 
 /// Compiled patterns, but not all: those of many rules would need gigabytes.
@@ -144,8 +144,9 @@ struct Compiled {
     /// How many of them a match can have.
     rare_count: usize,
     regex: OnceLock<Option<Regex>>,
-    /// The memory of finished searches with `regex`.
-    unused: Mutex<Vec<EngineMemory>>,
+    /// The memory of finished searches with `regex`, each at the [`place`] of its
+    /// thread. A search is slower with memory that another processor core has used.
+    unused: [Mutex<Vec<EngineMemory>>; 8],
     steps: OnceLock<Option<Steps>>,
     /// Whether it can need more memory than the shelf has counted.
     has_grown: AtomicBool,
@@ -153,19 +154,27 @@ struct Compiled {
     counted: AtomicUsize,
 }
 
+/// The place of this thread in [`Compiled::unused`].
+fn place() -> usize {
+    static THREADS: AtomicUsize = AtomicUsize::new(0);
+    thread_local!(static PLACE: usize = THREADS.fetch_add(1, Relaxed) % 8);
+    PLACE.with(|place| *place)
+}
+
 impl Pattern {
     pub fn new(source: Str, shelf: Arc<Shelf>) -> Pattern {
-        Pattern { source, shelf, last: Mutex::default() }
+        Pattern { source, shelf, last: RwLock::default() }
     }
 
     /// Prepares the pattern. `owner` is the rule that an error names.
     pub fn get<'p>(&'p self, owner: &'p str) -> Result<Searcher<'p>, FindError> {
-        let last = lock(&self.last).upgrade();
+        let last = self.last.read().unwrap_or_else(PoisonError::into_inner).upgrade();
         let compiled = match last {
             Some(compiled) => compiled,
             None => {
                 let compiled = self.shelf.get(&self.source).ok_or_else(|| too_large(owner))?;
-                *lock(&self.last) = Arc::downgrade(&compiled);
+                *self.last.write().unwrap_or_else(PoisonError::into_inner) =
+                    Arc::downgrade(&compiled);
                 compiled
             }
         };
@@ -187,7 +196,7 @@ impl Compiled {
             rare_count: rare.count(&hir),
             hir,
             regex: OnceLock::new(),
-            unused: Mutex::default(),
+            unused: Default::default(),
             steps: OnceLock::new(),
             has_grown: AtomicBool::new(true),
             counted: AtomicUsize::new(0),
@@ -198,7 +207,9 @@ impl Compiled {
     /// KB for a small pattern.
     fn bytes(&self) -> usize {
         let regex = self.regex.get().and_then(Option::as_ref).map_or(0, Regex::memory_usage);
-        let caches: usize = lock(&self.unused).iter().map(|(_, bytes)| bytes).sum();
+        let unused = self.unused.iter().map(lock);
+        let caches: usize =
+            unused.map(|unused| unused.iter().map(|(_, bytes)| bytes).sum::<usize>()).sum();
         let steps = self.steps.get().and_then(Option::as_ref).map_or(0, Steps::bytes);
         (32 << 10) + 64 * self.parts + regex + caches + steps
     }
@@ -405,7 +416,7 @@ impl Drop for Searcher<'_> {
             if bytes != before {
                 self.compiled.has_grown.store(true, Relaxed);
             }
-            lock(&self.compiled.unused).push((cache, bytes));
+            lock(&self.compiled.unused[place()]).push((cache, bytes));
         }
         self.pattern.shelf.count(&self.pattern.source, &self.compiled);
     }
@@ -497,7 +508,7 @@ impl Searcher<'_> {
     /// Runs a search of the engine.
     fn engine<T>(&self, run: impl FnOnce(&Regex, &mut meta::Cache) -> T) -> Result<T, FindError> {
         let regex = self.regex()?;
-        let unused = || lock(&self.compiled.unused).pop();
+        let unused = || lock(&self.compiled.unused[place()]).pop();
         let mut cache = self.cache.borrow_mut();
         let new = || unused().unwrap_or_else(|| (Box::new(regex.create_cache()), 0));
         Ok(run(regex, &mut cache.get_or_insert_with(new).0))
