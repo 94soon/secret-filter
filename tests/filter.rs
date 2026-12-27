@@ -426,6 +426,23 @@ fn a_rule_can_need_another_one_nearby() {
 }
 
 #[test]
+fn a_finding_does_not_split_a_character() {
+    let places = |regex: &str, text: &[u8]| -> Vec<_> {
+        let filter = with_rule(&format!("[[rules]]\nid = 'x'\nregex = '''{regex}'''"));
+        let found = filter.find(text, &FindOptions::default()).unwrap();
+        found.iter().filter(|item| *item.rule == *"x").map(|item| (item.start, item.end)).collect()
+    };
+    // The places that gitleaks 8.30.1 has for the empty matches.
+    assert_eq!(places("a*", "é".as_bytes()), [(0, 0), (2, 2)]);
+    assert_eq!(places("()", "éa한😀".as_bytes()), [(0, 0), (2, 2), (3, 3), (6, 6), (10, 10)]);
+    assert_eq!(places("(?-u:.)", "é한-".as_bytes()), [(0, 2), (2, 5), (5, 6)]);
+    assert_eq!(places(r"(?-u:\x9c)", "한".as_bytes()), [(0, 3)]);
+    assert_eq!(places(r"b(?-u:(.))", "b한".as_bytes()), [(1, 4)]);
+    // Bytes that are not UTF-8 are no characters.
+    assert_eq!(places("()", b"\xed\x95a\x80"), [(0, 0), (1, 1), (2, 2), (3, 3), (4, 4)]);
+}
+
+#[test]
 fn mask_refuses_places_that_do_not_fit_without_quoting_the_text() {
     let filter = Filter::builtin();
     let found = find(&url(), &FindOptions::default());

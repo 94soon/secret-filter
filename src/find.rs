@@ -93,7 +93,8 @@ pub struct Found {
     /// [`Filter::mask`] hands over only the most certain of those that overlap.
     pub origin: Origin,
     /// The first byte of the secret. For a value found by decoding, the first
-    /// byte of the whole encoded value.
+    /// byte of the whole encoded value. Neither `start` nor `end` is inside a UTF-8
+    /// character.
     pub start: usize,
     /// The byte after the secret. It equals `start` when the rule judged only
     /// [`FindOptions::path`], and when it matched nothing but line breaks.
@@ -439,6 +440,10 @@ impl Search<'_> {
         let regex = pattern.get(&rule.id)?;
         let mut matches = regex.matches(text);
         while let Some(found) = matches.next(&self.deadline)? {
+            // Go sees characters, so that gitleaks has no empty match inside of one.
+            if found.is_empty() && character_around(text, found.start).is_some() {
+                continue;
+            }
             if !self.is_new(&found) {
                 continue;
             }
@@ -471,11 +476,10 @@ impl Search<'_> {
                 rule: Some(index),
                 pass: self.passes.len(),
                 value: secret.clone(),
-                range: self.in_input(if rule.whole_match {
-                    unescaped(text, matched)
-                } else {
-                    secret
-                }),
+                range: self.in_input(whole_characters(
+                    text,
+                    if rule.whole_match { unescaped(text, matched) } else { secret },
+                )),
                 match_start: in_input.start,
             };
             self.push(&mut hits, hit)?;
@@ -630,6 +634,23 @@ fn trim_newlines(text: &[u8], mut range: Range<usize>) -> Range<usize> {
         range.end -= 1;
     }
     range
+}
+
+/// The character that begins before `at` and ends behind it, if there is one. Bytes that
+/// are not UTF-8 are no part of a character.
+fn character_around(text: &[u8], at: usize) -> Option<Range<usize>> {
+    let start = (at.saturating_sub(3)..at).rfind(|&i| text[i] & 0xc0 != 0x80)?;
+    let near = &text[start..text.len().min(start + 4)];
+    let end = start + near.utf8_chunks().next()?.valid().chars().next()?.len_utf8();
+    (at < end).then_some(start..end)
+}
+
+/// The range with all of the characters that it has a part of. A pattern with `(?-u:)`
+/// can match single bytes.
+fn whole_characters(text: &[u8], range: Range<usize>) -> Range<usize> {
+    let start = character_around(text, range.start).map_or(range.start, |c| c.start);
+    let end = character_around(text, range.end).map_or(range.end, |c| c.end);
+    start..end
 }
 
 /// The range without the backslashes at its end, which belong to what is behind it,

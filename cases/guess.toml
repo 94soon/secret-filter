@@ -23,3 +23,12 @@ rules = { guess = ["generic-named-value"] }
 [[case]]
 text = '''token_ref="{{ fake generic-joined-reference-id }}"rest'''
 rules = { guess = ["generic-joined-reference-id"] }
+
+# A branch or an action and its commit
+[[case]]
+text = "feat/deploy-token: {{ fake hex-key }}"
+rules = { guess = ["generic-api-key", "generic-named-value"] }
+
+[[case]]
+text = "TOKEN_ACTION_COMMIT={{ fake hex-key }}"
+rules = { guess = ["generic-api-key"] }

@@ -106,6 +106,15 @@ test("reads a surrogate without its partner as U+FFFD", () => {
   expect(filter.find("a \\ud83d b", { literals: ["\\ud83d"] })).toMatchObject([{ start: 2, end: 8 }]);
 });
 
+test("does not split a character", () => {
+  const empty = new Filter(["[[rules]]\nid = 'x'\nregex = 'a*'\n"]).find("é😀");
+  expect(empty.map(({ start, end }) => [start, end])).toEqual([[0, 0], [1, 1], [3, 3]]);
+  const bytes = new Filter({ ruleFile: "version = 1\n[[rules]]\nid = 'x'\nregex = '(?-u:.)'\n" });
+  const found = bytes.find("é한a");
+  expect(found.map(({ start, end }) => [start, end])).toEqual([[0, 1], [1, 2], [2, 3]]);
+  expect(bytes.mask("é한a", found, () => "*")).toBe("***");
+});
+
 test("takes a configuration", () => {
   const own = new Filter(`
     [[rules]]

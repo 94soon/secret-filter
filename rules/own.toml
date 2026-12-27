@@ -127,6 +127,37 @@ regex = '''(?i)[\w.-]*(?:passw(?:or)?d|passphrase|db[_-]?pass|secret|token|(?:se
 # The operators are rarer than the names, so the rule is prepared less often.
 keywords = ["??", "||", ") or "]
 
+# The length of a commit id or a SHA-256 makes up for a name that is less clear.
+[[rules]]
+id = "assigned-hex"
+class = "assigned"
+description = "Long hexadecimal value of a secret name in a path or with more words"
+regex = '''(?i)(?:(?:^|[^\w./:-])[\w./:-]*/[\w.-]*(?:passw(?:or)?d|passphrase|db[_-]?pass|secret|token|(?:secret|session|api|access|private|signing|encryption)[_-]?key|credential|bearer|webhook|[_-](?:pat|pwd)):[ \t]*|[\w.-]*(?:passw(?:or)?d|passphrase|db[_-]?pass|secret|token|(?:secret|session|api|access|private|signing|encryption)[_-]?key|credential|bearer|webhook|[_-](?:pat|pwd))(?:[_-][a-z0-9]+)+["'`]?[ \t]*=[ \t]*["'`]?)(?-i:([0-9a-f]{40}|[0-9a-f]{64}|[0-9A-F]{40}|[0-9A-F]{64}))(?:[^\w-]|$)'''
+keywords = ["passw", "passphrase", "dbpass", "db_pass", "db-pass", "secret", "token", "sessionkey", "session_key", "session-key", "apikey", "api_key", "api-key", "accesskey", "access_key", "access-key", "privatekey", "private_key", "private-key", "signingkey", "signing_key", "signing-key", "encryptionkey", "encryption_key", "encryption-key", "credential", "bearer", "webhook", "_pat", "-pat", "_pwd", "-pwd"]
+
+  [[rules.allowlists]]
+  regexTarget = "match"
+  regexes = [
+    # a branch and its commit: feat/deploy-token: <commit id>
+    '''(?i)^[^\w./:-]?(?:origin/)?(?:build|chore|ci|docs|feat|feature|fix|bugfix|hotfix|perf|refactor|release|revert|style|test)/[a-z0-9.-]+:[ \t]+[0-9a-f]+[^\w-]?$''',
+    # TOKEN_ACTION_COMMIT=<commit id>
+    '''(?i)[_-](?:commit|rev|revision|oid|etag|md5|sha[0-9]*|sha[0-9]*sums?|sums?|checksums?|digest|fingerprint|thumbprint)["'`]?[ \t]*=''',
+  ]
+
+[[rules]]
+id = "assigned-short-name"
+class = "assigned"
+description = "UUID of the name key, or long random value behind the name api"
+# A quoted name is left out: "key": "<uuid>" is mostly the id of a record. The name
+# api can also be the host in an address: http://api:8080/v1/<value>.
+regex = '''(?:(?i:(?m:^)|[{(,;])[ \t]*(?i:(?:[\w-]+\.)*key[ \t]*[:=][ \t]*["'`]?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}))|(?:\bhttps?://(?:[\w-]+\.)*api:[0-9]{2,5}/(?:[\w.-]+/)*|(?:^|[^\w./-])(?:[Aa]pi|API)[ \t]*[:=][ \t]*["'`]?)([0-9A-Za-z]{32,64}))(?:[^\w./-]|$)'''
+entropy = 3.5
+keywords = ["key:", "key=", "key =", "api:", "api=", "api ="]
+
+  # words
+  [[rules.allowlists]]
+  regexes = ['''^[A-Za-z]+$''']
+
 # ---- Guess ----
 
 # The first branch is for a name that stands in quotes together with its colon,
@@ -315,5 +346,10 @@ targetRules = ["assigned-value"]
 regexTarget = "line"
 regexes = [
   '''^(?:[^\s:]+:[0-9]+:)?[ \t]*(?:export[ \t]+)?(?:const|let|var)[ \t]+\w+[ \t]*=[ \t]*[A-Za-z_$]+(?:\.[A-Za-z_$]+)*;\r?$''',
+  # let authToken = session.value
+  '''^(?:[^\s:]+:[0-9]+:)?[ \t]*(?:export[ \t]+)?(?:const|let|var)[ \t]+\w+[ \t]*=[ \t]*[A-Za-z_$]+(?:\.[A-Za-z_$]+)+\r?$''',
+  # const wantsToken = kind === "api". Behind the operator there is no other
+  # name with a value.
+  '''^(?:[^\s:]+:[0-9]+:)?[ \t]*(?:(?:export[ \t]+)?(?:const|let|var)[ \t]+\w+[ \t]*=[ \t]*[A-Za-z_$]+(?:\.[A-Za-z_$]+)*[ \t]+(?:[!=]==?|[<>]=?)|[A-Za-z_$][\w.$]*[ \t]+=[ \t]+[A-Za-z_$]+(?:\.[A-Za-z_$]+)*[ \t]+[!=]==)[ \t](?:[^=:]|[!=]==|[<>]=)*(?:\?(?:[^=:]|[!=]==|[<>]=)*:(?:[^=:]|[!=]==|[<>]=)*)?$''',
   '''(?i)^[ \t]*(?:password=password|passphrase=passphrase|secret=secret|token=token|credentials?=credentials?|api_key=api_key),?\r?$''',
 ]
