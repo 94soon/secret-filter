@@ -208,7 +208,8 @@ stay far below them.
 | Rules and allowlists together | 300 |
 | One regular expression | 500 parts |
 | All regular expressions together | 20,000 parts |
-| Issues that an error lists | 100 |
+
+An error lists the first 100 issues at most.
 
 The parts of a regular expression are its characters, classes and assertions, with
 every repetition written out: `\bacme_[0-9a-z]{32}\b` has 39. A Unicode class such
