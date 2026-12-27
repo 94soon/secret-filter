@@ -151,7 +151,9 @@ pub fn seed() -> u32 {
         LazyLock::new(|| RandomState::new().build_hasher().finish() as u32 >> 1);
 
     if let Some(given) = std::env::var_os("FAKE_SEED") {
-        let given = given.to_str().and_then(|given| given.parse().ok());
+        // `parse` alone takes a plus sign too.
+        let digits = given.to_str().filter(|given| given.bytes().all(|b| b.is_ascii_digit()));
+        let given = digits.and_then(|digits| digits.parse().ok());
         return given.expect("FAKE_SEED has to be a number from 0 to 4294967295");
     }
     eprintln!("Set FAKE_SEED={} to get the same fake secrets again.", *NEW);
