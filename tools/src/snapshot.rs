@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Result, files};
 
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 struct Place {
     file: String,
     start: usize,
@@ -24,6 +24,17 @@ impl Place {
         // A finding about the path alone is empty. It counts as one byte.
         let end = |place: &Place| place.end.max(place.start + 1);
         self.file == other.file && self.start < end(other) && other.start < end(self)
+    }
+
+    /// Whether `other` has the whole range of this place in a class that is at
+    /// least as certain.
+    fn is_kept_by(&self, other: &Place) -> bool {
+        let certainty =
+            |place: &Place| ["Guess", "Assigned", "Key"].iter().position(|c| *c == place.class);
+        self.overlaps(other)
+            && other.start <= self.start
+            && self.end <= other.end
+            && certainty(self) <= certainty(other)
     }
 }
 
@@ -47,25 +58,46 @@ pub fn write(filter: &Filter, folder: &str) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// Prints as Markdown what differs, and fails when a place is no longer found.
+#[derive(Debug, Default)]
+struct Changes<'a> {
+    new: Vec<&'a Place>,
+    /// Places where nothing is found any more.
+    lost: Vec<&'a Place>,
+    /// Places of which only a part is found, or in a less certain class.
+    weaker: Vec<&'a Place>,
+    moved: Vec<&'a Place>,
+}
+
+fn changes<'a>(old: &'a BTreeSet<Place>, new: &'a BTreeSet<Place>) -> Changes<'a> {
+    let mut changes = Changes::default();
+    for place in old.difference(new) {
+        if new.iter().any(|other| place.is_kept_by(other)) {
+            changes.moved.push(place);
+        } else if new.iter().any(|other| place.overlaps(other)) {
+            changes.weaker.push(place);
+        } else {
+            changes.lost.push(place);
+        }
+    }
+    changes.new = new
+        .difference(old)
+        .filter(|place| !old.iter().any(|other| place.overlaps(other)))
+        .collect();
+    changes
+}
+
+/// Prints as Markdown what differs, and fails when a place is lost or weaker.
 pub fn compare(old: &str, new: &str) -> Result<ExitCode> {
     let (old, new) = (read(old)?, read(new)?);
-    let gone: Vec<&Place> = old.difference(&new).collect();
-    let added: Vec<&Place> = new.difference(&old).collect();
-    let (moved, lost): (Vec<&Place>, Vec<&Place>) =
-        gone.iter().partition(|place| new.iter().any(|other| place.overlaps(other)));
-    let found: Vec<&Place> = added
-        .iter()
-        .filter(|place| !old.iter().any(|other| place.overlaps(other)))
-        .copied()
-        .collect();
+    let Changes { new: found, lost, weaker, moved } = changes(&old, &new);
+    let lists = [("new", &found), ("lost", &lost), ("weaker", &weaker), ("moved", &moved)];
 
     println!("| | places |\n|---|---|");
     println!("| the same | {} |", old.intersection(&new).count());
-    for (title, places) in [("new", &found), ("lost", &lost), ("moved", &moved)] {
+    for (title, places) in lists {
         println!("| {title} | {} |", places.len());
     }
-    for (title, places) in [("New", &found), ("Lost", &lost), ("Moved", &moved)] {
+    for (title, places) in lists {
         if !places.is_empty() {
             println!("\n{title}:\n");
         }
@@ -77,9 +109,34 @@ pub fn compare(old: &str, new: &str) -> Result<ExitCode> {
             println!("- and {} more", places.len() - 100);
         }
     }
-    Ok(if lost.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+    let kept = lost.is_empty() && weaker.is_empty();
+    Ok(if kept { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
 
 fn read(path: &str) -> Result<BTreeSet<Place>> {
     fs::read_to_string(path)?.lines().map(|line| Ok(serde_json::from_str(line)?)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn place(start: usize, end: usize, rule: &str, class: &str) -> Place {
+        Place { file: "a".into(), start, end, rule: rule.into(), class: class.into() }
+    }
+
+    #[test]
+    fn a_smaller_range_or_a_lower_class_is_weaker() {
+        let old = BTreeSet::from([place(10, 20, "old", "Assigned")]);
+        let count = |new: Place| {
+            let new = BTreeSet::from([new]);
+            let Changes { new, lost, weaker, moved } = changes(&old, &new);
+            [new.len(), lost.len(), weaker.len(), moved.len()]
+        };
+        assert_eq!(count(place(10, 20, "other", "Assigned")), [0, 0, 0, 1]);
+        assert_eq!(count(place(9, 21, "old", "Key")), [0, 0, 0, 1]);
+        assert_eq!(count(place(10, 20, "old", "Guess")), [0, 0, 1, 0]);
+        assert_eq!(count(place(11, 20, "old", "Key")), [0, 0, 1, 0]);
+        assert_eq!(count(place(20, 30, "old", "Assigned")), [1, 1, 0, 0]);
+    }
 }

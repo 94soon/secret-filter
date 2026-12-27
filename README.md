@@ -89,7 +89,8 @@ Versions follow [SemVer](https://semver.org). A major version is needed when the
 interface changes or when something that was found is no longer found. New rules
 and fewer false findings make a minor version. Before 1.0.0, the minor version
 takes the role of the major one. CI lists for each pull request which findings
-are new, lost or moved, and fails for a lost one without such a version. See the
+are new, lost, weaker (a smaller range or a less certain class) or moved, and
+fails for a lost or weaker one without such a version. See the
 [changelog](CHANGELOG.md).
 
 ## Build

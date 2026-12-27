@@ -8,7 +8,8 @@
 #
 # Needs jq, bun, the tools built with --release and the package in wasm/dist.
 # With LOST_IS_FINE=1 a place that OTHER_TOOLS finds and this checkout does not
-# find is listed, but is no failure.
+# find, or finds only in part or in a less certain class, is listed, but is no
+# failure.
 set -eu
 repository=$(cd "$(dirname "$0")/.." && pwd)
 tools="$repository/target/release/secret-filter-tools"
