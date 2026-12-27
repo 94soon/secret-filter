@@ -54,11 +54,13 @@ npm install https://github.com/94soon/secret-filter/releases/download/v0.1.0/94s
 
 `bun.lock` or `package-lock.json` then holds the SHA-512 of the file, and an
 install fails when the file is another one. A published file is never replaced.
-To check that the release workflow of this repository built it:
+To check that the release workflow built it on the main branch of this
+repository:
 
 ```sh
 gh attestation verify 94soon-secret-filter-0.1.0.tgz --repo 94soon/secret-filter \
-  --signer-workflow 94soon/secret-filter/.github/workflows/release.yml
+  --signer-workflow 94soon/secret-filter/.github/workflows/release.yml \
+  --source-ref refs/heads/main
 ```
 
 The same file is on GitHub Packages, where every download needs a token.

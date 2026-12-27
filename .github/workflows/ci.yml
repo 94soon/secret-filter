@@ -34,6 +34,8 @@ jobs:
           persist-credentials: false
       - name: Check the hash of the gitleaks rules
         run: echo "$(sed -n 's/^sha256=//p' rules/gitleaks.version)  rules/gitleaks.toml" | sha256sum -c -
+      - name: Test the steps of the release workflow
+        run: bash .github/scripts/release-test.sh
       - name: Install the toolchain of rust-toolchain.toml
         run: rustup toolchain install
       - run: cargo fmt --all --check
