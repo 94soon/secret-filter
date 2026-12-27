@@ -103,9 +103,33 @@ fn a_value_is_the_whole_match_until_a_configuration_changes_the_pattern() {
     assert_eq!(mask(Filter::builtin()), r#"{"code":"use(\"***\")"}"#);
     let described = with_rule("[[rules]]\nid = 'jwt-base64'\ndescription = 'A token'");
     assert_eq!(mask(described), r#"{"code":"use(\"***\")"}"#);
+    let (_, rule) = include_str!("../rules/gitleaks.toml").split_once("\"jwt-base64\"").unwrap();
+    let regex = rule.lines().find(|line| line.starts_with("regex = ")).unwrap();
+    let repeated = with_rule(&format!("[[rules]]\nid = 'jwt-base64'\n{regex}"));
+    assert_eq!(mask(repeated), r#"{"code":"use(\"***\")"}"#);
+    let grouped = with_rule("[[rules]]\nid = 'jwt-base64'\nsecretGroup = 1");
+    assert_ne!(mask(grouped), r#"{"code":"use(\"***\")"}"#);
     let changed =
         with_rule("[[rules]]\nid = 'jwt-base64'\nregex = '(ZXlK[0-9A-Za-z]{20})[0-9A-Za-z]+'");
     assert_eq!(mask(changed), text.replacen(&token.value()[..24], "***", 1));
+}
+
+#[test]
+fn json_in_json_in_json_stays_json_after_masking() {
+    let token = fake("jwt-base64", seed());
+    let text = r#"{"a":"{\"b\":\"{\\\"c\\\":\\\"***\\\"}\"}"}"#;
+    let wrapped = text.replace("***", token.value());
+    let found = find(&wrapped, &FindOptions::default());
+    assert_eq!(Filter::builtin().mask(&wrapped, &found, |_| "***"), text);
+}
+
+#[test]
+fn json_stays_json_when_a_backslash_follows_the_value() {
+    let token = fake("jwt-base64", seed());
+    let text = r#"{"a":"***\\"}"#;
+    let ending = text.replace("***", token.value());
+    let found = find(&ending, &FindOptions::default());
+    assert_eq!(Filter::builtin().mask(&ending, &found, |_| "***"), text);
 }
 
 #[test]

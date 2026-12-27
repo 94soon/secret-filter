@@ -453,7 +453,8 @@ impl Rule {
             self.secret_group = new.secret_group;
         }
         // Another pattern or group says itself where the secret is.
-        self.whole_match &= new.regex.is_none() && new.secret_group == 0;
+        self.whole_match &=
+            (new.regex.is_none() || new.regex == self.regex) && new.secret_group == 0;
         self.regex = new.regex.or(self.regex.take());
         self.path = new.path.or(self.path.take());
         self.keywords.to_mut().extend(new.keywords.into_owned());
