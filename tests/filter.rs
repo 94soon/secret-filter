@@ -1,8 +1,12 @@
 use std::time::Duration;
 
 use secret_filter::{Class, Filter, FindError, FindOptions, Found, MAX_INPUT_BYTES};
+use secret_filter_fake::{fake, seed};
 
-const URL: &str = "https://deploy:hunter2@git.example.com/app.git";
+/// The address of a server with a password in it.
+fn url() -> String {
+    fake("url-login", seed()).text
+}
 
 fn find(text: &str, options: &FindOptions) -> Vec<Found> {
     Filter::builtin().find(text, options).unwrap()
@@ -60,7 +64,7 @@ fn literals_are_found_everywhere() {
 
 #[test]
 fn allow_comments_count_only_on_request() {
-    let text = format!("{URL} # gitleaks:allow\n{URL}");
+    let text = format!("{0} # gitleaks:allow\n{0}", url());
     let lines = |honor_allow_comments| -> Vec<usize> {
         let options = FindOptions { honor_allow_comments, ..Default::default() };
         find(&text, &options).iter().map(|f| f.line).collect()
@@ -81,10 +85,10 @@ fn a_rule_about_the_path_finds_an_empty_range() {
 #[test]
 fn a_configuration_changes_and_removes_built_in_rules() {
     let filter = with_rule("[extend]\ndisabledRules = ['url-login']");
-    assert_eq!(filter.find(URL, &FindOptions::default()), Ok(vec![]));
+    assert_eq!(filter.find(url(), &FindOptions::default()), Ok(vec![]));
 
     let filter = with_rule("[[rules]]\nid = 'url-login'\nclass = 'guess'");
-    assert_eq!(filter.find(URL, &FindOptions::default()).unwrap()[0].class, Class::Guess);
+    assert_eq!(filter.find(url(), &FindOptions::default()).unwrap()[0].class, Class::Guess);
 }
 
 #[test]
@@ -129,10 +133,10 @@ fn a_keyword_can_have_letters_beyond_ascii() {
 
 #[test]
 fn options_do_not_show_the_literals() {
-    let options = FindOptions { literals: &["hunter2", "swordfish"], ..Default::default() };
-    let shown = format!("{options:?}");
+    let literals = ["first literal", "second literal"];
+    let shown = format!("{:?}", FindOptions { literals: &literals, ..Default::default() });
     assert!(shown.contains("literals: 2 values"), "{shown}");
-    assert!(!shown.contains("hunter2") && !shown.contains("swordfish"));
+    assert!(literals.iter().all(|literal| !shown.contains(literal)), "{shown}");
 }
 
 #[test]
@@ -162,9 +166,9 @@ fn a_rule_can_need_another_one_nearby() {
 #[test]
 fn mask_refuses_places_that_do_not_fit_without_quoting_the_text() {
     let filter = Filter::builtin();
-    let found = find(URL, &FindOptions::default());
+    let found = find(&url(), &FindOptions::default());
     // The first text is too short, the other one has no character that starts there.
-    for text in ["hunter2", &"값".repeat(30)] {
+    for text in ["short", &"값".repeat(30)] {
         let panic = std::panic::catch_unwind(|| filter.mask(text, &found, |_| "")).unwrap_err();
         let message = panic.downcast_ref::<&str>().copied();
         assert_eq!(message, Some("a finding does not fit the text"));

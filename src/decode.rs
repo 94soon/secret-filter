@@ -284,8 +284,8 @@ mod tests {
     #[test]
     fn decodes_each_encoding() {
         assert_eq!(
-            decoded("a YjY0dXJsc2FmZS10ZXN0LXNlY3JldC11bmRlcnNjb3Jlcz8_ b"),
-            "a b64urlsafe-test-secret-underscores?? b"
+            decoded("a bG92ZWx5IHBlb3BsZSwgYXJlIHlvdSB0aGVyZT8_ b"),
+            "a lovely people, are you there?? b"
         );
         assert_eq!(
             decoded("6C6F76656C792070656F706C65206F66206561727468"),

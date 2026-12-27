@@ -6,13 +6,15 @@
 //! ```
 //! use secret_filter::{Class, Filter, FindOptions};
 //!
+//! # let fake = secret_filter_fake::fake("password", secret_filter_fake::seed());
+//! # let password = fake.value();
 //! let filter = Filter::builtin();
-//! let text = "clone https://deploy:hunter2@git.example.com/app.git";
+//! let text = format!("clone https://deploy:{password}@git.example.com/app.git");
 //!
-//! let found = filter.find(text, &FindOptions::default())?;
+//! let found = filter.find(&text, &FindOptions::default())?;
 //! assert_eq!(found[0].class, Class::Key);
 //!
-//! let masked = filter.mask(text, &found, |_| "[hidden]");
+//! let masked = filter.mask(&text, &found, |_| "[hidden]");
 //! assert_eq!(masked, "clone https://deploy:[hidden]@git.example.com/app.git");
 //! # Ok::<(), secret_filter::FindError>(())
 //! ```

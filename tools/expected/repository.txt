@@ -1,0 +1,9 @@
+# What this package finds in the files of this repository, each with the reason why
+# it is no secret:  count file rule: reason
+#
+# A fake secret is no reason. Let secret-filter-fake make it when the test runs.
+1 .github/workflows/release.yml assigned-line: "write", the permission id-token
+1 .github/workflows/release.yml generic-named-value: the same place
+1 CHANGELOG.md generic-named-value: the text behind "token:" in an entry about this very mistake
+5 rules/own.toml assigned-value: words such as "password" in the pattern for lines like password=password
+1 src/find.rs assigned-value: the name of a variable in the code that computes a range
