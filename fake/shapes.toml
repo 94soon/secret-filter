@@ -50,6 +50,10 @@ value = '[0-9]{15,16}\|[0-9A-Za-z_-]{27,40}'
 text = 'api_key = "{{ value }}"'
 value = '[A-Za-z0-9]{24,40}'
 
+[generic-joined-reference-id]
+text = 'session_token_ref="{{ value }}"rest'
+value = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+
 [generic-named-value]
 text = 'login failed, password: {{ value }}, user: app'
 value = '[A-Za-z0-9]{12,20}'

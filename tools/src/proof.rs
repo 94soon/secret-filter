@@ -39,7 +39,7 @@ pub fn run(seed: u32) -> Result<ExitCode> {
     let filter = Filter::builtin();
     let mut problems = Vec::new();
     println!("FAKE_SEED={seed}\n");
-    println!("| rule | passed with the rule | failed without it | masked |\n|---|---|---|---|");
+    println!("| rule | passed with the rule | failed without it |\n|---|---|---|");
     for rule in rules() {
         let without =
             Filter::with_config(&format!("[extend]\ndisabledRules = ['{rule}']")).unwrap();
@@ -55,10 +55,10 @@ pub fn run(seed: u32) -> Result<ExitCode> {
                 Err(_) => failed += 1,
             }
         }
-        let masked = if NO_VALUE.contains(&rule) { "no value, only a path" } else { "whole value" };
-        println!("| {rule} | {passed} of {FAKES} | {failed} of {FAKES} | {masked} |");
+        println!("| {rule} | {passed} of {FAKES} | {failed} of {FAKES} |");
     }
     println!("\n{} rules, {} problems", rules().count(), problems.len());
+    println!("\nWithout a value to mask, since they judge a path alone: {}", NO_VALUE.join(", "));
     for problem in &problems {
         println!("- {problem}");
     }
