@@ -62,6 +62,16 @@ describe("mask", () => {
   });
 });
 
+test("refuses a text that is not a string", () => {
+  const found = filter.find(url);
+  for (const value of [undefined, null, new TextEncoder().encode(url), { text: url }, [url]]) {
+    const text = value as unknown as string;
+    expect(() => filter.find(text)).toThrow(new TypeError("the text is not a string"));
+    expect(() => filter.mask(text, found, () => "")).toThrow(new TypeError("the text is not a string"));
+    expect(() => filter.mask(text, [], () => "")).toThrow(new TypeError("the text is not a string"));
+  }
+});
+
 test("takes a configuration", () => {
   const own = new Filter(`
     [[rules]]

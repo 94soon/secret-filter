@@ -26,9 +26,19 @@ export interface Found {
 }
 
 export interface FindOptions {
-  /** Where the text comes from. Some rules apply to certain files only. */
+  /**
+   * Where the text comes from. Some rules apply to certain files only.
+   *
+   * As in gitleaks, an allowlist can exclude a path as a whole. No rule searches
+   * the text then, only `literals` are found. Leave the path out when its author
+   * is not trusted.
+   */
   path?: string;
-  /** Values that are known to be secret. They are found wherever they occur. */
+  /**
+   * Values that are known to be secret. Every place where the text holds one of
+   * them exactly as given is found. The decoded forms of the text are searched
+   * too. No path, allowlist or comment hides a literal.
+   */
   literals?: string[];
   /** Whether a `gitleaks:allow` comment hides what rules find on its line. */
   honorAllowComments?: boolean;
@@ -101,9 +111,13 @@ export class Filter {
    * Finds the secrets in `text`, in the order of their place. Results can
    * overlap.
    *
+   * Turn bytes into a string first, and give that same string to {@link mask}.
+   *
    * @throws {SecretFilterError} when the text was not fully checked
+   * @throws {TypeError} when `text` is not a string
    */
   find(text: string, options: FindOptions = {}): Found[] {
+    if (typeof text !== "string") throw new TypeError("the text is not a string");
     const { path, literals, honorAllowComments, timeLimitMs } = options;
     const limit = timeLimitMs === undefined ? undefined : Math.min(Math.max(Math.round(timeLimitMs), 0), 0xffffffff);
     return this.call((wasm) => {
@@ -117,12 +131,17 @@ export class Filter {
    * Replaces every found secret in `text`. Findings that overlap are replaced
    * together: `replacement` gets the most certain of them, with the whole range.
    *
+   * `text` has to be the same string that {@link find} got. Not every other
+   * string leads to an error.
+   *
    * A surrogate without its partner becomes U+FFFD in the result.
    *
    * @throws {SecretFilterError} with the code `RANGE` when a range in `found`
    *   does not fit `text`
+   * @throws {TypeError} when `text` is not a string
    */
   mask(text: string, found: Found[], replacement: (item: Found) => string): string {
+    if (typeof text !== "string") throw new TypeError("the text is not a string");
     return this.call((wasm) => {
       this.replacement = replacement;
       const ok = wasm.mask(this.filter, ...this.write(wasm, text), ...this.write(wasm, JSON.stringify(found)));
