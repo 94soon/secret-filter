@@ -187,7 +187,7 @@ jobs:
       group: release-packages
       queue: max
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 75
     permissions:
       attestations: read
       contents: read
@@ -231,7 +231,10 @@ jobs:
           VERSION: ${{ needs.plan.outputs.version }}
           # Only this shows why npm refused the OIDC token.
           NPM_CONFIG_LOGLEVEL: verbose
-        run: bash .github/scripts/release.sh publish https://registry.npmjs.org
+        run: |
+          # The runner may have another image than the one of the job Build.
+          bash .github/scripts/release.sh check_versions
+          bash .github/scripts/release.sh publish https://registry.npmjs.org
 
   # A job of its own: while npm still reviews the version, nothing has to be
   # published again.
@@ -240,7 +243,7 @@ jobs:
     needs: [plan, npm]
     if: "!cancelled() && needs.npm.result == 'success'"
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 75
     permissions:
       contents: read
     steps:

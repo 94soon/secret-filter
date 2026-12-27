@@ -35,7 +35,7 @@ case "$*" in
     [ -f "$STATE/release" ] || missing
     answer "{\"immutable\":$([ -f "$STATE/mutable" ] && echo false || echo true),
       \"assets\":[{\"digest\":\"sha256:$(sha256 "$STATE/release")\"}$([ ! -f "$STATE/extra" ] || echo ',{"digest":"sha256:0"}')]}" "$@" ;;
-  "api --paginate "*) answer "[$([ ! -f "$STATE/draft" ] || cat "$STATE/draft")]" "$@" ;;
+  "api --paginate "*) answer "[$(cat "$STATE/draft" 2> /dev/null || cat "$STATE/newer" 2> /dev/null)]" "$@" ;;
   "api -X DELETE "*) rm "$STATE/draft" ;;
   "release create "*)
     [ ! -f "$STATE/create-fails" ] || stop "the upload was cut off"
@@ -66,33 +66,34 @@ GIT
 cat > "$work/bin/npm" << 'NPM'
 #!/usr/bin/env bash
 error() { echo "{\"error\":{\"code\":\"$1\"}}"; exit 1; }
-# The file that a registry holds, and its tag latest in a second one.
+# The file that a registry holds. Its tag latest is in a second one.
 case "$*" in *=https://registry.npmjs.org) file=npm ;; *) file=package ;; esac
 case "$1 $2 $3" in
   --version*) cat "$STATE/npm-version"; exit ;;
-  "view "*" dist.integrity") ;;
-  "view "*" dist-tags.latest") file+=-latest ;;
   "publish "*)
     [ ! -f "$STATE/publish-fails" ] || { echo "npm error 503" >&2; exit 1; }
+    [ ! -f "$STATE/$file" ] || { echo "npm error 409 Conflict - Cannot publish over previously staged version" >&2; exit 1; }
     cp "$2" "$STATE/$file"
     # Without --tag, npm moves the tag latest.
     case "$*" in *"--tag previous"*) ;; *) echo "$VERSION" > "$STATE/$file-latest" ;; esac
     exit ;;
   "pack "*)
-    [ ! -f "$STATE/review" ] || error ETARGET
+    [ ! -f "$STATE/review" ] || { echo "npm error code $(cat "$STATE/review")" >&2; exit 1; }
     while [ "$1" != --pack-destination ]; do shift; done
     cp "$STATE/$file" "$2/94soon-secret-filter-$VERSION.tgz"
     exit ;;
 esac
 [ ! -f "$STATE/registry-fails" ] || error E403
-[ -f "$STATE/$file" ] || error E404
-case $file in
-  *-latest) jq -R . "$STATE/$file" ;;
-  *) echo "\"sha512-$(openssl dgst -sha512 -binary "$STATE/$file" | openssl base64 -A)\"" ;;
-esac
+[ -f "$STATE/$file" ] && [ ! -f "$STATE/hidden" ] || error E404
+echo "\"sha512-$(openssl dgst -sha512 -binary "$STATE/$file" | openssl base64 -A)\""
 NPM
+cat > "$work/bin/node" << 'NODE'
+#!/bin/sh
+cat "$STATE/node-version"
+NODE
 cat > "$work/bin/sleep" << 'SLEEP'
 #!/bin/sh
+echo slept >> "$STATE/sleeps"
 [ ! -f "$STATE/checks-later" ] || mv "$STATE/checks-later" "$STATE/checks"
 [ ! -f "$STATE/short-review" ] || rm -f "$STATE/review"
 SLEEP
@@ -170,11 +171,19 @@ GITHUB_SHA=commit-2 expect pass next=publish plan
 GITHUB_REF=refs/heads/other expect fail "not main" plan
 expect pass "$npm has taken" publish "$npm"
 
-state "npm reviews the version" tag=commit-1 "release=the package" "npm=the package" review=
+state "npm reviews the version" tag=commit-1 "release=the package" "npm=the package" review=ETARGET
 touch "$STATE/publish-fails"
 expect pass "not verified yet" publish "$npm"
-expect fail "does not serve it yet" verify "$npm"
+rm "$STATE/publish-fails"
+touch "$STATE/hidden"
+expect pass "not verified yet" publish "$npm"
+expect fail "does not serve it yet (ETARGET)" verify "$npm"
+echo EINTEGRITY > "$STATE/review"
+rm "$STATE/sleeps"
+expect fail "another file than it names" verify "$npm"
+[ ! -f "$STATE/sleeps" ] || wrong "verify waited although the file is wrong"
 touch "$STATE/short-review"
+echo ETARGET > "$STATE/review"
 expect pass "$npm serves" verify "$npm"
 echo other > "$STATE/npm"
 expect fail "serves another file" verify "$npm"
@@ -199,9 +208,10 @@ expect fail "attested for another branch" publish "$npm"
 state "npm has another file" tag=commit-1 "release=the package" npm=other
 expect fail "$npm has sha512-" publish "$npm"
 
-state "a newer version is on npm" tag=commit-1 "release=the package" npm-latest=0.10.0
+state "a newer release is out that npm does not show yet" tag=commit-1 "release=the package" npm-latest=0.0.9 \
+  'newer={"draft":false,"tag_name":"v0.10.0"}'
 expect pass "$npm has taken" publish "$npm"
-[ "$(cat "$STATE/npm-latest")" = 0.10.0 ] || wrong "the old version became the latest"
+[ "$(cat "$STATE/npm-latest")" = 0.0.9 ] || wrong "the old version became the latest"
 
 state "a tag without a release" tag=commit-1
 expect fail "without a release" plan
@@ -209,7 +219,7 @@ expect fail "without a release" plan
 state "a package without a release" npm=other
 expect fail "without a release" plan
 
-state "trusted publishing" npm-version=11.5.1
+state "trusted publishing" npm-version=11.5.1 node-version=v22.14.0
 mkdir package
 echo '{"name":"@94soon/secret-filter","repository":{"url":"git+https://github.com/94soon/secret-filter.git"}}' > package/package.json
 tar -czf "$work/packed.tgz" package
@@ -217,6 +227,9 @@ expect pass "can publish @94soon/secret-filter" check "$work/packed.tgz"
 GITHUB_REPOSITORY=94soon/other expect fail "another name or repository.url" check "$work/packed.tgz"
 echo 11.5.0 > "$STATE/npm-version"
 expect fail "too old" check "$work/packed.tgz"
+echo 11.5.1 > "$STATE/npm-version"
+echo v22.9.0 > "$STATE/node-version"
+expect fail "too old" check_versions
 
 state "main has the next version" main=0.2.0
 expect fail "main does not have the version" plan
