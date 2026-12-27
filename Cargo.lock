@@ -105,10 +105,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "secret-filter-fake"
+version = "0.0.0"
+dependencies = [
+ "regex",
+ "regex-syntax",
+ "serde",
+ "toml",
+]
+
+[[package]]
 name = "secret-filter-tools"
 version = "0.0.0"
 dependencies = [
  "secret-filter",
+ "secret-filter-fake",
  "serde",
  "serde_json",
  "toml",

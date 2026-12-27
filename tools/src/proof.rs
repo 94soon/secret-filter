@@ -1,0 +1,66 @@
+//! Shows that a test with a fake secret tests something: the same test passes
+//! with the rule and fails without it.
+
+use std::process::ExitCode;
+
+use secret_filter::{Filter, FindOptions};
+use secret_filter_fake::{Fake, fake, rules};
+
+use crate::Result;
+
+/// How many fakes each rule gets.
+const FAKES: u32 = 20;
+
+/// Rules that judge the path of a file alone. There is no value to mask.
+const NO_VALUE: [&str; 1] = ["pkcs12-file"];
+
+/// The test: the rule finds exactly the value, and masking takes it away.
+fn test(filter: &Filter, fake: &Fake) -> std::result::Result<(), String> {
+    let options = FindOptions { path: fake.path.as_deref(), ..Default::default() };
+    let mut found = filter.find(&fake.text, &options).map_err(|e| e.to_string())?;
+    found.retain(|item| item.rule == fake.name);
+    let places: Vec<_> = found.iter().map(|item| (item.start, item.end)).collect();
+    if places != [(fake.start, fake.end)] {
+        return Err(format!("found {places:?} and not {:?}", (fake.start, fake.end)));
+    }
+    if fake.value().is_empty() != NO_VALUE.contains(&&*fake.name) {
+        return Err("NO_VALUE is wrong about this rule".to_owned());
+    }
+    let masked = filter.mask(&fake.text, &found, |_| "");
+    if !fake.value().is_empty() && masked.contains(fake.value()) {
+        return Err("the value is still there after masking".to_owned());
+    }
+    Ok(())
+}
+
+/// Prints one line of Markdown per rule. Fails unless every test passes with its
+/// rule and fails without it.
+pub fn run(seed: u32) -> Result<ExitCode> {
+    let filter = Filter::builtin();
+    let mut problems = Vec::new();
+    println!("FAKE_SEED={seed}\n");
+    println!("| rule | passed with the rule | failed without it | masked |\n|---|---|---|---|");
+    for rule in rules() {
+        let without =
+            Filter::with_config(&format!("[extend]\ndisabledRules = ['{rule}']")).unwrap();
+        let (mut passed, mut failed) = (0, 0);
+        for i in 0..FAKES {
+            let fake = fake(rule, seed + i);
+            match test(&filter, &fake) {
+                Ok(()) => passed += 1,
+                Err(problem) => problems.push(format!("{fake:?}: {problem}")),
+            }
+            match test(&without, &fake) {
+                Ok(()) => problems.push(format!("{fake:?}: passes without the rule")),
+                Err(_) => failed += 1,
+            }
+        }
+        let masked = if NO_VALUE.contains(&rule) { "no value, only a path" } else { "whole value" };
+        println!("| {rule} | {passed} of {FAKES} | {failed} of {FAKES} | {masked} |");
+    }
+    println!("\n{} rules, {} problems", rules().count(), problems.len());
+    for problem in &problems {
+        println!("- {problem}");
+    }
+    Ok(if problems.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+}

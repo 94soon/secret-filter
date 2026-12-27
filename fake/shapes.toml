@@ -1,0 +1,112 @@
+# Fake values that the pattern of a rule alone does not lead to.
+#
+# `value` is a pattern for the value. `text` is what stands around it, with
+# `{{ value }}` in its place. Without a text, the value stands alone. The value has
+# to be more random than `entropy`.
+
+# ---- Rules ----
+#
+# The pattern of these rules also matches texts that look like no real key, or it
+# does not hold a word that the rule needs. What comes out here still has to be
+# something that the rule finds.
+
+[airtable-personnal-access-token]
+text = 'airtable = "{{ value }}"'
+value = 'pat[A-Za-z0-9]{14}\.[a-f0-9]{64}'
+
+[assigned-fallback]
+text = "password = os.environ.get('PASSWORD') or '{{ value }}'"
+value = '[A-Za-z0-9]{12,20}'
+
+[assigned-line]
+text = 'password: {{ value }}'
+value = '[A-Za-z0-9]{12,20}'
+
+[assigned-member]
+text = '{"user": "app", "password": "{{ value }}"}'
+value = '[A-Za-z0-9]{12,20}'
+
+[assigned-value]
+text = 'DB_PASSWORD={{ value }}'
+value = '[A-Za-z0-9]{12,20}'
+
+[bearer-token]
+text = 'Authorization: Bearer {{ value }}'
+value = '[A-Za-z0-9]{20,40}'
+
+[curl-auth-header]
+text = 'curl -H "Authorization: Bearer {{ value }}" https://api.example.com'
+value = '[A-Za-z0-9]{20,40}'
+
+[curl-auth-user]
+text = 'curl -u {{ value }} https://api.example.com'
+value = '"[a-z]{5,9}:[A-Za-z0-9]{12,20}"'
+
+[facebook-access-token]
+text = 'facebook = "{{ value }}"'
+value = '[0-9]{15,16}\|[0-9A-Za-z_-]{27,40}'
+
+[generic-api-key]
+text = 'api_key = "{{ value }}"'
+value = '[A-Za-z0-9]{24,40}'
+
+[generic-named-value]
+text = 'login failed, password: {{ value }}, user: app'
+value = '[A-Za-z0-9]{12,20}'
+
+[generic-nearby-value]
+text = 'token: new {{ value }}'
+value = '[A-Za-z0-9]{24,40}'
+
+[kubernetes-secret-yaml]
+text = """
+apiVersion: v1
+data:
+  {{ value }}
+kind: Secret"""
+value = 'tls\.key: [A-Za-z0-9+/]{39}='
+
+[private-key]
+value = '''-{5}BEGIN (?:RSA |EC )?PRIVATE KEY-{5}\n(?:[A-Za-z0-9+/]{64}\n){3,6}[A-Za-z0-9+/]{30}==\n-{5}END PRIVATE KEY-{5}'''
+
+[sidekiq-sensitive-url]
+text = 'https://{{ value }}@gems.contribsys.com/'
+value = '[a-f0-9]{8}:[a-f0-9]{8}'
+
+[slack-config-access-token]
+value = 'xoxe\.xox[bp]-[0-9]-[A-Z0-9]{163,166}'
+
+[slack-webhook-url]
+value = 'https://hooks\.slack\.com/(?:services|workflows|triggers)/[A-Za-z0-9+/]{43,56}'
+
+[url-login]
+text = 'https://deploy:{{ value }}@git.example.com/app.git'
+value = '[A-Za-z0-9]{12,20}'
+
+[url-login-with-at]
+text = 'https://deploy:{{ value }}@git.example.com/app.git'
+value = '[A-Za-z0-9]{6,10}@[A-Za-z0-9]{6,10}'
+
+# ---- Values without a rule of their own ----
+#
+# They get their meaning from the text that a test puts around them.
+
+[password]
+value = '[a-z]{6}[0-9]'
+
+[strong-password]
+value = '[A-Z]@[a-z]{3}[0-9][a-z]{2}\$[0-9]'
+
+[word]
+value = '[a-z]{9}'
+
+[passphrase]
+value = '[a-z]{7} [a-z]{5} [a-z]{7} [a-z]{6}'
+
+[numbered-words]
+value = '[0-9] [a-z]{5} [a-z]{3} [a-z] [a-z]{4}'
+
+# No vowels, so that it holds none of the words that gitleaks takes for harmless.
+[token]
+value = '[bcdfghjkmnpqrstvwxz]{6}[0-9]{6}'
+entropy = 3.5

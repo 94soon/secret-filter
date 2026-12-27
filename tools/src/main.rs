@@ -4,6 +4,7 @@
 mod bench;
 mod cases;
 mod compare;
+mod proof;
 mod snapshot;
 
 use std::error::Error;
@@ -23,6 +24,8 @@ const USAGE: &str = "usage: secret-filter-tools COMMAND
   snapshot DIR                    list the findings in a folder
   changes OLD NEW                 compare two such lists
   compare DIR REPORT REASONS      compare with a JSON report of `gitleaks dir`
+  proof                           test each rule with fakes, once with the rule and
+                                  once without it
   bench RUNS INPUT... + LABEL PROGRAM [ARG...] [+ LABEL PROGRAM...]
                                   time programs that read an input on standard input";
 
@@ -52,6 +55,7 @@ fn run(args: &[&str]) -> Result<ExitCode> {
         ["compare", folder, report, reasons] => {
             compare::run(&Filter::builtin(), folder, report, reasons)
         }
+        ["proof"] => proof::run(secret_filter_fake::seed()),
         ["bench", runs, ref programs @ ..] => bench::run(runs.parse()?, programs),
         _ => Err(USAGE.into()),
     }
