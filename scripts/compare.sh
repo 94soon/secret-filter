@@ -52,6 +52,10 @@ fi
 if [ $# -gt 2 ]; then
   echo "## Changes"
   "$3" snapshot . > "$work/before"
-  "$tools" changes "$work/before" "$work/found" || [ "${LOST_IS_FINE-}" = 1 ] || failed=1
+  status=0
+  "$tools" changes "$work/before" "$work/found" || status=$?
+  # Any other status than 1 means that the lists were not compared.
+  if [ "$status" = 1 ] && [ "${LOST_IS_FINE-}" = 1 ]; then status=0; fi
+  [ "$status" = 0 ] || failed=1
 fi
 exit "$failed"

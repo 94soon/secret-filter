@@ -92,7 +92,7 @@ jobs:
           if [ -d tools ]; then
             cargo build --release --locked -p secret-filter-tools
           else
-            echo "main has no program to compare with."
+            echo "main has no program to compare with." | tee -a "$GITHUB_STEP_SUMMARY"
           fi
       - name: Compare the findings
         run: |
