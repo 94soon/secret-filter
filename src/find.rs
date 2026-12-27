@@ -4,14 +4,14 @@ use std::fmt;
 use std::ops::Range;
 use std::time::Duration;
 
-use aho_corasick::AhoCorasick;
+use aho_corasick::{AhoCorasick, AhoCorasickKind};
 use memchr::{memchr, memchr_iter, memmem, memrchr};
 
 use crate::Filter;
 use crate::clock::Deadline;
-use crate::config::{Class, Str, Target};
+use crate::config::{Class, Origin, Str, Target};
 use crate::decode::{self, Segment};
-use crate::filter::{Allowlist, Rule};
+use crate::filter::{Allowlist, Rule, exclude};
 
 /// The largest input of [`Filter::find`], in bytes.
 pub const MAX_INPUT_BYTES: usize = 32 << 20;
@@ -83,6 +83,10 @@ pub struct Found {
     pub name: Str,
     /// How sure the rule is.
     pub class: Class,
+    /// Where the rule comes from. Rules of several origins can find one value, so
+    /// look at all results of [`Filter::find`] to decide by origin.
+    /// [`Filter::mask`] hands over only the most certain of those that overlap.
+    pub origin: Origin,
     /// The first byte of the secret. For a value found by decoding, the first
     /// byte of the whole encoded value.
     pub start: usize,
@@ -181,9 +185,14 @@ impl Filter {
         if options.literals.contains(&"") {
             return Err(FindError::EmptyLiteral);
         }
+        let deadline = Deadline::after(options.time_limit);
         let literals = (!options.literals.is_empty())
             .then(|| {
-                AhoCorasick::new(options.literals)
+                // By default it can be a DFA, which takes quadratic time to build
+                // for a long literal that repeats itself.
+                AhoCorasick::builder()
+                    .kind(Some(AhoCorasickKind::ContiguousNFA))
+                    .build(options.literals)
                     .map_err(|_| FindError::RuleTooLarge("literal".into()))
             })
             .transpose()?;
@@ -191,7 +200,7 @@ impl Filter {
             filter: self,
             input,
             options,
-            deadline: Deadline::after(options.time_limit),
+            deadline,
             literals,
             passes: Vec::new(),
             newlines: OnceCell::new(),
@@ -372,20 +381,11 @@ impl Search<'_> {
 
     /// Whether an allowlist excludes the path as a whole.
     fn path_allowed(&self, lists: &[Allowlist], owner: &str) -> Result<bool, FindError> {
-        for list in lists {
-            let only_path = list.regexes.is_none() && list.stopwords.is_none() && !list.has_commits;
-            if (!list.all || only_path) && self.path_matches(list, owner)? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
+        self.options.path.map_or(Ok(false), |path| exclude(lists, path, owner))
     }
 
     fn path_matches(&self, list: &Allowlist, owner: &str) -> Result<bool, FindError> {
-        let (Some(pattern), Some(path)) = (&list.paths, self.options.path) else {
-            return Ok(false);
-        };
-        Ok(pattern.get(owner)?.is_match(path.as_bytes()))
+        self.options.path.map_or(Ok(false), |path| list.has_path(path, owner))
     }
 
     /// Whether an allowlist excludes one match.
@@ -442,21 +442,27 @@ impl Search<'_> {
         Ok(hits
             .into_iter()
             .map(|hit| {
-                let (rule, name, class) = match hit.rule {
-                    None => ("literal".into(), "A value the caller asked for".into(), Class::Key),
+                let (rule, name, class, origin) = match hit.rule {
+                    None => (
+                        "literal".into(),
+                        "A value the caller asked for".into(),
+                        Class::Key,
+                        Origin::Literal,
+                    ),
                     Some(index) => {
                         let rule = &self.filter.rules[index];
-                        (rule.id.clone(), rule.description.clone(), rule.class)
+                        (rule.id.clone(), rule.description.clone(), rule.class, rule.origin)
                     }
                 };
                 let Range { start, end } = hit.range;
-                Found { rule, name, class, start, end, line: line(start) + 1 }
+                Found { rule, name, class, origin, start, end, line: line(start) + 1 }
             })
             .collect())
     }
 
     /// Drops what a generic rule found when a specific rule found the same value
-    /// on the same line.
+    /// on the same line. A rule of this crate drops only what its own generic
+    /// rules found, so that the origins of a value stay complete.
     fn drop_generic(
         &self,
         hits: &mut Vec<Hit>,
@@ -467,10 +473,13 @@ impl Search<'_> {
         if !hits.iter().filter_map(rule).any(is_generic) {
             return Ok(());
         }
-        let mut specific: HashMap<usize, Vec<Vec<u8>>> = HashMap::new();
+        let is_own = |rule: &Rule| rule.origin == Origin::SecretFilter;
+        let mut specific: HashMap<usize, Vec<(bool, Vec<u8>)>> = HashMap::new();
         for hit in hits.iter() {
-            if rule(hit).is_some_and(|rule| !is_generic(rule) && rule.class != Class::Assigned) {
-                specific.entry(line(hit.match_start)).or_default().push(hit.secret.clone());
+            let Some(rule) = rule(hit) else { continue };
+            if !is_generic(rule) && rule.class != Class::Assigned {
+                let value = (is_own(rule), hit.secret.clone());
+                specific.entry(line(hit.match_start)).or_default().push(value);
             }
         }
         let mut late = Ok(());
@@ -481,7 +490,10 @@ impl Search<'_> {
             late = self.deadline.check();
             let same_line = specific.get(&line(hit.match_start));
             !same_line.is_some_and(|values| {
-                values.iter().any(|value| memmem::find(value, &hit.secret).is_some())
+                values.iter().any(|(own, value)| {
+                    (!own || rule(hit).is_some_and(is_own))
+                        && memmem::find(value, &hit.secret).is_some()
+                })
             })
         });
         late

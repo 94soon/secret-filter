@@ -39,6 +39,9 @@ for config in "" "$repository/rules/own.toml"; do
   echo '```'
 done
 
+echo "## Configurations that extend each other"
+"$tools" layers "$repository/tools/layers.toml" "$repository/cases" "$2" || failed=1
+
 echo "## WebAssembly"
 # A string in JavaScript cannot hold the invalid bytes of the texts in bytes/.
 grep -v '"file":"bytes/' "$work/found" | sort > "$work/native"

@@ -1,0 +1,449 @@
+# Configurations that extend each other, for `secret-filter-tools layers`. Real
+# gitleaks and secret-filter read each chain and have to agree.
+
+[files]
+"plain.txt" = "ticket-1234 and ticket-123456\norder-77\n"
+"src/pair.txt" = "left-1 right-1\n\n\n\nleft-2\n"
+"src/words.txt" = "ticket-1111 sample\nticket-2222 other\norder-88 sample\n"
+"vendored/a.txt" = "ticket-3333 sample\nticket-4444 other\n"
+"docs/vendored.txt" = "ticket-5555\n"
+"node_modules/pkg/index.js" = "ticket-6666\n"
+"web/node_modules/index.js" = "ticket-7777\n"
+"go.sum" = "ticket-8888\n"
+"empty.txt" = ""
+
+[[chain]]
+name = "one text without rules of gitleaks"
+configs = ['''
+[[rules]]
+id = "ticket"
+regex = 'ticket-[0-9]{4}'
+keywords = ["ticket"]
+''']
+
+[[chain]]
+name = "one text with the default rules"
+configs = ['''
+[extend]
+useDefault = true
+disabledRules = ["private-key"]
+[[rules]]
+id = "ticket"
+regex = 'ticket-[0-9]{4}'
+''']
+
+[[chain]]
+name = "disabledRules without anything below"
+configs = ['''
+[extend]
+disabledRules = ["ticket"]
+[[rules]]
+id = "ticket"
+regex = 'ticket-[0-9]{4}'
+''']
+
+[[chain]]
+name = "the later text wins in a rule"
+configs = ['''
+[[rules]]
+id = "ticket"
+description = "inner"
+regex = '(ticket)-([0-9]{4})'
+secretGroup = 1
+path = 'plain'
+keywords = ["ticket"]
+''', '''
+[extend]
+path = "../1.toml"
+[[rules]]
+id = "ticket"
+regex = '(ticket)-([0-9]{6})'
+secretGroup = 2
+path = 'txt$'
+''']
+
+[[chain]]
+name = "what the later text leaves out stays"
+configs = ['''
+[[rules]]
+id = "ticket"
+regex = '(ticket)-([0-9]{4})'
+secretGroup = 2
+entropy = 1.5
+path = 'txt$'
+keywords = ["nowhere"]
+''', '''
+[extend]
+path = "../1.toml"
+[[rules]]
+id = "ticket"
+keywords = ["TICKET"]
+''']
+
+[[chain]]
+name = "the earlier text keeps required and skipReport"
+configs = ['''
+[[rules]]
+id = "left"
+regex = 'left-[0-9]'
+[[rules.required]]
+id = "right"
+withinLines = 1
+[[rules]]
+id = "right"
+regex = 'right-[0-9]'
+skipReport = true
+''', '''
+[extend]
+path = "../1.toml"
+[[rules]]
+id = "left"
+description = "changed"
+[[rules]]
+id = "right"
+description = "changed"
+skipReport = false
+''']
+
+[[chain]]
+name = "a required rule is disabled"
+configs = ['''
+[[rules]]
+id = "left"
+regex = 'left-[0-9]'
+[[rules.required]]
+id = "right"
+[[rules]]
+id = "right"
+regex = 'right-[0-9]'
+''', '''
+[extend]
+path = "../1.toml"
+disabledRules = ["right"]
+''']
+
+[[chain]]
+name = "a required rule in another text"
+configs = ['''
+[[rules]]
+id = "right"
+regex = 'right-[0-9]'
+''', '''
+[extend]
+path = "../1.toml"
+[[rules]]
+id = "left"
+regex = 'left-[0-9]'
+[[rules.required]]
+id = "right"
+''']
+
+[[chain]]
+name = "a rule is disabled and written again"
+configs = ['''
+[[rules]]
+id = "ticket"
+regex = 'ticket-[0-9]{4}'
+[[rules.allowlists]]
+stopwords = ["1234"]
+''', '''
+[extend]
+path = "../1.toml"
+disabledRules = ["ticket"]
+[[rules]]
+id = "ticket"
+regex = 'ticket-[0-9]{4}'
+''']
+
+[[chain]]
+name = "a disabled rule has nothing left"
+configs = ['''
+[[rules]]
+id = "ticket"
+regex = 'ticket-[0-9]{4}'
+''', '''
+[extend]
+path = "../1.toml"
+disabledRules = ["ticket"]
+[[rules]]
+id = "ticket"
+description = "no regex"
+''']
+
+[[chain]]
+name = "the later text completes a rule"
+configs = ['''
+[[rules]]
+id = "ticket"
+secretGroup = 1
+''', '''
+[extend]
+path = "../1.toml"
+[[rules]]
+id = "ticket"
+regex = 'ticket-([0-9]{4})'
+''']
+
+[[chain]]
+name = "the group is not in the new pattern"
+configs = ['''
+[[rules]]
+id = "ticket"
+regex = 'ticket-([0-9]{4})'
+secretGroup = 1
+''', '''
+[extend]
+path = "../1.toml"
+[[rules]]
+id = "ticket"
+regex = 'ticket-[0-9]{4}'
+''']
+
+[[chain]]
+name = "the last rule with one id counts"
+configs = ['''
+[[rules]]
+id = "ticket"
+regex = 'ticket-[0-9]{4}'
+[[rules.allowlists]]
+stopwords = ["1234"]
+[[rules]]
+id = "ticket"
+regex = 'ticket-[0-9]{4}'
+''']
+
+[[chain]]
+name = "allowlists add up"
+configs = ['''
+[allowlist]
+stopwords = ["1234"]
+[[rules]]
+id = "ticket"
+regex = 'ticket-[0-9]{4}'
+[rules.allowlist]
+stopwords = ["1111"]
+''', '''
+[extend]
+path = "../1.toml"
+[[allowlists]]
+stopwords = ["2222"]
+[[rules]]
+id = "ticket"
+[[rules.allowlists]]
+regexTarget = "line"
+regexes = ["ticket-3333 sample"]
+''']
+
+[[chain]]
+name = "targetRules in the first text"
+configs = ['''
+[[allowlists]]
+targetRules = ["ticket", "missing"]
+stopwords = ["1234"]
+[[rules]]
+id = "ticket"
+regex = 'ticket-[0-9]{4}'
+''', '''
+[extend]
+path = "../1.toml"
+''']
+
+[[chain]]
+name = "targetRules in the last text"
+configs = ['''
+[[rules]]
+id = "ticket"
+regex = 'ticket-[0-9]{4}'
+[[rules]]
+id = "order"
+regex = 'order-[0-9]{2}'
+''', '''
+[extend]
+path = "../1.toml"
+[[allowlists]]
+targetRules = ["ticket"]
+stopwords = ["1234", "order"]
+''']
+
+[[chain]]
+name = "targetRules without the rule"
+configs = ['''
+[[rules]]
+id = "ticket"
+regex = 'ticket-[0-9]{4}'
+''', '''
+[extend]
+path = "../1.toml"
+disabledRules = ["ticket"]
+[[allowlists]]
+targetRules = ["ticket"]
+stopwords = ["1234"]
+''']
+
+[[chain]]
+name = "the first of two texts has the default rules"
+configs = ['''
+[extend]
+useDefault = true
+disabledRules = ["private-key"]
+[[rules]]
+id = "ticket"
+regex = 'ticket-[0-9]{4}'
+''', '''
+[extend]
+path = "../1.toml"
+disabledRules = ["jwt"]
+''']
+
+[[chain]]
+name = "the first of three texts has the default rules"
+configs = ['''
+[extend]
+useDefault = true
+[[rules]]
+id = "ticket"
+regex = 'ticket-[0-9]{4}'
+''', '''
+[extend]
+path = "../1.toml"
+''', '''
+[extend]
+path = "../2.toml"
+''']
+
+[[chain]]
+name = "three texts"
+configs = ['''
+[[rules]]
+id = "ticket"
+regex = 'ticket-[0-9]{4}'
+[[rules]]
+id = "order"
+regex = 'order-[0-9]{2}'
+''', '''
+[extend]
+path = "../1.toml"
+disabledRules = ["order"]
+[[rules]]
+id = "ticket"
+regex = 'ticket-[0-9]{6}'
+''', '''
+[extend]
+path = "../2.toml"
+[[allowlists]]
+paths = ["src"]
+[[rules]]
+id = "left"
+regex = 'left-[0-9]'
+''']
+
+[[chain]]
+name = "path and useDefault in one text"
+configs = ['''
+[[rules]]
+id = "ticket"
+regex = 'ticket-[0-9]{4}'
+''', '''
+[extend]
+path = "../1.toml"
+useDefault = true
+''']
+
+[[chain]]
+name = "path and useDefault in the first of three texts"
+configs = ['''
+[extend]
+path = "../0.toml"
+useDefault = true
+[[rules]]
+id = "ticket"
+regex = 'ticket-[0-9]{4}'
+''', '''
+[extend]
+path = "../1.toml"
+''', '''
+[extend]
+path = "../2.toml"
+''']
+
+[[chain]]
+name = "excluded folders and files"
+configs = ['''
+[[allowlists]]
+paths = ['(?:^|/)vendored(?:/|$)', '\.sum$']
+[[rules]]
+id = "ticket"
+regex = 'ticket-[0-9]{4}'
+''', '''
+[extend]
+path = "../1.toml"
+[[allowlists]]
+paths = ['^src$']
+stopwords = ["1234"]
+''']
+
+[[chain]]
+name = "a pattern with the slash behind a folder"
+configs = ['''
+[[allowlists]]
+paths = ['^vendored/']
+[[rules]]
+id = "ticket"
+regex = 'ticket-[0-9]{4}'
+''']
+
+[[chain]]
+name = "the starting folder is excluded"
+configs = ['''
+[[allowlists]]
+paths = ['^[.a-z]']
+[[rules]]
+id = "ticket"
+regex = 'ticket-[0-9]{4}'
+''']
+
+[[chain]]
+name = "paths of a rule exclude no path as a whole"
+configs = ['''
+[[rules]]
+id = "ticket"
+regex = 'ticket-[0-9]{4}'
+[[rules.allowlists]]
+paths = ['vendored']
+[[rules]]
+id = "order"
+regex = 'order-[0-9]{2}'
+''', '''
+[extend]
+path = "../1.toml"
+[[allowlists]]
+targetRules = ["order"]
+paths = ['src']
+''']
+
+[[chain]]
+name = "an allowlist of paths with AND"
+configs = ['''
+[[allowlists]]
+condition = "AND"
+paths = ['vendored']
+[[rules]]
+id = "ticket"
+regex = 'ticket-[0-9]{4}'
+''']
+
+# While it walks through folders, gitleaks does not look at the condition. When
+# it searches a text, it does.
+[[chain]]
+name = "paths AND something in the text"
+only_gitleaks_skips = ["vendored", "docs/vendored.txt"]
+configs = ['''
+[[allowlists]]
+condition = "AND"
+paths = ['vendored']
+regexTarget = "line"
+regexes = ["sample"]
+[[rules]]
+id = "ticket"
+regex = 'ticket-[0-9]{4}'
+''']

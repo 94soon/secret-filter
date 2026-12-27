@@ -15,6 +15,10 @@ use crate::syntax;
 pub(crate) type Str = Cow<'static, str>;
 pub(crate) type List<T> = Cow<'static, [T]>;
 
+/// How many files that extend each other gitleaks reads. It ignores the
+/// `[extend]` of the last one.
+const MAX_LAYERS: usize = 3;
+
 /// How sure a rule is that what it finds is a secret.
 ///
 /// The order is from the most to the least certain.
@@ -32,6 +36,22 @@ pub enum Class {
     Guess,
 }
 
+/// Where the rule behind a finding comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Origin {
+    /// A default rule of gitleaks. This crate adds some exceptions and patterns
+    /// to `generic-api-key`, which still counts as a rule of gitleaks.
+    Gitleaks,
+    /// A rule of this crate that gitleaks does not have.
+    SecretFilter,
+    /// A rule of the caller's configuration. This includes a built-in rule that
+    /// the configuration changes with a `[[rules]]` entry of the same id,
+    /// whatever the entry sets. An allowlist with `targetRules` is no such entry.
+    Config,
+    /// No rule, but one of [`FindOptions::literals`](crate::FindOptions::literals).
+    Literal,
+}
+
 /// What a configuration contains, with patterns in the syntax of the `regex`
 /// crate.
 #[derive(Clone, Debug, Default)]
@@ -46,6 +66,7 @@ pub(crate) struct Rule {
     pub id: Str,
     pub description: Str,
     pub class: Class,
+    pub origin: Origin,
     pub regex: Option<Str>,
     pub path: Option<Str>,
     pub entropy: f64,
@@ -127,7 +148,7 @@ struct Extend {
     path: String,
     url: String,
     #[serde(rename = "usedefault")]
-    _use_default: bool,
+    use_default: bool,
     #[serde(rename = "disabledrules")]
     disabled_rules: Vec<String>,
 }
@@ -185,28 +206,21 @@ impl Rules {
     /// A rule whose id exists already changes that rule the way `[extend]` does
     /// in gitleaks: what the new rule sets replaces the old value, and keywords
     /// and allowlists are added.
-    pub fn extend(&mut self, toml: &str) -> Result<(), ConfigError> {
+    pub fn extend(&mut self, toml: &str, origin: Origin) -> Result<(), ConfigError> {
         let file = parse(toml)?;
         if !file.extend.path.is_empty() || !file.extend.url.is_empty() {
             return error("extend.path and extend.url are not followed, pass one merged file");
         }
         self.rules.retain(|rule| !file.extend.disabled_rules.iter().any(|id| *id == rule.id));
 
-        let mut index: HashMap<Str, usize> =
-            self.rules.iter().enumerate().map(|(i, rule)| (rule.id.clone(), i)).collect();
+        let mut index = self.index();
         for rule in file.rules {
             let class = rule.class;
-            let rule = Rule::from_file(rule, &index)?;
-            match index.get(&rule.id) {
-                Some(&i) => {
-                    self.rules[i].merge(rule);
-                    self.rules[i].class = class.unwrap_or(self.rules[i].class);
-                }
-                None => {
-                    index.insert(rule.id.clone(), self.rules.len());
-                    self.rules.push(rule);
-                }
+            let rule = Rule::from_file(rule, origin)?;
+            if !index.contains_key(&rule.id) {
+                rule.check_matches_something()?;
             }
+            self.add(rule, class, &mut index);
         }
         for rule in &self.rules {
             rule.validate(&index)?;
@@ -227,6 +241,127 @@ impl Rules {
             }
         }
         Ok(())
+    }
+
+    /// Lays configurations over each other, the innermost first, as gitleaks
+    /// 8.30.1 does with files that extend each other by `path`.
+    ///
+    /// Each text is read for itself, and the result is checked at the end. So
+    /// this differs from calling [`Rules::extend`] for one text after another.
+    pub fn layered(texts: &[&str], builtin: impl FnOnce() -> Rules) -> Result<Rules, ConfigError> {
+        if texts.len() > MAX_LAYERS {
+            return error(format!(
+                "gitleaks lays at most {MAX_LAYERS} configurations over each other"
+            ));
+        }
+        let in_text =
+            |i: usize| move |e: ConfigError| ConfigError(format!("text {}: {}", i + 1, e.0));
+        let mut files = Vec::with_capacity(texts.len());
+        for (i, text) in texts.iter().enumerate() {
+            files.push(parse(text).map_err(in_text(i))?);
+        }
+        // gitleaks does not follow the `[extend]` of the third file.
+        let first_followed = files.len().saturating_sub(MAX_LAYERS - 1);
+        for (i, file) in files.iter().enumerate().skip(first_followed) {
+            if file.extend.use_default && !file.extend.path.is_empty() {
+                return error("extend.path cannot be used together with extend.useDefault")
+                    .map_err(in_text(i));
+            }
+        }
+        let use_default = files[first_followed..].iter().any(|file| file.extend.use_default);
+
+        let mut rules = if use_default { builtin() } else { Rules::default() };
+        let outermost = files.len().saturating_sub(1);
+        for (i, file) in files.into_iter().enumerate() {
+            rules.lay(file, i == outermost).map_err(in_text(i))?;
+        }
+        Ok(rules)
+    }
+
+    /// Lays one configuration over the rules. The outermost one also finishes
+    /// them.
+    fn lay(&mut self, file: File, outermost: bool) -> Result<(), ConfigError> {
+        // The last of several rules with one id counts.
+        let mut own: HashMap<String, usize> = HashMap::new();
+        let mut rules: Vec<(Rule, Option<Class>)> = Vec::new();
+        for rule in file.rules {
+            let class = rule.class;
+            let rule = Rule::from_file(rule, Origin::Config)?;
+            match own.get(&*rule.id) {
+                Some(&i) => rules[i] = (rule, class),
+                None => {
+                    own.insert(rule.id.to_string(), rules.len());
+                    rules.push((rule, class));
+                }
+            }
+        }
+        for (rule, _) in &rules {
+            rule.check_required(|id| own.contains_key(id))?;
+        }
+
+        self.rules.retain(|rule| !file.extend.disabled_rules.iter().any(|id| *id == rule.id));
+        let mut index = self.index();
+        for (rule, class) in rules {
+            self.add(rule, class, &mut index);
+        }
+
+        let mut targeted = Vec::new();
+        for list in one_or_many(file.allowlists, file.allowlist, "")? {
+            let targets = list.target_rules.clone();
+            let allowlist = Allowlist::from_file(list, "allowlists")?;
+            if targets.is_empty() {
+                self.allowlists.push(allowlist);
+            } else {
+                targeted.push((targets, allowlist));
+            }
+        }
+        // gitleaks reads `targetRules` only in the outermost file.
+        if !outermost {
+            return Ok(());
+        }
+
+        for rule in &mut self.rules {
+            rule.check_matches_something()?;
+            if rule.regex.is_some() {
+                rule.check_secret_group()?;
+            }
+            // A rule that needs a disabled one never reports, but others may
+            // still need it.
+            if rule.required.iter().any(|required| !index.contains_key(&required.id)) {
+                rule.required = Cow::Borrowed(&[]);
+                rule.skip_report = true;
+            }
+        }
+        for (targets, allowlist) in targeted {
+            for id in targets {
+                let Some(&i) = index.get(id.as_str()) else {
+                    return error(format!("allowlists: target rule {id} does not exist"));
+                };
+                self.rules[i].allowlists.to_mut().push(allowlist.clone());
+            }
+        }
+        Ok(())
+    }
+
+    fn index(&self) -> HashMap<Str, usize> {
+        self.rules.iter().enumerate().map(|(i, rule)| (rule.id.clone(), i)).collect()
+    }
+
+    /// Adds a rule, or changes the one that has its id.
+    fn add(&mut self, rule: Rule, class: Option<Class>, index: &mut HashMap<Str, usize>) {
+        match index.get(&rule.id) {
+            Some(&i) => {
+                if rule.origin == Origin::Config {
+                    self.rules[i].origin = Origin::Config;
+                }
+                self.rules[i].merge(rule);
+                self.rules[i].class = class.unwrap_or(self.rules[i].class);
+            }
+            None => {
+                index.insert(rule.id.clone(), self.rules.len());
+                self.rules.push(rule);
+            }
+        }
     }
 }
 
@@ -270,13 +405,10 @@ fn one_or_many(
 }
 
 impl Rule {
-    fn from_file(file: FileRule, known: &HashMap<Str, usize>) -> Result<Rule, ConfigError> {
+    fn from_file(file: FileRule, origin: Origin) -> Result<Rule, ConfigError> {
         let id = file.id;
         if id.trim().is_empty() {
             return error("a rule has no id");
-        }
-        if file.regex.is_empty() && file.path.is_empty() && !known.contains_key(id.as_str()) {
-            return error(format!("{id}: a rule needs a regex or a path"));
         }
         let allowlists = one_or_many(file.allowlists, file.allowlist, &id)?
             .into_iter()
@@ -287,6 +419,7 @@ impl Rule {
             path: pattern(&[file.path], &id)?,
             description: file.description.into(),
             class: file.class.unwrap_or(Class::Key),
+            origin,
             entropy: file.entropy,
             secret_group: file.secret_group,
             keywords: strings(file.keywords, |word| word.to_ascii_lowercase()),
@@ -322,11 +455,27 @@ impl Rule {
     }
 
     fn validate(&self, known: &HashMap<Str, usize>) -> Result<(), ConfigError> {
+        self.check_required(|id| known.contains_key(id))?;
+        self.check_secret_group()
+    }
+
+    fn check_matches_something(&self) -> Result<(), ConfigError> {
+        if self.regex.is_none() && self.path.is_none() {
+            return error(format!("{}: a rule needs a regex or a path", self.id));
+        }
+        Ok(())
+    }
+
+    fn check_required(&self, known: impl Fn(&str) -> bool) -> Result<(), ConfigError> {
         for required in self.required.iter() {
-            if !known.contains_key(&required.id) {
+            if !known(&required.id) {
                 return error(format!("{}: required rule {} does not exist", self.id, required.id));
             }
         }
+        Ok(())
+    }
+
+    fn check_secret_group(&self) -> Result<(), ConfigError> {
         if self.secret_group > 0 {
             let groups = self.regex.as_deref().map_or(0, capture_groups);
             if self.secret_group > groups {

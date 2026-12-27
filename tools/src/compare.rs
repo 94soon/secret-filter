@@ -38,23 +38,36 @@ impl Finding {
 }
 
 /// Rule by rule: the number of findings, and one place as an example.
-type Tally = BTreeMap<String, (usize, String)>;
+pub type Tally = BTreeMap<String, (usize, String)>;
+
+#[derive(Default)]
+pub struct Comparison {
+    both: usize,
+    pub other_rule: Tally,
+    pub only_gitleaks: Tally,
+    pub only_ours: Tally,
+}
 
 fn count(tally: &mut Tally, rule: &str, file: &Path, line: usize) {
     let place = || format!("{}:{line}", file.display());
     tally.entry(rule.to_owned()).or_insert_with(|| (0, place())).0 += 1;
 }
 
-pub fn run(filter: &Filter, folder: &str, report: &str, reasons: &str) -> Result<ExitCode> {
-    let folder = Path::new(folder);
+/// Compares the findings in those files of `folder` that `searched` accepts.
+pub fn findings(
+    filter: &Filter,
+    folder: &Path,
+    report: &Path,
+    searched: impl Fn(&Path) -> bool,
+) -> Result<Comparison> {
     let mut theirs: BTreeMap<PathBuf, Vec<Finding>> = BTreeMap::new();
     for finding in serde_json::from_slice::<Vec<Finding>>(&fs::read(report)?)? {
         theirs.entry(finding.file.clone()).or_default().push(finding);
     }
 
-    let mut both = 0;
-    let (mut other_rule, mut only_gitleaks, mut only_ours) = <(Tally, Tally, Tally)>::default();
-    for file in files(folder)? {
+    let mut result = Comparison::default();
+    let Comparison { both, other_rule, only_gitleaks, only_ours } = &mut result;
+    for file in files(folder)?.into_iter().filter(|file| searched(file)) {
         let text = fs::read(folder.join(&file))?;
         let options = FindOptions { path: file.to_str(), ..Default::default() };
         let mut ours = filter.find(&text, &options)?;
@@ -64,22 +77,28 @@ pub fn run(filter: &Filter, folder: &str, report: &str, reasons: &str) -> Result
             if let Some(i) = ours.iter().position(|found| found.rule == finding.rule && same(found))
             {
                 ours.swap_remove(i);
-                both += 1;
+                *both += 1;
             } else if all.iter().any(|found| {
                 same(found) || contains(&text[found.start..found.end], finding.secret.as_bytes())
             }) {
-                count(&mut other_rule, &finding.rule, &file, finding.start_line);
+                count(other_rule, &finding.rule, &file, finding.start_line);
             } else {
-                count(&mut only_gitleaks, &finding.rule, &file, finding.start_line);
+                count(only_gitleaks, &finding.rule, &file, finding.start_line);
             }
         }
         for found in ours {
-            count(&mut only_ours, &found.rule, &file, found.line);
+            count(only_ours, &found.rule, &file, found.line);
         }
     }
     if !theirs.is_empty() {
         return Err(format!("{} reported files are not in the folder", theirs.len()).into());
     }
+    Ok(result)
+}
+
+pub fn run(filter: &Filter, folder: &str, report: &str, reasons: &str) -> Result<ExitCode> {
+    let Comparison { both, other_rule, only_gitleaks, only_ours } =
+        findings(filter, Path::new(folder), Path::new(report), |_| true)?;
 
     let reasons = fs::read_to_string(reasons)?;
     let reason = |rule: &str| {
