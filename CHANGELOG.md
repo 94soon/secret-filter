@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+Versions follow the rule in the [README](README.md#versions). The section of a
+version becomes the text of its release.
+
+## 0.1.0
 
 - `Filter::find` and `Filter::mask` with the rules of gitleaks 8.30.1 and own
   rules, in the classes `Key`, `Assigned` and `Guess`.
