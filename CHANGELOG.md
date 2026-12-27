@@ -3,6 +3,16 @@
 Versions follow the rule in the [README](README.md#versions). The section of a
 version becomes the text of its release.
 
+## 0.3.0
+
+- `Filter::with_configs` lays up to three configurations over each other, as
+  gitleaks does with files that extend each other by `path`.
+- `Filter::excludes_path` tells whether the configuration excludes a file or a
+  folder as a whole. An allowlist with `condition = "AND"` and something else
+  beside the paths excludes none, while `gitleaks dir` 8.30.1 skips its paths.
+- Both are in the TypeScript package too: `new Filter([base, user])` and
+  `filter.excludesPath(path)`.
+
 ## 0.2.0
 
 - Fewer texts are masked by mistake: in a text about `"token:"`, with the colon
