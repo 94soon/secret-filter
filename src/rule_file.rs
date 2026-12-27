@@ -11,6 +11,7 @@ use memchr::memchr_iter;
 use regex_syntax::ast::parse::Parser;
 use regex_syntax::ast::{Ast, ClassSet, ClassSetItem, RepetitionKind, RepetitionRange};
 use regex_syntax::hir::Hir;
+use regex_syntax::hir::translate::TranslatorBuilder;
 use toml::Spanned;
 use toml::de::{DeTable, DeValue};
 
@@ -66,11 +67,8 @@ const CONDITIONS: [(&str, bool); 2] = [("OR", false), ("AND", true)];
 const TARGETS: [(&str, Target); 3] =
     [("secret", Target::Secret), ("match", Target::Match), ("line", Target::Line)];
 
-/// The largest file, in bytes.
-const MAX_BYTES: usize = 256 << 10;
-
-/// How many rules and allowlists a file can have together.
-const MAX_TABLES: usize = 300;
+/// The largest file, in bytes. It also limits the number of rules and words.
+const MAX_BYTES: usize = 1 << 20;
 
 /// How many issues an error lists.
 const MAX_ISSUES: usize = 100;
@@ -80,13 +78,9 @@ const MAX_ISSUES: usize = 100;
 /// match take longer than half a second in 40 KB in WebAssembly.
 const MAX_PARTS: usize = 500;
 
-/// The sum of the [`parts`] of all regular expressions in a file. It keeps the
-/// memory of a filter near 100 MB.
-const MAX_FILE_PARTS: usize = 20_000;
-
-/// How many keywords and stopwords a file can have together. All of them can match
-/// at one place of a text.
-const MAX_WORDS: usize = 5_000;
+/// The sum of the [`parts`] of all regular expressions in a file. The time to read a
+/// file grows with it, to about half a second at worst.
+const MAX_FILE_PARTS: usize = 400_000;
 
 type Value<'t> = Spanned<DeValue<'t>>;
 
@@ -100,9 +94,7 @@ pub(crate) fn read(toml: &str) -> Result<Rules, RuleFileError> {
         newlines: memchr_iter(b'\n', toml.as_bytes()).collect(),
         issues: Vec::new(),
         id_lines: HashMap::new(),
-        tables: 0,
         parts: 0,
-        words: 0,
     };
     for e in errors {
         reader.report(e.span().map_or(0, |span| span.start), e.message());
@@ -122,7 +114,7 @@ pub(crate) fn read(toml: &str) -> Result<Rules, RuleFileError> {
 ///
 /// A Unicode class such as `\pL` compiles to as much as 80 simple ones, and a
 /// group that captures costs the search as much as 20.
-fn parts(ast: &Ast) -> usize {
+pub(crate) fn parts(ast: &Ast) -> usize {
     let sum = |items: &[Ast]| items.iter().map(parts).fold(0, usize::saturating_add);
     match ast {
         Ast::Repetition(repetition) => {
@@ -167,12 +159,8 @@ struct Reader {
     issues: Vec<RuleFileIssue>,
     /// The line of every rule id so far.
     id_lines: HashMap<String, usize>,
-    /// How many rules and allowlists there are so far.
-    tables: usize,
     /// The sum of the [`parts`] so far.
     parts: usize,
-    /// How many keywords and stopwords there are so far.
-    words: usize,
 }
 
 impl<'t> Reader {
@@ -209,7 +197,6 @@ impl<'t> Reader {
 
     fn rule(&mut self, what: &str, value: &Value<'t>) -> Option<Rule> {
         let table = self.table(what, value)?;
-        self.count_table(value)?;
         for field in ["id", "regex"] {
             if !table.contains_key(field) {
                 self.report(value.span().start, format!("the rule has no `{field}`"));
@@ -285,19 +272,8 @@ impl<'t> Reader {
         Some(rule)
     }
 
-    /// Counts a rule or an allowlist. Those above the limit are not read.
-    fn count_table(&mut self, value: &Value<'t>) -> Option<()> {
-        self.tables += 1;
-        if self.tables == MAX_TABLES + 1 {
-            let message = format!("the file has more than {MAX_TABLES} rules and allowlists");
-            self.report(value.span().start, message);
-        }
-        (self.tables <= MAX_TABLES).then_some(())
-    }
-
     fn allowlist(&mut self, what: &str, value: &Value<'t>) -> Option<Allowlist> {
         let table = self.table(what, value)?;
-        self.count_table(value)?;
         if !["regexes", "stopwords", "paths"].iter().any(|field| table.contains_key(*field)) {
             self.report(
                 value.span().start,
@@ -382,12 +358,6 @@ impl<'t> Reader {
         let mut words: Vec<String> = words.iter().map(|word| normalize(word)).collect();
         words.sort_unstable();
         words.dedup();
-        let before = self.words;
-        self.words += words.len();
-        if before <= MAX_WORDS && self.words > MAX_WORDS {
-            let message = format!("the file has more than {MAX_WORDS} keywords and stopwords");
-            self.report(value.span().start, message);
-        }
         words.into_iter().map(Str::from).collect()
     }
 
@@ -428,10 +398,11 @@ impl<'t> Reader {
     }
 
     fn regex(&mut self, what: &str, value: &Value<'t>) -> Option<(String, Hir)> {
-        let source = self.string(what, value)?;
+        let source = syntax::from_go(&self.string(what, value)?);
         let at = value.span().start;
         let before = self.parts;
-        self.parts += self.measure(what, at, &syntax::from_go(&source))?;
+        let (ast, parts) = self.measure(what, at, &source)?;
+        self.parts += parts;
         if self.parts > MAX_FILE_PARTS {
             if before <= MAX_FILE_PARTS {
                 let message = "the regular expressions of the file are too large together";
@@ -439,25 +410,27 @@ impl<'t> Reader {
             }
             return None;
         }
-        match config::translate(&source) {
-            Ok((_, hir)) if hir.properties().minimum_len() == Some(0) => {
+        match TranslatorBuilder::new().utf8(false).build().translate(&source, &ast) {
+            Ok(hir) if hir.properties().minimum_len() == Some(0) => {
                 self.report(at, format!("{what} matches an empty text"));
                 None
             }
-            Ok(regex) => Some(regex),
-            Err(kind) => {
-                self.report(at, format!("{what} does not parse: {kind}"));
+            Ok(hir) => Some((source, hir)),
+            Err(e) => {
+                self.report(at, format!("{what} does not parse: {}", e.kind()));
                 None
             }
         }
     }
 
-    /// Returns the [`parts`] of a translated pattern, or notes that it does not
-    /// parse or is too large. This comes before [`config::translate`], which can
-    /// take long for a large one.
-    fn measure(&mut self, what: &str, at: usize, pattern: &str) -> Option<usize> {
-        let parts = match Parser::new().parse(pattern) {
-            Ok(ast) => parts(&ast),
+    /// Returns a pattern with its [`parts`], or notes that it does not parse or is
+    /// too large. The next step can take long for a large one.
+    fn measure(&mut self, what: &str, at: usize, pattern: &str) -> Option<(Ast, usize)> {
+        let (ast, parts) = match Parser::new().parse(pattern) {
+            Ok(ast) => {
+                let parts = parts(&ast);
+                (ast, parts)
+            }
             Err(e) => {
                 self.report(at, format!("{what} does not parse: {}", e.kind()));
                 return None;
@@ -471,7 +444,7 @@ impl<'t> Reader {
             );
             return None;
         }
-        Some(parts)
+        Some((ast, parts))
     }
 
     /// Reads a list of regular expressions, one of which has to match, as one.
@@ -511,5 +484,9 @@ fn is_blank(c: char) -> bool {
 
 /// How a message calls a field. The name can have any character.
 fn quoted(field: &str) -> String {
+    if field.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
+        // Nearly every field. A file can have many thousands.
+        return ["`", field, "`"].concat();
+    }
     format!("`{}`", field.escape_debug())
 }

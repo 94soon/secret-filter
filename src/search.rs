@@ -10,8 +10,9 @@
 //!    rest of the text. It is fast with most texts and gives up with the others.
 //! 3. Then [`Steps`] goes on byte by byte.
 
-use std::ops::Range;
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::collections::{HashMap, VecDeque};
+use std::ops::{Range, RangeInclusive};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use memchr::memchr_iter;
 use regex_automata::hybrid;
@@ -19,13 +20,16 @@ use regex_automata::hybrid::dfa::{Cache, DFA};
 use regex_automata::meta::{self, Regex};
 use regex_automata::nfa::thompson::{self, NFA, State, WhichCaptures};
 use regex_automata::util::prefilter::Prefilter;
-use regex_automata::util::primitives::{PatternID, StateID};
+use regex_automata::util::primitives::StateID;
 use regex_automata::{Anchored, Input, MatchKind};
+use regex_syntax::ast::parse::Parser;
+use regex_syntax::hir::translate::TranslatorBuilder;
 use regex_syntax::hir::{Class, Hir, HirKind};
 
 use crate::clock::Deadline;
 use crate::config::Str;
 use crate::find::FindError;
+use crate::rule_file;
 
 /// The largest [`cost`] times bytes for the engine between two looks at the clock. It
 /// takes about 0.1 seconds at worst. The unit tests of this module have short texts.
@@ -37,12 +41,55 @@ pub(crate) struct Pattern {
     source: Str,
     /// The largest compiled size, in bytes.
     size_limit: usize,
-    compiled: OnceLock<Option<Box<Compiled>>>,
+    /// Where to keep it compiled, if not here.
+    shelf: Option<Arc<Shelf>>,
+    compiled: OnceLock<Option<Arc<Compiled>>>,
+}
+
+/// Compiled patterns, but not all: those of a large rule file would need gigabytes.
+#[derive(Debug, Default)]
+pub(crate) struct Shelf(Mutex<Kept>);
+
+#[derive(Debug, Default)]
+struct Kept {
+    compiled: HashMap<Str, Arc<Compiled>>,
+    /// The first one is the next to go.
+    order: VecDeque<Str>,
+    /// The sum of the [`rule_file::parts`].
+    parts: usize,
+}
+
+/// The largest [`Kept::parts`]. They need 100 MB at most, or 250 MB if most of them
+/// are groups.
+const MAX_KEPT_PARTS: usize = 20_000;
+
+impl Shelf {
+    fn get(&self, pattern: &Pattern) -> Option<Arc<Compiled>> {
+        let kept = || self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(compiled) = kept().compiled.get(&pattern.source) {
+            return Some(Arc::clone(compiled));
+        }
+        let new = Arc::new(pattern.compile()?);
+        let mut kept = kept();
+        if kept.compiled.insert(pattern.source.clone(), Arc::clone(&new)).is_none() {
+            kept.order.push_back(pattern.source.clone());
+            kept.parts += new.parts;
+        }
+        while kept.parts > MAX_KEPT_PARTS {
+            let Some(old) = kept.order.pop_front().and_then(|key| kept.compiled.remove(&key))
+            else {
+                break;
+            };
+            kept.parts -= old.parts;
+        }
+        Some(new)
+    }
 }
 
 #[derive(Debug)]
 struct Compiled {
     hir: Hir,
+    parts: usize,
     cost: usize,
     /// How many newlines a match can have, if this has a limit. A newline behind a
     /// backslash does not count, because many rules have `(?:[^"\n]|\\.)*`.
@@ -56,22 +103,27 @@ struct Compiled {
 }
 
 impl Pattern {
-    pub fn new(source: Str, size_limit: usize) -> Pattern {
-        Pattern { source, size_limit, compiled: OnceLock::new() }
+    pub fn new(source: Str, size_limit: usize, shelf: Option<Arc<Shelf>>) -> Pattern {
+        Pattern { source, size_limit, shelf, compiled: OnceLock::new() }
     }
 
     /// Prepares the pattern. `owner` is the rule that an error names.
     pub fn get<'p>(&'p self, owner: &'p str) -> Result<Searcher<'p>, FindError> {
-        let compiled = self.compiled.get_or_init(|| self.compile());
-        let compiled = compiled.as_ref().ok_or_else(|| too_large(owner))?;
+        let compiled = match &self.shelf {
+            Some(shelf) => shelf.get(self),
+            None => self.compiled.get_or_init(|| self.compile().map(Arc::new)).clone(),
+        };
+        let compiled = compiled.ok_or_else(|| too_large(owner))?;
         Ok(Searcher { pattern: self, compiled, owner })
     }
 
-    fn compile(&self) -> Option<Box<Compiled>> {
-        let mut parser = regex_syntax::ParserBuilder::new().utf8(false).build();
-        let hir = parser.parse(&self.source).ok()?;
+    fn compile(&self) -> Option<Compiled> {
+        let ast = Parser::new().parse(&self.source).ok()?;
+        let mut translator = TranslatorBuilder::new().utf8(false).build();
+        let hir = translator.translate(&self.source, &ast).ok()?;
         let rare = Bytes::endless(&hir).except();
-        Some(Box::new(Compiled {
+        Some(Compiled {
+            parts: rule_file::parts(&ast),
             cost: cost(&hir),
             lines: (!has_endless_lines(&hir, false)).then(|| Bytes::NEWLINE.count(&hir)),
             rare,
@@ -79,7 +131,7 @@ impl Pattern {
             hir,
             regex: OnceLock::new(),
             steps: OnceLock::new(),
-        }))
+        })
     }
 
     /// The memory for the states that a search has seen. A search can fill it
@@ -260,14 +312,13 @@ fn has_endless_lines(hir: &Hir, inside: bool) -> bool {
 }
 
 /// A prepared [`Pattern`].
-#[derive(Clone, Copy)]
 pub(crate) struct Searcher<'p> {
     pattern: &'p Pattern,
-    compiled: &'p Compiled,
+    compiled: Arc<Compiled>,
     owner: &'p str,
 }
 
-impl<'p> Searcher<'p> {
+impl Searcher<'_> {
     pub fn is_match(&self, text: &[u8], deadline: &Deadline) -> Result<bool, FindError> {
         if self.is_quick(text.len()) {
             return Ok(self.regex()?.is_match(text));
@@ -276,9 +327,9 @@ impl<'p> Searcher<'p> {
     }
 
     /// The matches in their order, which do not overlap.
-    pub fn matches<'t>(&self, text: &'t [u8]) -> Matches<'p, 't> {
+    pub fn matches<'s, 't>(&'s self, text: &'t [u8]) -> Matches<'s, 't> {
         let way = Way::Windows(Window { end: 0, next: 0 });
-        Matches { searcher: *self, text, at: 0, last_end: None, way }
+        Matches { searcher: self, text, at: 0, last_end: None, way }
     }
 
     pub fn has_groups(&self) -> bool {
@@ -297,7 +348,7 @@ impl<'p> Searcher<'p> {
         number: usize,
         deadline: &Deadline,
     ) -> Result<Option<Range<usize>>, FindError> {
-        let mut numbers = if number == 0 { 1..=self.groups() } else { number..=number };
+        let numbers = if number == 0 { 1..=self.groups() } else { number..=number };
         // Each group takes more time.
         if self.is_quick(text.len().saturating_mul(1 + self.groups())) {
             let regex = self.regex()?;
@@ -306,13 +357,8 @@ impl<'p> Searcher<'p> {
             let mut found = numbers.filter_map(|number| groups.get_group(number));
             return Ok(found.find(|group| !group.is_empty()).map(|group| group.range()));
         }
-        let steps = self.steps()?;
-        numbers
-            .find_map(|number| match steps.group(text, number, deadline) {
-                Ok(group) => group.filter(|group| !group.is_empty()).map(Ok),
-                Err(e) => Some(Err(e)),
-            })
-            .transpose()
+        let Some(whole) = self.matches(text).next(deadline)? else { return Ok(None) };
+        self.steps()?.group(text, whole, numbers, deadline)
     }
 
     fn is_quick(&self, len: usize) -> bool {
@@ -321,7 +367,7 @@ impl<'p> Searcher<'p> {
 
     /// The window that begins at `at`, if there is one.
     fn window(&self, text: &[u8], at: usize) -> Option<Window> {
-        let &Compiled { cost, lines, rare, rare_count, .. } = self.compiled;
+        let Compiled { cost, lines, rare, rare_count, .. } = *self.compiled;
         if self.is_quick(text.len() - at) {
             return Some(Window { end: text.len(), next: text.len() + 1 });
         }
@@ -349,7 +395,7 @@ impl<'p> Searcher<'p> {
         Ok(Way::Quick(steps.quick_cache()))
     }
 
-    fn regex(&self) -> Result<&'p Regex, FindError> {
+    fn regex(&self) -> Result<&Regex, FindError> {
         let new = || {
             let config = meta::Config::new()
                 .utf8_empty(false)
@@ -360,8 +406,8 @@ impl<'p> Searcher<'p> {
         self.compiled.regex.get_or_init(new).as_ref().ok_or_else(|| too_large(self.owner))
     }
 
-    fn steps(&self) -> Result<&'p Steps, FindError> {
-        let new = || Steps::new(self.pattern, self.compiled);
+    fn steps(&self) -> Result<&Steps, FindError> {
+        let new = || Steps::new(self.pattern, &self.compiled);
         self.compiled.steps.get_or_init(new).as_ref().ok_or_else(|| too_large(self.owner))
     }
 }
@@ -378,8 +424,8 @@ struct Window {
 }
 
 /// See [`Searcher::matches`].
-pub(crate) struct Matches<'p, 't> {
-    searcher: Searcher<'p>,
+pub(crate) struct Matches<'s, 't> {
+    searcher: &'s Searcher<'s>,
     text: &'t [u8],
     at: usize,
     last_end: Option<usize>,
@@ -620,27 +666,44 @@ impl Steps {
         Ok(if state.is_match() { range.start } else { start })
     }
 
-    /// The place of a group in the first match.
+    /// The place of the first of these groups in the match `whole` that is not empty.
     fn group(
         &self,
         text: &[u8],
-        number: usize,
+        whole: Range<usize>,
+        numbers: RangeInclusive<usize>,
         deadline: &Deadline,
     ) -> Result<Option<Range<usize>>, FindError> {
+        // A state needs memory for each group, so a large pattern takes more rounds.
+        let at_once = (1_000_000 / self.forward.get_nfa().states().len()).clamp(1, 16);
+        for first in numbers.clone().step_by(at_once) {
+            let end = (first + at_once).min(numbers.end() + 1);
+            let slots = self.slots(text, whole.clone(), 2 * first..2 * end, deadline)?;
+            if let Some(group) = slots.chunks_exact(2).find(|group| group[0] < group[1]) {
+                return Ok(Some(group[0] - 1..group[1] - 1));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Where groups start and end in the match `whole`, plus one. It is 0 for a group
+    /// that is not there. Group `n` has the slots `2 * n` and `2 * n + 1`.
+    fn slots(
+        &self,
+        text: &[u8],
+        whole: Range<usize>,
+        wanted: Range<usize>,
+        deadline: &Deadline,
+    ) -> Result<Vec<usize>, FindError> {
         let nfa = self.forward.get_nfa();
-        let Some(slots) = nfa.group_info().slots(PatternID::ZERO, number) else { return Ok(None) };
-        let slots = [slots.0, slots.1];
-        let mut now = Threads::new(nfa);
-        let mut next = Threads::new(nfa);
-        let mut found: Option<Place> = None;
-        for at in 0..=text.len() {
+        let mut now = Threads::new(nfa, wanted.clone());
+        let mut next = Threads::new(nfa, wanted.clone());
+        let mut slots = vec![0; wanted.len()];
+        let mut found = slots.clone();
+        now.add(nfa, text, whole.start, nfa.start_anchored(), &mut slots);
+        for at in whole.start..=whole.end {
             if at % self.pace == 0 {
                 deadline.check()?;
-            }
-            if found.is_none() {
-                now.add(nfa, slots, text, at, nfa.start_anchored(), [None; 2]);
-            } else if now.states.is_empty() {
-                break;
             }
             for &id in &now.states {
                 let to = match nfa.state(id) {
@@ -649,24 +712,22 @@ impl Steps {
                     State::Dense(transitions) => transitions.matches(text, at),
                     State::Match { .. } => {
                         // The threads behind this one have a lower priority.
-                        found = Some(now.places[id]);
+                        found.copy_from_slice(now.slots(id));
                         break;
                     }
                     _ => None,
                 };
                 if let Some(to) = to {
-                    next.add(nfa, slots, text, at + 1, to, now.places[id]);
+                    slots.copy_from_slice(now.slots(id));
+                    next.add(nfa, text, at + 1, to, &mut slots);
                 }
             }
             std::mem::swap(&mut now, &mut next);
             next.states.clear();
         }
-        Ok(found.and_then(|[start, end]| Some(start?..end?)))
+        Ok(found)
     }
 }
-
-/// Where a group starts and ends.
-type Place = [Option<usize>; 2];
 
 /// The states that a simulation of an NFA is in, the most important one first.
 struct Threads {
@@ -674,60 +735,77 @@ struct Threads {
     /// Where a state is in `states`, if it is there. Otherwise the number has no
     /// meaning.
     index: Vec<usize>,
-    /// The place of the group on the way to each state.
-    places: Vec<Place>,
-    /// States to go to, the next one last.
-    waiting: Vec<(StateID, Place)>,
+    /// The slots to follow.
+    wanted: Range<usize>,
+    /// The `wanted` slots of each state that reads a byte or ends the match.
+    slots: Vec<usize>,
+    waiting: Vec<Step>,
+}
+
+/// What [`Threads::add`] still has to do, the next step last.
+enum Step {
+    Go(StateID),
+    /// Give a slot the value back that it had on the way to the next states.
+    Restore(usize, usize),
 }
 
 impl Threads {
-    fn new(nfa: &NFA) -> Threads {
+    fn new(nfa: &NFA, wanted: Range<usize>) -> Threads {
         let len = nfa.states().len();
         Threads {
             states: Vec::with_capacity(len),
             index: vec![0; len],
-            places: vec![[None; 2]; len],
+            slots: vec![0; len * wanted.len()],
+            wanted,
             waiting: Vec::new(),
         }
     }
 
-    /// Goes to a state and to all that follow from it without another byte.
-    fn add(
-        &mut self,
-        nfa: &NFA,
-        slots: [usize; 2],
-        text: &[u8],
-        at: usize,
-        id: StateID,
-        place: Place,
-    ) {
-        self.waiting.push((id, place));
-        while let Some((id, mut place)) = self.waiting.pop() {
+    fn slots(&self, id: StateID) -> &[usize] {
+        &self.slots[id.as_usize() * self.wanted.len()..][..self.wanted.len()]
+    }
+
+    /// Goes to a state and to all that follow from it without another byte. `slots`
+    /// is the same again at the end.
+    fn add(&mut self, nfa: &NFA, text: &[u8], at: usize, id: StateID, slots: &mut [usize]) {
+        self.waiting.push(Step::Go(id));
+        while let Some(step) = self.waiting.pop() {
+            let id = match step {
+                Step::Go(id) => id,
+                Step::Restore(i, value) => {
+                    slots[i] = value;
+                    continue;
+                }
+            };
             if self.states.get(self.index[id]) == Some(&id) {
                 continue;
             }
             self.index[id] = self.states.len();
             self.states.push(id);
-            self.places[id] = place;
             match nfa.state(id) {
                 State::Look { look, next } => {
                     if nfa.look_matcher().matches(*look, text, at) {
-                        self.waiting.push((*next, place));
+                        self.waiting.push(Step::Go(*next));
                     }
                 }
                 State::Union { alternates } => {
-                    self.waiting.extend(alternates.iter().rev().map(|&id| (id, place)));
+                    self.waiting.extend(alternates.iter().rev().map(|&id| Step::Go(id)));
                 }
                 State::BinaryUnion { alt1, alt2 } => {
-                    self.waiting.extend([(*alt2, place), (*alt1, place)]);
+                    self.waiting.extend([Step::Go(*alt2), Step::Go(*alt1)]);
                 }
                 State::Capture { next, slot, .. } => {
-                    if let Some(i) = slots.iter().position(|&wanted| wanted == slot.as_usize()) {
-                        place[i] = Some(at);
+                    if self.wanted.contains(&slot.as_usize()) {
+                        let i = slot.as_usize() - self.wanted.start;
+                        self.waiting.push(Step::Restore(i, slots[i]));
+                        slots[i] = at + 1;
                     }
-                    self.waiting.push((*next, place));
+                    self.waiting.push(Step::Go(*next));
                 }
-                _ => {}
+                _ => {
+                    let len = slots.len();
+                    self.slots[id.as_usize() * len..][..len].copy_from_slice(slots);
+                }
             }
         }
     }
@@ -735,6 +813,7 @@ impl Threads {
 
 #[cfg(test)]
 mod tests {
+    use std::iter;
     use std::time::Duration;
 
     use super::*;
@@ -801,7 +880,7 @@ mod tests {
         let mut windows = 0;
         for _ in 0..4000 {
             let source = random.pattern(5);
-            let pattern = Pattern::new(source.clone().into(), 1 << 24);
+            let pattern = Pattern::new(source.clone().into(), 1 << 24, None);
             let searcher = pattern.get(&source).unwrap();
             let (regex, steps) = (searcher.regex().unwrap(), searcher.steps().unwrap());
             let len = random.below(400);
@@ -827,10 +906,13 @@ mod tests {
             assert_eq!(searcher.is_match(text, &deadline), Ok(!expected.is_empty()), "{source:?}");
             let mut groups = regex.create_captures();
             regex.captures(text, &mut groups);
-            for number in 0..=searcher.groups() {
-                let expected = groups.get_group(number).map(|group| group.range());
-                let found = steps.group(text, number, &deadline).unwrap();
-                assert_eq!(found, expected, "group {number} of {source:?}");
+            let last = searcher.groups();
+            for numbers in (0..=last).map(|number| number..=number).chain(iter::once(1..=last)) {
+                let Some(whole) = expected.first() else { break };
+                let mut groups = numbers.clone().filter_map(|number| groups.get_group(number));
+                let expected = groups.find(|group| !group.is_empty()).map(|group| group.range());
+                let found = steps.group(text, whole.clone(), numbers.clone(), &deadline).unwrap();
+                assert_eq!(found, expected, "groups {numbers:?} of {source:?}");
             }
         }
         assert!(windows > 1000, "{windows}");

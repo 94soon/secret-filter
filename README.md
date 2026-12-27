@@ -199,24 +199,35 @@ valid TOML, only the places that break the syntax are listed.
 
 ### Limits
 
-A file above one of these limits is refused with an error. A hundred ordinary rules
-fit, also with an allowlist for each.
+A file above one of these limits is refused with an error. Several thousand ordinary
+rules fit, for example 9,000 with about 40 parts each.
 
 | What | Limit |
 |---|---|
-| The file | 256 KiB |
-| Rules and allowlists together | 300 |
+| The file | 1 MiB |
 | One regular expression | 500 parts |
-| All regular expressions together | 20,000 parts |
-| Keywords and stopwords together | 5,000 |
+| All regular expressions together | 400,000 parts |
 
-An error lists the first 100 issues at most. A word that comes again in the same
-list counts once.
+An error lists the first 100 issues at most.
 
 The parts of a regular expression are its characters, classes and assertions, with
 every repetition written out: `\bacme_[0-9a-z]{32}\b` has 39. A Unicode class such
 as `\pL` counts as 80, and a group that captures adds 20. The `regexes` of one
 allowlist count as one regular expression, and so do its `paths`.
+
+The time to read a file grows with the number of its rules. These are the times for
+ordinary rules with keywords on an Apple M5 Max:
+
+| Rules | Rust | TypeScript |
+|---|---|---|
+| 100 | 0.5 ms | 8 ms |
+| 1,000 | 5 ms | 20 ms |
+| 9,000 | 52 ms | 98 ms |
+
+Give each rule keywords. A regular expression is prepared for the search only when
+one of its keywords is in a text, so the number of rules hardly changes the time of
+a search. A filter keeps the prepared ones for the next text up to 20,000 parts, which
+limits its memory.
 
 ### Check a file before you accept it
 

@@ -192,9 +192,14 @@ describe("a rule file", () => {
   });
 });
 
-test("keeps the time limit in the search of a single rule", () => {
+test("keeps the time limit with one rule and with many", () => {
   const letters = "[a-z]{1000}".repeat(10);
+  const manyRules = Array.from(
+    { length: 800 },
+    (_, i) => `[[rules]]\nid = "${i}"\nregex = 'a.{0,480}${i}#'\nkeywords = ["a"]\n`,
+  ).join("");
   const filters = [
+    new Filter({ ruleFile: `version = 1\n${manyRules}` }),
     new Filter(`[[rules]]\nid = "a"\nregex = '${letters}[0-9]'`),
     new Filter(`[[rules]]\nid = "a"\nregex = '${letters}.*[0-9]'`),
     new Filter(`[[rules]]\nid = "a"\nregex = '(?s).+'\n[[allowlists]]\nregexes = ['${letters}[0-9]']`),

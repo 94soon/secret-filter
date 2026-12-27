@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use aho_corasick::{AhoCorasick, AhoCorasickBuilder, AhoCorasickKind};
@@ -271,7 +271,10 @@ impl Filter {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn from_rule_file(toml: &str) -> Result<Filter, RuleFileError> {
-        Ok(Filter::with_size_limit(rule_file::read(toml)?, RULE_FILE_PATTERN_LIMIT))
+        let shelf = Arc::default();
+        Ok(Filter::with_patterns(rule_file::read(toml)?, |source| {
+            Pattern::new(source.clone(), RULE_FILE_PATTERN_LIMIT, Some(Arc::clone(&shelf)))
+        }))
     }
 
     /// Whether the configuration excludes a file or a folder as a whole.
@@ -317,11 +320,12 @@ impl Filter {
     }
 
     fn new(rules: Rules) -> Filter {
-        Filter::with_size_limit(rules, config::PATTERN_LIMIT)
+        Filter::with_patterns(rules, |source| {
+            Pattern::new(source.clone(), config::PATTERN_LIMIT, None)
+        })
     }
 
-    fn with_size_limit(rules: Rules, size_limit: usize) -> Filter {
-        let pattern = |source: &Str| Pattern::new(source.clone(), size_limit);
+    fn with_patterns(rules: Rules, pattern: impl Fn(&Str) -> Pattern + Copy) -> Filter {
         let index_of = |id: &str| rules.rules.iter().position(|rule| rule.id == id);
         let mut keyword_rules = Vec::new();
         let mut allowed_commits = Vec::new();

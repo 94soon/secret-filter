@@ -43,7 +43,10 @@ fn a_rule_that_does_not_fit_in_memory_is_an_error() {
         r"\pL{1000}".repeat(20)
     ));
     let options = FindOptions::default();
-    assert_eq!(filter.find("huge", &options), Err(FindError::RuleTooLarge("huge".into())));
+    // A match has at least 20,000 letters, so nothing is compiled for a short text.
+    assert_eq!(filter.find("huge", &options), Ok(vec![]));
+    let long = "huge".repeat(5_000);
+    assert_eq!(filter.find(&long, &options), Err(FindError::RuleTooLarge("huge".into())));
     assert_eq!(filter.find("small", &options), Ok(vec![]));
 }
 

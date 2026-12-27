@@ -106,6 +106,26 @@ fn an_error_lists_the_lines() {
 }
 
 #[test]
+fn thousands_of_rules_find_their_values() {
+    let rule = |i: usize| {
+        format!(
+            "[[rules]]\nid = 'r{i}'\nregex = '\\bkey{i}_[0-9a-z]{{24}}\\b'\nkeywords = ['key{i}_']\n"
+        )
+    };
+    let file = "version = 1\n".to_owned() + &(0..9_000).map(rule).collect::<String>();
+    let filter = Filter::from_rule_file(&file).unwrap();
+    // More rules than stay prepared, twice, so that some are prepared again.
+    let value = "x".repeat(24);
+    let text: String = (0..9_000).step_by(4).map(|i| format!("key{i}_{value}\n")).collect();
+    for _ in 0..2 {
+        let found = filter.find(&text, &FindOptions::default()).unwrap();
+        let rules: Vec<_> = found.iter().map(|item| item.rule.to_string()).collect();
+        let expected: Vec<_> = (0..9_000).step_by(4).map(|i| format!("r{i}")).collect();
+        assert_eq!(rules, expected);
+    }
+}
+
+#[test]
 fn a_file_above_a_limit_is_refused() {
     let issues = |file: &str| match Filter::from_rule_file(file) {
         Ok(_) => Vec::new(),
@@ -117,32 +137,14 @@ fn a_file_above_a_limit_is_refused() {
     };
 
     let padded = |len: usize| "version = 1\n".to_owned() + &"#".repeat(len - 12);
-    assert_eq!(issues(&padded(262_144)), []);
-    let message = "the file has 262145 bytes, the limit is 262144";
-    assert_eq!(issues(&padded(262_145)), [(1, message.to_owned())]);
+    assert_eq!(issues(&padded(1_048_576)), []);
+    let message = "the file has 1048577 bytes, the limit is 1048576";
+    assert_eq!(issues(&padded(1_048_577)), [(1, message.to_owned())]);
 
-    assert_eq!(issues(&rules(300, "a")), []);
-    let message = "the file has more than 300 rules and allowlists";
-    assert_eq!(issues(&rules(302, "a")), [(902, message.to_owned())]);
-    let allowlists = "[[rules.allowlists]]\nstopwords = ['a']\n".repeat(300);
-    assert_eq!(issues(&(rules(1, "a") + &allowlists)), [(603, message.to_owned())]);
-
-    assert_eq!(issues(&rules(200, "[a-z]{100}")), []);
+    assert_eq!(issues(&rules(800, "[a-z]{500}")), []);
     let message = "the regular expressions of the file are too large together, \
-                   the limit is 20000 parts";
-    assert_eq!(issues(&rules(202, "[a-z]{100}")), [(604, message.to_owned())]);
-
-    let words = |count: usize| (0..count).map(|i| format!("'w{i}',")).collect::<String>();
-    let with_words = |keywords: &str, stopwords: &str| {
-        rules(1, "a")
-            + &format!("keywords = [{keywords}]\n[[rules.allowlists]]\nstopwords = [{stopwords}]")
-    };
-    let message = "the file has more than 5000 keywords and stopwords";
-    assert_eq!(issues(&with_words(&words(3_000), &words(2_000))), []);
-    assert_eq!(issues(&with_words(&words(3_000), &words(2_001))), [(5, message.to_owned())]);
-    assert_eq!(issues(&with_words(&words(5_001), &words(5_001))), [(7, message.to_owned())]);
-    let repeated = "'a','A',".repeat(15_000);
-    assert_eq!(issues(&with_words(&repeated, &repeated)), []);
+                   the limit is 400000 parts";
+    assert_eq!(issues(&rules(802, "[a-z]{500}")), [(2_404, message.to_owned())]);
 
     assert_eq!(issues(&"a = 1\n".repeat(1_000)).len(), 100);
     assert_eq!(issues(&rules(200, "a*")).len(), 100);

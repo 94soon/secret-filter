@@ -22,8 +22,8 @@ The section of a version becomes the text of its release.
 - `Filter::from_rule_file` reads a [rule file](README.md#rule-files) with the keys
   and the personal data of an organization. It makes a filter of its own, so the
   file can only add to the built-in rules. An error lists everything that is wrong
-  with the file, with the lines. The size of a file and of its regular expressions
-  has [limits](README.md#limits).
+  with the file, with the lines. A file can have several thousand rules, within the
+  [limits](README.md#limits) for its size and for its regular expressions.
 - `Filter::time_rules` tells how long each rule takes, to name one that is too
   slow or finds too much.
 - Both are in the TypeScript package too: `new Filter({ ruleFile })` and

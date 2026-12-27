@@ -108,34 +108,37 @@ fn no_rule_that_a_rule_file_can_have_takes_a_second_for_40_kb() {
 }
 
 #[test]
-fn a_rule_file_is_read_within_a_second() {
+fn a_rule_file_is_read_within_two_seconds() {
     let fields = |count: usize| (0..count).map(|i| format!("a{i} = 1\n")).collect::<String>();
-    let rules = |regex: &str| {
+    let rules = |count: usize, regex: &str| {
         let rule = |i| format!("[[rules]]\nid = '{i}'\nregex = '{regex}'\n");
-        (0..300).map(rule).collect::<String>()
+        (0..count).map(rule).collect::<String>()
     };
     let keywords =
         |words: &str| format!("rules = [{{ id = 'a', regex = 'a', keywords = [{words}] }}]");
-    let long_words: String = (0..5_000).map(|i| format!("'{i:045}',")).collect();
+    let long_words: String = (0..21_000).map(|i| format!("'{i:045}',")).collect();
     for (name, accepted, file) in [
-        ("fields that are unknown", false, fields(20_000)),
+        ("fields that are unknown", false, fields(80_000)),
         ("far too many of them", false, fields(300_000)),
-        ("lines that are no TOML", false, "a\n".repeat(100_000)),
-        ("large classes", false, rules(r"(?i)\pL")),
+        ("lines that are no TOML", false, "a\n".repeat(500_000)),
+        ("ordinary rules", true, rules(9_000, "key_[0-9a-z]{36}")),
+        ("as many rules as fit", true, rules(24_000, "a")),
+        ("large classes", true, rules(4_900, r"(?i)\pL")),
+        ("too many of them", false, rules(20_000, r"(?i)\pL")),
         (
             "one long regular expression",
             false,
-            format!("rules = [{{ regex = '{}' }}]", r"(?i)\pL".repeat(35_000)),
+            format!("rules = [{{ regex = '{}' }}]", r"(?i)\pL".repeat(145_000)),
         ),
-        ("one keyword again and again", true, keywords(&"'a',".repeat(60_000))),
+        ("one keyword again and again", true, keywords(&"'a',".repeat(250_000))),
         ("many long keywords", true, keywords(&long_words)),
-        ("one long keyword", true, keywords(&format!("'{}'", "ab".repeat(130_000)))),
+        ("one long keyword", true, keywords(&format!("'{}'", "ab".repeat(520_000)))),
     ] {
         let start = Instant::now();
         let result = Filter::from_rule_file(&format!("version = 1\n{file}"));
         let took = start.elapsed();
         println!("{took:>12.1?}  {name}");
-        assert!(took < A_SECOND, "{name}: {took:?}");
+        assert!(took < 2 * A_SECOND, "{name}: {took:?}");
         assert_eq!(result.is_ok(), accepted, "{name}: {:?}", result.err());
     }
 }
@@ -144,10 +147,10 @@ fn a_rule_file_is_read_within_a_second() {
 fn keywords_that_match_everywhere_keep_the_time_limit() {
     let same =
         format!("[[rules]]\nid = 'same'\nregex = 'b'\nkeywords = [{}]\n", "'a',".repeat(60_000));
-    // Sixteen words match at each place, for every one of 300 rules.
+    // Sixteen words match at each place, for every one of 4,000 rules.
     let words: Vec<String> = (1..=16).map(|len| format!("'{}'", "a".repeat(len))).collect();
     let words = words.join(",");
-    let different: String = (0..300)
+    let different: String = (0..4_000)
         .map(|i| format!("[[rules]]\nid = '{i}'\nregex = 'b'\nkeywords = [{words}]\n"))
         .collect();
     let text = "a".repeat(1_000_000);
@@ -236,7 +239,8 @@ fn a_megabyte_takes_seconds_at_most() {
         let name: String = piece.chars().take(30).collect();
         println!("{took:>12.1?}  {name:?} {:?}", result.as_ref().map(Vec::len));
         assert!(matches!(result, Ok(_) | Err(FindError::TooManyFindings)), "{name:?}: {result:?}");
-        // Far above what a release build needs, so that a debug build passes.
-        assert!(took < Duration::from_secs(10), "{name:?} took {took:?}");
+        // Far above what is needed, which is 0.4 seconds in a release build.
+        let limit = Duration::from_secs(if cfg!(debug_assertions) { 10 } else { 3 });
+        assert!(took < limit, "{name:?} took {took:?}");
     }
 }
