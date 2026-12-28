@@ -153,7 +153,7 @@ keywords = ["://"]
 id = "session-cookie"
 class = "assigned"
 description = "Long random value of a session in a cookie"
-regex = '''(?i)\b(?:set-)?cookie["'`]?[ \t]*(?::|=>|=|,)[ \t]*["'`]?[^\n"'`]{0,200}?(?:sess(?:ion)?(?:[_.-]?(?:id|key|data))?|sid|auth|token)(?:[_.-]?cookie)?(?:[_.-][0-9]+)?=([^\s;"'`,<>(){}$]{16,})'''
+regex = '''(?i)\b(?:set-)?cookie["'`]?[ \t]*(?::|=>|=|,)[ \t]*["'`]?[^\n"'`]{0,200}?(?:sess(?:ion)?(?:[_.-]?(?:id|key|data))?|sid(?:ts|cc)?|auth|token)(?:[_.-]?cookie|_ss|_tt|_same_site)?(?:[_.-]v?[0-9]+)?=([^\s;"'`,<>(){}$]{16,})'''
 entropy = 3.5
 keywords = ["cookie"]
 
@@ -258,8 +258,6 @@ keywords = ["key:", "key=", "key =", "api:", "api=", "api ="]
 
 # ---- Guess ----
 
-# No `generic` in the id: the value would be left out where another rule finds it a
-# second time on the line.
 [[rules]]
 id = "reference-hex"
 class = "guess"

@@ -144,6 +144,10 @@ text = "webhook_base={{ fake hex-key }}"
 rules = { assigned = ["assigned-hex"] }
 
 [[case]]
+text = "Cookie: lang=ko; sessionid_ss={{ fake long-token }}"
+rules = { assigned = ["session-cookie"] }
+
+[[case]]
 text = "Set-Cookie: __Secure-app.session-token.0={{ fake long-token }}; Path=/"
 rules = { assigned = ["session-cookie"], guess = ["generic-api-key"] }
 

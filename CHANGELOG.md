@@ -27,6 +27,8 @@ The section of a version becomes the text of its release.
   the token of a vendor behind an underscore.
 - New rules of the class `Assigned`: `session-cookie`, and `assigned-block` for a value
   in a block of YAML or in `$'...'`.
+- What a generic rule finds is left out only where the finding of a specific rule covers
+  it.
 - `vendor-token` knows more vendors, and `json-web-token` knows encrypted tokens and
   any payload.
 
