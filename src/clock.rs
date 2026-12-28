@@ -21,6 +21,16 @@ pub(crate) fn now() -> Duration {
     Duration::from_micros((now() * 1000.0) as u64)
 }
 
+#[cfg(test)]
+thread_local!(pub(crate) static WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
+
+/// Counts bytes that are read once more for each match, so that a test sees when they
+/// grow faster than the text. A clock would need a machine that does nothing else.
+pub(crate) fn count_work(_bytes: usize) {
+    #[cfg(test)]
+    WORK.set(WORK.get() + _bytes);
+}
+
 pub(crate) struct Deadline(Duration);
 
 impl Deadline {

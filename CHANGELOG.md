@@ -7,6 +7,11 @@ The section of a version becomes the text of its release.
 
 ## Unreleased
 
+### Improved
+
+- The time of `find` and `mask` grows with the length of a text, also when it is a
+  single long line with thousands of findings.
+
 ## 0.6.0
 
 ### Breaking
