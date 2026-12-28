@@ -1,5 +1,5 @@
 use std::cell::OnceCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fmt;
 use std::ops::Range;
 use std::time::Duration;
@@ -23,9 +23,9 @@ pub const MAX_FINDINGS: usize = 100_000;
 /// finding has its own copy.
 const MAX_NAME_BYTES: usize = 32 << 20;
 
-/// How many bytes of values one automaton searches for. It needs about 50 times as much
-/// memory.
-const MAX_AUTOMATON_BYTES: usize = 1 << 20;
+/// How many bytes of values [`contained`] looks for at once. It needs about 60 times as
+/// much memory.
+const MAX_TREE_BYTES: usize = 1 << 20;
 
 /// How often a text is decoded and searched again.
 const DECODE_PASSES: usize = 5;
@@ -586,8 +586,8 @@ impl Search<'_> {
 
     /// Drops what a generic rule found when a specific rule found the same value
     /// on the same line. A rule of this crate drops only what its own generic
-    /// rules found, so that the origins of a value stay complete. In a rule file
-    /// the id of a rule has no such meaning.
+    /// rules found, so that the origins of a value stay complete, and none that is a
+    /// guess itself. In a rule file the id of a rule has no such meaning.
     fn drop_generic(
         &self,
         hits: &mut Vec<Hit>,
@@ -601,79 +601,148 @@ impl Search<'_> {
             return Ok(());
         }
         let is_own = |rule: &Rule| rule.origin == Origin::SecretFilter;
-        let mut specific = Vec::new();
-        // The length of the longest specific value on each line.
-        let mut longest: HashMap<usize, usize> = HashMap::new();
-        for hit in hits.iter() {
+        #[derive(Default)]
+        struct Line<'a> {
+            /// The values that any specific rule found, and those of other origins.
+            specific: [Vec<&'a [u8]>; 2],
+            /// The numbers and the values of the generic hits, in the same way.
+            generic: [Vec<(usize, &'a [u8])>; 2],
+        }
+        let mut lines: HashMap<usize, Line> = HashMap::new();
+        for (number, hit) in hits.iter().enumerate() {
             let Some(rule) = rule(hit) else { continue };
-            if !is_generic(rule) && rule.class != Class::Assigned {
-                let (line, value) = (line(hit.match_start), self.secret(hit));
-                specific.push((line, is_own(rule), value));
-                let longest = longest.entry(line).or_default();
-                *longest = value.len().max(*longest);
-            }
-        }
-        let mut numbers: HashMap<&[u8], usize> = HashMap::new();
-        let mut generic = Vec::new();
-        for hit in hits.iter().filter(|hit| rule(hit).is_some_and(is_generic)) {
-            let value = self.secret(hit);
-            if longest.get(&line(hit.match_start)).is_some_and(|&len| value.len() <= len) {
-                numbers.entry(value).or_insert_with(|| {
-                    generic.push(value);
-                    generic.len() - 1
-                });
-            }
-        }
-        // The line and the origin of a specific value, and a generic value in it. All
-        // generic values are searched for at once: a line can have thousands of both.
-        let mut covered = HashSet::new();
-        let mut first = 0;
-        while first < generic.len() {
-            let mut bytes = 0;
-            let fits = |value: &&&[u8]| {
-                bytes += value.len();
-                bytes <= MAX_AUTOMATON_BYTES
-            };
-            let some = &generic[first..][..generic[first..].iter().take_while(fits).count().max(1)];
-            let automaton = (some.len() > 1).then(|| {
-                let mut builder = AhoCorasick::builder();
-                let builder = builder.kind(Some(AhoCorasickKind::ContiguousNFA));
-                builder.build(some).expect("the values are far below the limits of the automaton")
-            });
-            self.deadline.check()?;
-            // Reading the clock costs more than a search in a short value.
-            let mut unchecked = 0;
-            for &(line, own, value) in &specific {
-                clock::count_work(value.len());
-                unchecked += 100 + value.len();
-                if unchecked > 100_000 {
-                    unchecked = 0;
-                    self.deadline.check()?;
-                }
-                match &automaton {
-                    Some(automaton) => {
-                        let found = automaton.find_overlapping_iter(value);
-                        covered.extend(
-                            found.map(|found| (line, own, first + found.pattern().as_usize())),
-                        );
-                    }
-                    None if memmem::find(value, some[0]).is_some() => {
-                        covered.insert((line, own, first));
-                    }
-                    None => {}
+            let (own, value) = (is_own(rule), self.secret(hit));
+            if is_generic(rule) {
+                let line = lines.entry(line(hit.match_start)).or_default();
+                line.generic[usize::from(!own)].push((number, value));
+            } else if rule.class != Class::Assigned && !(own && rule.class == Class::Guess) {
+                let line = lines.entry(line(hit.match_start)).or_default();
+                line.specific[0].push(value);
+                if !own {
+                    line.specific[1].push(value);
                 }
             }
-            first += some.len();
         }
-        hits.retain(|hit| {
-            let Some(rule) = rule(hit).filter(|rule| is_generic(rule)) else { return true };
-            let Some(&number) = numbers.get(self.secret(hit)) else { return true };
-            let line = line(hit.match_start);
-            !(covered.contains(&(line, false, number))
-                || is_own(rule) && covered.contains(&(line, true, number)))
-        });
+        let mut dropped = vec![false; hits.len()];
+        for line in lines.values() {
+            for (specific, generic) in line.specific.iter().zip(&line.generic) {
+                let longest = specific.iter().map(|value| value.len()).max().unwrap_or(0);
+                let (numbers, values): (Vec<_>, Vec<_>) =
+                    generic.iter().filter(|(_, value)| value.len() <= longest).copied().unzip();
+                for (number, found) in
+                    numbers.iter().zip(contained(&values, specific, &self.deadline)?)
+                {
+                    dropped[*number] = found;
+                }
+            }
+        }
+        let mut dropped = dropped.into_iter();
+        hits.retain(|_| !dropped.next().expect("there is one for each hit"));
         Ok(())
     }
+}
+
+/// Which of the values are in one of the texts.
+///
+/// The time grows with the length of all of them together, also when the values are in
+/// each other. A list of all matches would be much longer.
+fn contained(
+    values: &[&[u8]],
+    texts: &[&[u8]],
+    deadline: &Deadline,
+) -> Result<Vec<bool>, FindError> {
+    let mut unchecked = 0;
+    let mut read = |bytes: usize| {
+        clock::count_work(bytes);
+        // Reading the clock costs more than a search in a short text.
+        unchecked += 1 + bytes;
+        if unchecked > 100_000 {
+            unchecked = 0;
+            deadline.check()?;
+        }
+        Ok(())
+    };
+    let mut result = Vec::with_capacity(values.len());
+    while result.len() < values.len() {
+        let rest = &values[result.len()..];
+        let mut bytes = 0;
+        let fits = |value: &&&[u8]| {
+            bytes += value.len();
+            bytes <= MAX_TREE_BYTES
+        };
+        let some = &rest[..rest.iter().take_while(fits).count().max(1)];
+        if some.len() <= 4 {
+            for value in some {
+                let finder = memmem::Finder::new(value);
+                let mut found = false;
+                for text in texts {
+                    read(text.len())?;
+                    found = finder.find(text).is_some();
+                    if found {
+                        break;
+                    }
+                }
+                result.push(found);
+            }
+            continue;
+        }
+
+        // The algorithm of Aho and Corasick, but a node is only marked when a text reaches
+        // it. Node 0 is the empty prefix. The others are the prefixes of the values, the
+        // shorter ones first.
+        let mut children: HashMap<(usize, u8), usize> = HashMap::new();
+        // The longest other prefix that a prefix ends with.
+        let mut suffixes = vec![0];
+        let mut next = |children: &HashMap<_, _>, suffixes: &[usize], mut node: usize, byte| {
+            loop {
+                read(1)?;
+                match children.get(&(node, byte)) {
+                    Some(&child) => return Ok(child),
+                    None if node == 0 => return Ok(0),
+                    None => node = suffixes[node],
+                }
+            }
+        };
+        let mut ends = vec![0; some.len()];
+        let mut longer: Vec<usize> = (0..some.len()).collect();
+        for depth in 0.. {
+            longer.retain(|&i| depth < some[i].len());
+            if longer.is_empty() {
+                break;
+            }
+            for &i in &longer {
+                let (parent, byte) = (ends[i], some[i][depth]);
+                ends[i] = match children.get(&(parent, byte)) {
+                    Some(&child) => child,
+                    None => {
+                        let suffix = match parent {
+                            0 => 0,
+                            _ => next(&children, &suffixes, suffixes[parent], byte)?,
+                        };
+                        suffixes.push(suffix);
+                        children.insert((parent, byte), suffixes.len() - 1);
+                        suffixes.len() - 1
+                    }
+                };
+            }
+        }
+        let mut reached = vec![false; suffixes.len()];
+        reached[0] = !texts.is_empty();
+        for text in texts {
+            let mut node = 0;
+            for &byte in *text {
+                node = next(&children, &suffixes, node, byte)?;
+                reached[node] = true;
+            }
+        }
+        for node in (1..reached.len()).rev() {
+            if reached[node] {
+                reached[suffixes[node]] = true;
+            }
+        }
+        result.extend(ends.iter().map(|&end| reached[end]));
+    }
+    Ok(result)
 }
 
 fn trim_newlines(text: &[u8], mut range: Range<usize>) -> Range<usize> {
@@ -794,6 +863,37 @@ mod tests {
             // Some rules search a longer text in another way, which counts too. To read
             // the line for each match would add hundreds.
             assert!(long < short + 30.0, "{name:?}: {short} {long}");
+        }
+        // Generic values that are in each other, and a specific one that has them all.
+        let nested = |count| {
+            let values = (4..count).map(|len| format!("token: \"{}\" ", "ab".repeat(len)));
+            values.collect::<String>() + "Bearer " + &"ab".repeat(count * count)
+        };
+        let (short, long) = (work(&nested(50)), work(&nested(200)));
+        assert!(long < short + 30.0, "nested: {short} {long}");
+    }
+
+    #[test]
+    fn contained_agrees_with_a_search_for_each_value() {
+        let deadline = Deadline::after(Duration::from_secs(60));
+        let mut state = 1_u64;
+        let mut below = |n: u64| {
+            state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (state >> 33) % n
+        };
+        for _ in 0..2000 {
+            let mut some = |count, len| -> Vec<Vec<u8>> {
+                let count = below(count);
+                (0..count).map(|_| (0..below(len)).map(|_| below(3) as u8).collect()).collect()
+            };
+            let (values, texts) = (some(30, 9), some(5, 40));
+            let values: Vec<_> = values.iter().map(|value| &value[..]).collect();
+            let texts: Vec<_> = texts.iter().map(|text| &text[..]).collect();
+            let expected: Vec<_> = values
+                .iter()
+                .map(|value| texts.iter().any(|text| memmem::find(text, value).is_some()))
+                .collect();
+            assert_eq!(contained(&values, &texts, &deadline).unwrap(), expected);
         }
     }
 }
