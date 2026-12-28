@@ -23,12 +23,21 @@ pub(crate) struct Segment {
     pub decoded: Range<usize>,
 }
 
-/// Decodes the values in `text` once. Returns the new text and its segments in
-/// order, or `None` when nothing could be decoded.
-pub(crate) fn decode(text: &[u8]) -> Option<(Vec<u8>, Vec<Segment>)> {
+/// What a pass has decoded, in order.
+#[derive(Default)]
+pub(crate) struct Segments {
+    all: Vec<Segment>,
+    /// The places of the bytes in the new text that were percent escapes. A percent
+    /// segment begins with one.
+    escapes: Vec<usize>,
+}
+
+/// Decodes the values in `text` once. Returns the new text and its segments, or `None`
+/// when nothing could be decoded.
+pub(crate) fn decode(text: &[u8]) -> Option<(Vec<u8>, Segments)> {
     let values = encoded_values(text);
     let mut out = Vec::new();
-    let mut segments = Vec::new();
+    let mut segments = Segments::default();
     let mut copied = 0;
     for (i, (encoding, range)) in values.iter().enumerate() {
         let yields_to = |other: Option<&(Encoding, Range<usize>)>| {
@@ -46,43 +55,67 @@ pub(crate) fn decode(text: &[u8]) -> Option<(Vec<u8>, Vec<Segment>)> {
         };
         let Some(decoded) = decoded.filter(|d| !d.is_empty()) else { continue };
         out.extend_from_slice(&text[copied..range.start]);
-        segments.push(Segment {
+        if *encoding == Encoding::Percent {
+            let mut at = 0;
+            for place in out.len()..out.len() + decoded.len() {
+                let is_escape = value[at] == b'%' && hex_digits(&value[at + 1..], 2);
+                if is_escape {
+                    segments.escapes.push(place);
+                }
+                at += if is_escape { 3 } else { 1 };
+            }
+        }
+        segments.all.push(Segment {
             encoded: range.clone(),
             decoded: out.len()..out.len() + decoded.len(),
         });
         out.extend_from_slice(&decoded);
         copied = range.end;
     }
-    if segments.is_empty() {
+    if segments.all.is_empty() {
         return None;
     }
     out.extend_from_slice(&text[copied..]);
     Some((out, segments))
 }
 
-/// Maps a range of a decoded text to the text before the pass. A bound inside
-/// a segment moves to the end of the whole encoded value.
-pub(crate) fn before(segments: &[Segment], range: Range<usize>) -> Range<usize> {
-    let shifted = |last: Option<&Segment>, at: usize| {
-        last.map_or(at, |last| at - last.decoded.end + last.encoded.end)
-    };
-    let i = segments.partition_point(|s| s.decoded.end <= range.start);
-    let start = match segments.get(i) {
-        Some(s) if s.decoded.start <= range.start => s.encoded.start,
-        _ => shifted(segments[..i].last(), range.start),
-    };
-    let i = segments.partition_point(|s| s.decoded.end < range.end);
-    let end = match segments.get(i) {
-        Some(s) if s.decoded.start < range.end => s.encoded.end,
-        _ => shifted(segments[..i].last(), range.end),
-    };
-    start..end
-}
+impl Segments {
+    /// Maps a range of the decoded text to the text before the pass. A bound inside a
+    /// segment moves to the end of the whole encoded value, but a percent segment can be
+    /// most of a line, so there it moves to the character alone.
+    pub fn before(&self, range: Range<usize>) -> Range<usize> {
+        let shifted = |last: Option<&Segment>, at: usize| {
+            last.map_or(at, |last| at - last.decoded.end + last.encoded.end)
+        };
+        let i = self.all.partition_point(|s| s.decoded.end <= range.start);
+        let start = match self.all.get(i) {
+            Some(s) if s.decoded.start <= range.start => {
+                self.in_percent(s, range.start).unwrap_or(s.encoded.start)
+            }
+            _ => shifted(self.all[..i].last(), range.start),
+        };
+        let i = self.all.partition_point(|s| s.decoded.end < range.end);
+        let end = match self.all.get(i) {
+            Some(s) if s.decoded.start < range.end => {
+                self.in_percent(s, range.end).unwrap_or(s.encoded.end)
+            }
+            _ => shifted(self.all[..i].last(), range.end),
+        };
+        start..end
+    }
 
-/// Whether a range of the decoded text overlaps or touches a segment.
-pub(crate) fn touches(segments: &[Segment], range: &Range<usize>) -> bool {
-    let i = segments.partition_point(|s| s.decoded.end < range.start);
-    segments.get(i).is_some_and(|s| s.decoded.start <= range.end)
+    /// The place before the pass, if this is a percent segment.
+    fn in_percent(&self, segment: &Segment, at: usize) -> Option<usize> {
+        let first = self.escapes.binary_search(&segment.decoded.start).ok()?;
+        let escapes = self.escapes[first..].partition_point(|&escape| escape < at);
+        Some(segment.encoded.start + at - segment.decoded.start + 2 * escapes)
+    }
+
+    /// Whether a range of the decoded text overlaps or touches a segment.
+    pub fn touches(&self, range: &Range<usize>) -> bool {
+        let i = self.all.partition_point(|s| s.decoded.end < range.start);
+        self.all.get(i).is_some_and(|s| s.decoded.start <= range.end)
+    }
 }
 
 fn encoded_values(text: &[u8]) -> Vec<(Encoding, Range<usize>)> {
@@ -299,13 +332,32 @@ mod tests {
 
     #[test]
     fn maps_ranges_back() {
-        let (text, segments) = decode(b"id %41%42 end").unwrap();
+        let (text, segments) = decode(br"id \u0041\u0042 end").unwrap();
         assert_eq!(text, b"id AB end");
-        assert_eq!(before(&segments, 0..2), 0..2);
-        assert_eq!(before(&segments, 3..4), 3..9);
-        assert_eq!(before(&segments, 1..7), 1..11);
-        assert_eq!(before(&segments, 6..9), 10..13);
-        assert!(touches(&segments, &(5..6)) && !touches(&segments, &(6..9)));
+        assert_eq!(segments.before(0..2), 0..2);
+        assert_eq!(segments.before(3..4), 3..15);
+        assert_eq!(segments.before(1..7), 1..17);
+        assert_eq!(segments.before(6..9), 16..19);
+        assert!(segments.touches(&(5..6)) && !segments.touches(&(6..9)));
+
+        let (text, segments) = decode(b"id a%3Db%zz%26c d%3D end").unwrap();
+        assert_eq!(text, b"id a=b%zz&c d= end");
+        for (part, expected) in [
+            ("id a", "id a"),
+            ("a", "a"),
+            ("a=", "a%3D"),
+            ("=b", "%3Db"),
+            ("b%zz", "b%zz"),
+            ("&c", "%26c"),
+            ("c d", "c d"),
+            ("c d= e", "c d%3D e"),
+            (" end", " end"),
+        ] {
+            let start = memchr::memmem::find(&text, part.as_bytes()).unwrap();
+            let range = segments.before(start..start + part.len());
+            assert_eq!(&"id a%3Db%zz%26c d%3D end"[range], expected);
+        }
+        assert!(segments.touches(&(5..6)));
     }
 
     /// The hand-written scan has to agree with the pattern gitleaks uses.

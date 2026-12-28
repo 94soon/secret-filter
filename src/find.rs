@@ -10,7 +10,7 @@ use memchr::{memchr, memchr_iter, memmem, memrchr};
 use crate::Filter;
 use crate::clock::{self, Deadline};
 use crate::config::{Class, Origin, Str, Target};
-use crate::decode::{self, Segment};
+use crate::decode::{self, Segments};
 use crate::filter::{Allowlist, Rule, exclude};
 
 /// The largest input of [`Filter::find`], in bytes.
@@ -97,7 +97,8 @@ pub struct Found {
     /// [`Filter::mask`] hands over only the most certain of those that overlap.
     pub origin: Origin,
     /// The first byte of the secret. For a value found by decoding, the first
-    /// byte of the whole encoded value. Neither `start` nor `end` is inside a UTF-8
+    /// byte of the whole encoded value, or of its first character when those are
+    /// percent-encoded one by one. Neither `start` nor `end` is inside a UTF-8
     /// character.
     pub start: usize,
     /// The byte after the secret. It equals `start` when the rule judged only
@@ -182,7 +183,7 @@ struct Search<'a> {
     deadline: Deadline,
     literals: Option<AhoCorasick>,
     /// The segments of every decoding pass so far.
-    passes: Vec<Vec<Segment>>,
+    passes: Vec<Segments>,
     /// The text after each of these passes.
     decoded: Vec<Vec<u8>>,
     /// The places of the line breaks in the input.
@@ -368,12 +369,12 @@ impl Search<'_> {
     /// Whether a match in the current text was not already there before the last
     /// decoding pass.
     fn is_new(&self, range: &Range<usize>) -> bool {
-        self.passes.last().is_none_or(|segments| decode::touches(segments, range))
+        self.passes.last().is_none_or(|segments| segments.touches(range))
     }
 
     /// Maps a range of the current text to the input.
     fn in_input(&self, range: Range<usize>) -> Range<usize> {
-        self.passes.iter().rev().fold(range, |range, segments| decode::before(segments, range))
+        self.passes.iter().rev().fold(range, |range, segments| segments.before(range))
     }
 
     /// Applies one rule and, when it needs others nearby, those too.
