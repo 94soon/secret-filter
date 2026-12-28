@@ -13,9 +13,9 @@ The section of a version becomes the text of its release.
 - `url-login` leaves out references such as `${NAME:-}` and `${encode(name)}`, and the
   word `x-oauth-basic`. The new rule `url-token` finds the token in front of it.
 - `assigned-value` leaves out the paths behind a quoted name, as in a search for it.
-- `assigned-hex` leaves out names that end in `ref`, `head`, `base`, `tag`, `tree`,
-  `version` or `commit_id`, and what stands behind `refs/heads/`. `generic-api-key`
-  still finds these values, in the class `Guess`.
+- `assigned-hex` leaves out names that end in `ref`, `head`, `tag`, `tree`, `version` or
+  `commit_id`, and what stands behind `refs/heads/`. The new rule `reference-hex` finds
+  these values, in the class `Guess`.
 
 ### Improved
 

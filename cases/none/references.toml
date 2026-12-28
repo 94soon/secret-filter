@@ -37,4 +37,19 @@ text = 'api_key = os.environ["API_KEY"]'
 text = "secret = load_secret(path)"
 
 [[case]]
+text = "password: |\n  ${DB_PASSWORD_1}\ntoken: >-\n  $(DEPLOY_TOKEN_1)\nsecret: |\n  $APP_SECRET_2\n"
+
+[[case]]
+text = "password: |\n  /run/secrets/db1_password\ntoken_file=$'/var/run/secrets/app/token1'\ntoken=$'/run/secrets/token1'"
+
+[[case]]
+text = "secret: |\n  arn:aws:ssm:us-east-1:123456789012:parameter/app/db-1\n"
+
+[[case]]
+text = "credential: >\n  https://vault.example.com:8200/v1/secret/data/app1\ntoken: |\n  op://team1/deploy/token\n"
+
+[[case]]
+text = "Cookie: sidebar_state=collapsed-2026-12-28-r7; author=kim.minsu-2026-w51-q4; auth_redirect=/items/2026/12/28/list-7"
+
+[[case]]
 text = 'grep "token=" /etc/app ~/logs/2026'
