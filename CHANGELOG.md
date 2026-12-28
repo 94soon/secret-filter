@@ -7,6 +7,8 @@ The section of a version becomes the text of its release.
 
 ## Unreleased
 
+## 0.7.0
+
 ### Breaking
 
 - In a text with percent escapes, a finding has the range of the value alone.
