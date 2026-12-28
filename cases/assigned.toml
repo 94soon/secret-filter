@@ -122,3 +122,36 @@ rules = { assigned = ["assigned-value"] }
 [[case]]
 text = "Error: token = {{ fake word }} === expected"
 rules = { assigned = ["assigned-value"] }
+
+[[case]]
+text = "db:\n  password: |\n    {{ fake strong-password }}\n  port: 5432"
+rules = { assigned = ["assigned-block"] }
+
+[[case]]
+text = "export DB_PASSWORD=$'{{ fake password }}'"
+rules = { assigned = ["assigned-block"] }
+
+[[case]]
+text = "Cookie: theme=dark; session_id={{ fake long-token }}; lang=ko"
+rules = { assigned = ["session-cookie"] }
+
+[[case]]
+text = "SECRET_KEY_BASE={{ fake hex-key }}"
+rules = { assigned = ["assigned-hex"], guess = ["generic-api-key"] }
+
+[[case]]
+text = "webhook_base={{ fake hex-key }}"
+rules = { assigned = ["assigned-hex"] }
+
+[[case]]
+text = "Cookie: lang=ko; sessionid_ss={{ fake long-token }}"
+rules = { assigned = ["session-cookie"] }
+
+[[case]]
+text = "Set-Cookie: __Secure-app.session-token.0={{ fake long-token }}; Path=/"
+rules = { assigned = ["session-cookie"], guess = ["generic-api-key"] }
+
+# Percent escapes all over the line. Only the value is found, not the address.
+[[case]]
+text = "https://app.example.com/login?next=%2Fitems%3Ftoken%3D{{ fake password }}%26page%3D2&lang=ko%20KR"
+rules = { assigned = ["assigned-value"] }

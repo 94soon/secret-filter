@@ -14,10 +14,26 @@ useDefault = true
 id = "vendor-token"
 class = "key"
 description = "Token with the prefix and the length of a known vendor"
-regex = '''\b(gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82}|(?:A3T[A-Z0-9]|AKIA|ASIA|ABIA|ACCA)[A-Z0-9]{16}|sk-(?:ant|proj|svcacct|admin)-[0-9A-Za-z_-]{20,}|npm_[0-9A-Za-z]{36}|AIza[0-9A-Za-z_-]{35}|xox[abeprs]-[0-9A-Za-z-]{20,}|glpat-[0-9A-Za-z_-]{20,}|dop_v1_[0-9a-f]{64}|sdk-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:[^0-9A-Za-z]|$)'''
-keywords = ["ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "a3t", "akia", "asia", "abia", "acca", "sk-ant-", "sk-proj-", "sk-svcacct-", "sk-admin-", "npm_", "aiza", "xoxa-", "xoxb-", "xoxe-", "xoxp-", "xoxr-", "xoxs-", "glpat-", "dop_v1_", "sdk-"]
+regex = '''\b(gh[opusr]_[0-9A-Za-z]{36}|(?:sk|rk)_(?:live|test|prod)_[0-9A-Za-z]{20,99}|SG\.[0-9A-Za-z=_.-]{66}|hf_[A-Za-z]{34}|hvs\.[\w-]{90,120}|glsa_[0-9A-Za-z]{32}_[0-9A-Fa-f]{8}|dapi[0-9a-f]{32}|ntn_[0-9]{11}[0-9A-Za-z]{35}|sk-or-v1-[0-9a-f]{64}|github_pat_[0-9A-Za-z_]{82}|(?:A3T[A-Z0-9]|AKIA|ASIA|ABIA|ACCA)[A-Z0-9]{16}|sk-(?:ant|proj|svcacct|admin)-[0-9A-Za-z_-]{20,}|npm_[0-9A-Za-z]{36}|AIza[0-9A-Za-z_-]{35}|xox[abeprs]-[0-9A-Za-z-]{20,}|glpat-[0-9A-Za-z_-]{20,}|dop_v1_[0-9a-f]{64}|sdk-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:[^0-9A-Za-z]|$)'''
+keywords = ["ghp_", "gho_", "ghu_", "ghs_", "ghr_", "sk_live_", "sk_test_", "sk_prod_", "rk_live_", "rk_test_", "rk_prod_", "sg.", "hf_", "hvs.", "glsa_", "dapi", "ntn_", "sk-or-v1-", "github_pat_", "a3t", "akia", "asia", "abia", "acca", "sk-ant-", "sk-proj-", "sk-svcacct-", "sk-admin-", "npm_", "aiza", "xoxa-", "xoxb-", "xoxe-", "xoxp-", "xoxr-", "xoxs-", "glpat-", "dop_v1_", "sdk-"]
 
   # Placeholders of documentation. Both patterns cover the whole value.
+  [[rules.allowlists]]
+  regexes = [
+    '''(?i)^[a-z0-9._-]{0,12}x{12,}$''',
+    '''^(?:A3T[A-Z0-9]|AKIA|ASIA|ABIA|ACCA)[A-Z0-9]*EXAMPLE$''',
+  ]
+
+# A rule of its own, because vendor-token would be slower without its \b. The kinds that
+# are left out have rules of gitleaks that find them there.
+[[rules]]
+id = "vendor-token-in-name"
+class = "key"
+description = "Token of a known vendor behind an underscore"
+regex = '''_((?:A3T[A-Z0-9]|AKIA|ASIA|ABIA|ACCA)[A-Z0-9]{16}|sk-(?:ant|proj|svcacct|admin)-[0-9A-Za-z_-]{20,}|(?:sk|rk)_(?:live|test|prod)_[0-9A-Za-z]{20,99}|npm_[0-9A-Za-z]{36}|AIza[0-9A-Za-z_-]{35}|hf_[A-Za-z]{34})(?:[^0-9A-Za-z]|$)'''
+keywords = ["_a3t", "_akia", "_asia", "_abia", "_acca", "_sk-", "_sk_", "_rk_", "_npm_", "_aiza", "_hf_"]
+
+  # as for vendor-token
   [[rules.allowlists]]
   regexes = [
     '''(?i)^[a-z0-9._-]{0,12}x{12,}$''',
@@ -28,8 +44,29 @@ keywords = ["ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "a3t", "akia"
 id = "json-web-token"
 class = "key"
 description = "JSON Web Token"
-regex = '''\b(eyJ[0-9A-Za-z_-]+\.eyJ[0-9A-Za-z_-]+\.[0-9A-Za-z_-]+)(?:[^0-9A-Za-z]|$)'''
+# The five parts of an encrypted token, a payload that is JSON, and any other payload.
+regex = '''(?:\b|_)(eyJ[0-9A-Za-z_-]{10,}\.[0-9A-Za-z_-]*(?:\.[0-9A-Za-z_-]{16,}){3}|eyJ[0-9A-Za-z_-]+\.eyJ[0-9A-Za-z_-]+\.[0-9A-Za-z_-]+|eyJ[0-9A-Za-z_-]{10,}\.[0-9A-Za-z_-]*\.[0-9A-Za-z_-]{16,})(?:[^0-9A-Za-z]|$)'''
 keywords = ["eyj"]
+
+[[rules]]
+id = "sk-token"
+class = "key"
+description = "Long random value with the prefix sk-"
+regex = '''(?:^|[^\w-])(sk-[0-9A-Za-z]{32,})(?:[^\w-]|$)'''
+entropy = 3.5
+keywords = ["sk-"]
+
+  # words
+  [[rules.allowlists]]
+  regexes = ['''^[^0-9]+$''']
+
+# A complete key goes on with a dash, that of its last line. The rule private-key finds it.
+[[rules]]
+id = "private-key-start"
+class = "key"
+description = "Private key without its end"
+regex = '''-----BEGIN[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----(?:\s|\\[nr])*([A-Za-z0-9+/]{40,}(?:[A-Za-z0-9+/=\s]|\\[nr])*)(?:[^A-Za-z0-9+/=\s\\-]|$)'''
+keywords = ["-----begin"]
 
 [[rules]]
 id = "bearer-token"
@@ -51,7 +88,10 @@ keywords = ["://"]
 
   [[rules.allowlists]]
   regexes = [
-    '''(?i)^(?:pass|passwd|password|pwd|pw|secret|token|key|\*+|x+|\.+|…)$''',
+    # x-oauth-basic stands behind a token, which url-token finds
+    '''(?i)^(?:pass|passwd|password|pwd|pw|secret|token|key|x-oauth-basic|\*+|x+|\.+|…)$''',
+    # references: ${NAME:-}, ${NAME:?message}, ${encode(name)}, also several of them
+    '''^(?:\$\{[A-Za-z_][\w.]*(?::?[-=?+]|:?\?[^{}]*|\([\w.]*\))?\})+$''',
     # references: $NAME, $env:NAME, ${NAME}, {name}, {{ name }}, [name]
     '''^(?:\$(?:env:)?[A-Za-z_]\w*|\$?\{[\w.]*\}|\$?\{\{[^{}]*\}\}|\[[^\[\]]*\])$''',
     # a regular expression: ://([[:alnum:]_]+)@
@@ -91,9 +131,37 @@ keywords = ["://"]
   # as for url-login
   regexes = ['''(?i)^[^:]*://(?:localhost|[0-9]{1,3}(?:\.[0-9]{1,3}){3}|\[[0-9a-f:]*\]):[0-9]{1,5}[?&](?:[\w-]*mail|to|b?cc|from|user(?:name)?)=[\w.+-]+(?:@[\w.-]+(?:[,;]|&(?:[\w-]*mail|to|b?cc|from|user(?:name)?)=)[\w.+-]+)*@[^@]*$''']
 
+[[rules]]
+id = "url-token"
+class = "key"
+description = "Token in the place of the user in an address"
+regex = '''(?i)\bhttps?://([\w.~-]{20,})(?::(?:x-oauth-basic|x)?)?@[\w\[]'''
+entropy = 3.5
+keywords = ["://"]
+
+  [[rules.allowlists]]
+  regexes = [
+    # words
+    '''^[^0-9]+$''',
+    # The public key in the address that a program sends its errors to: https://<key>@o1.ingest.sentry.io/2
+    '''^[0-9a-f]{32}$''',
+  ]
+
 # ---- Assigned: a secret name, and its value right behind it ----
-#
-# The four patterns below share one list of names: a secret word, what may
+
+[[rules]]
+id = "session-cookie"
+class = "assigned"
+description = "Long random value of a session in a cookie"
+regex = '''(?i)\b(?:set-)?cookie["'`]?[ \t]*(?::|=>|=|,)[ \t]*["'`]?[^\n"'`]{0,200}?(?:sess(?:ion)?(?:[_.-]?(?:id|key|data))?|sid(?:ts|cc)?|auth|token)(?:[_.-]?cookie|_ss|_tt|_same_site)?(?:[_.-]v?[0-9]+)?=([^\s;"'`,<>(){}$]{16,})'''
+entropy = 3.5
+keywords = ["cookie"]
+
+  # words
+  [[rules.allowlists]]
+  regexes = ['''^[^0-9]+$''']
+
+# The five patterns below share one list of names: a secret word, what may
 # stand before it, and a few words that may follow. The value is, in this order:
 # a word with a digit behind a note in brackets or an empty default, text glued
 # to a short quoted piece, a quoted text, a text in brackets, a bare word.
@@ -104,6 +172,10 @@ class = "assigned"
 description = "Value assigned to a secret name"
 regex = '''(?i)[\w.-]*(?:passw(?:or)?d|passphrase|db[_-]?pass|secret|token|(?:secret|session|api|access|private|signing|encryption)[_-]?key|credential|bearer|webhook|[_-](?:pat|pwd))(?:[_-](?:ids?|val(?:ue)?|hash|b64|base64|hex|enc|encrypted|encoded|raw|str|string|pem|cert|json|prod|production|dev|development|staging|stage|test|local|old|new|current|primary|secondary|backup|main|default|[0-9]+))*\\?["'`]?[ \t]*:?=[ \t]*(?:(?:[\[(<][^\[\](){}<>\n]{1,80}[\])>]+|"(?:\$\{[^{}"\n]*\}|<[^<>"\n]*>)")[ \t]*([^\s"'`,;|&<>(){}\[\]\\]*[0-9][^\s"'`,;|&<>(){}\[\]\\]*)|(?:"[^"\n]{0,3}"|'[^'\n]{0,3}')([^\s"'`,;|&<>(){}\[\]\\]+)|\\?"((?:\\[^"]|[^"\\\n])+)|\\?'([^'\n]+)|`([!-(*+\-/-9<-_a-~][^`\n]*)|([\[(][^\[\](){}<>,:=|"'`\n]+[\])]+)|(<[^<>\n]*[0-9][^<>\n]*>)|([\[({<]+[^\s"'`,;|&<>(){}\[\]\\]*[0-9][^\s"'`,;|&<>(){}\[\]\\]*[\])}>]*)|([{<]+[^\s"'`,;|&<>(){}\[\]\\]+[}>]+)|([^\s"'`=,;|&<>(){}\[\]\\][^\s"'`,;|&<>(){}\[\]\\]*)(?:[\s"'`,;|&<>)}\]\\]|$))'''
 keywords = ["passw", "passphrase", "dbpass", "db_pass", "db-pass", "secret", "token", "sessionkey", "session_key", "session-key", "apikey", "api_key", "api-key", "accesskey", "access_key", "access-key", "privatekey", "private_key", "private-key", "signingkey", "signing_key", "signing-key", "encryptionkey", "encryption_key", "encryption-key", "credential", "bearer", "webhook", "_pat", "-pat", "_pwd", "-pwd"]
+
+  # The paths that a command searches for a quoted name. The quote closes there.
+  [[rules.allowlists]]
+  regexes = ['''^[ \t]+(?:(?:~|\.\.?)?/[\w./*~-]*(?:[ \t]+|['`)]|$))+$''']
 
 [[rules]]
 id = "assigned-member"
@@ -127,6 +199,30 @@ regex = '''(?i)[\w.-]*(?:passw(?:or)?d|passphrase|db[_-]?pass|secret|token|(?:se
 # The operators are rarer than the names, so the rule is prepared less often.
 keywords = ["??", "||", ") or "]
 
+[[rules]]
+id = "assigned-block"
+class = "assigned"
+description = "Value of a secret name in a block of YAML, or with the escapes of a shell"
+regex = '''(?i)[\w.-]*(?:passw(?:or)?d|passphrase|db[_-]?pass|secret|token|(?:secret|session|api|access|private|signing|encryption)[_-]?key|credential|bearer|webhook|[_-](?:pat|pwd))(?:[_-](?:ids?|val(?:ue)?|hash|b64|base64|hex|enc|encrypted|encoded|raw|str|string|pem|cert|json|prod|production|dev|development|staging|stage|test|local|old|new|current|primary|secondary|backup|main|default|[0-9]+))*(?:["']?:[ \t]*[|>][+-]?[ \t]*\r?\n[ \t]+([^\s]*[0-9][^\s]*)[ \t]*\r?(?:\n|$)|=\$'((?:\\[^\n]|[^'\\\n])+)')'''
+keywords = [": |", ": >", ":|", ":>", "=$'"]
+
+  [[rules.allowlists]]
+  regexes = [
+    # the next key, or nothing but escapes such as \n
+    '''^[^\s]+:$''',
+    '''^(?:\\.)+$''',
+    # references: $DB_PASSWORD_1, $(DB_PASSWORD_1), ${ENC(name1)}, {name1}
+    '''^\$[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$''',
+    '''^\$\([A-Za-z_][\w.]*\)$''',
+    '''^\$?\{[A-Za-z_][\w.]*(?:\([\w.]*\))?\}$''',
+    # An address of words and short numbers. One with a user, a query or a longer part can
+    # hold a secret.
+    '''(?i)^(?:jdbc:)?[a-z][a-z0-9+.-]*://[\w.-]+(?::[0-9]{1,5})?(?:[/#](?:(?:[a-z]{1,16}[0-9]{0,4}|[0-9]{1,4})(?:[._-](?:[a-z]{1,16}[0-9]{0,4}|[0-9]{1,4}))*)?)*$''',
+    # the file or the entry of a store that holds the value
+    '''^(?:/var)?/run/secrets/[\w./-]+$''',
+    '''^arn:aws[\w-]*:[\w-]+:[\w-]*:[0-9]*:[\w+=,.@:/-]+$''',
+  ]
+
 # The length of a commit id or a SHA-256 makes up for a name that is less clear.
 [[rules]]
 id = "assigned-hex"
@@ -140,8 +236,10 @@ keywords = ["passw", "passphrase", "dbpass", "db_pass", "db-pass", "secret", "to
   regexes = [
     # a branch and its commit: feat/deploy-token: <commit id>
     '''(?i)^[^\w./:-]?(?:origin/)?(?:build|chore|ci|docs|feat|feature|fix|bugfix|hotfix|perf|refactor|release|revert|style|test)/[a-z0-9.-]+:[ \t]+[0-9a-f]+[^\w-]?$''',
+    # reference-hex finds these, and the names from commit_id to version
+    '''(?i)^[^\w./:-]?refs/(?:heads|tags|remotes)/''',
     # TOKEN_ACTION_COMMIT=<commit id>
-    '''(?i)[_-](?:commit|rev|revision|oid|etag|md5|sha[0-9]*|sha[0-9]*sums?|sums?|checksums?|digest|fingerprint|thumbprint)["'`]?[ \t]*=''',
+    '''(?i)[_-](?:commit|commit[_-]?id|ref|head|tag|tree|version|rev|revision|oid|etag|md5|sha[0-9]*|sha[0-9]*sums?|sums?|checksums?|digest|fingerprint|thumbprint)["'`]?[ \t]*=''',
   ]
 
 [[rules]]
@@ -159,6 +257,13 @@ keywords = ["key:", "key=", "key =", "api:", "api=", "api ="]
   regexes = ['''^[A-Za-z]+$''']
 
 # ---- Guess ----
+
+[[rules]]
+id = "reference-hex"
+class = "guess"
+description = "Long hexadecimal value of a secret name that ends like the name of a commit"
+regex = '''(?i)(?:refs/(?:heads|tags|remotes)/[\w./:-]*(?:passw(?:or)?d|passphrase|db[_-]?pass|secret|token|(?:secret|session|api|access|private|signing|encryption)[_-]?key|credential|bearer|webhook|[_-](?:pat|pwd)):[ \t]*|(?:passw(?:or)?d|passphrase|db[_-]?pass|secret|token|(?:secret|session|api|access|private|signing|encryption)[_-]?key|credential|bearer|webhook|[_-](?:pat|pwd))(?:[_-][a-z0-9]+)*[_-](?:commit[_-]?id|ref|head|tag|tree|version)["'`]?[ \t]*=[ \t]*["'`]?)(?-i:([0-9a-f]{40}|[0-9a-f]{64}|[0-9A-F]{40}|[0-9A-F]{64}))(?:[^\w-]|$)'''
+keywords = ["passw", "passphrase", "dbpass", "db_pass", "db-pass", "secret", "token", "sessionkey", "session_key", "session-key", "apikey", "api_key", "api-key", "accesskey", "access_key", "access-key", "privatekey", "private_key", "private-key", "signingkey", "signing_key", "signing-key", "encryptionkey", "encryption_key", "encryption-key", "credential", "bearer", "webhook", "_pat", "-pat", "_pwd", "-pwd"]
 
 # The first branch is for a name that stands in quotes together with its colon,
 # as in: the line "token:" is empty. The closing quote opens no value there. The
@@ -304,7 +409,7 @@ regexes = ['''^[\s"'`]*(?:(?:next|prev|previous)(?:PageToken|_page_token)|pageTo
 
 [[allowlists]]
 description = "Values that hold no secret"
-targetRules = ["assigned-value", "assigned-member", "assigned-line", "assigned-fallback", "generic-named-value"]
+targetRules = ["assigned-value", "assigned-member", "assigned-line", "assigned-fallback", "assigned-block", "generic-named-value"]
 regexes = [
   '''^.{0,3}$''',
   # words of a configuration, and types

@@ -62,6 +62,26 @@ describe("mask", () => {
     expect(masked).toBe(text.replace(password, `<key ${password.length} 가려짐>`));
   });
 
+  test("replaces each range of a text with characters of every width", () => {
+    const { rule, name, class: kind, origin } = filter.find(url)[0]!;
+    const characters = [..."aé한😀\n"];
+    const random = (count: number) => Math.floor(Math.random() * count);
+    for (let round = 0; round < 200; round++) {
+      let [text, expected] = ["", ""];
+      const found = [];
+      for (let i = random(40); i >= 0; i--) {
+        const piece = Array.from({ length: 1 + random(5) }, () => characters[random(5)]).join("");
+        const [start, end] = [text.length, text.length + piece.length];
+        const hidden = random(2) === 0;
+        if (hidden) found.push({ rule, name, class: kind, origin, start, end, line: 1 });
+        text += piece;
+        expected += hidden ? `<${start} ${end}>` : piece;
+      }
+      found.sort(() => Math.random() - 0.5);
+      expect(filter.mask(text, found, (item) => `<${item.start} ${item.end}>`)).toBe(expected);
+    }
+  });
+
   test("throws when the findings belong to another text", () => {
     const found = filter.find(url);
     expect(codeOf(() => filter.mask("short", found, () => ""))).toBe("RANGE");

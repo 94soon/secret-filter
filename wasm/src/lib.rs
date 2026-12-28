@@ -252,8 +252,10 @@ extern "C" fn mask(
         fail("RANGE", &"a finding does not belong to the text");
         return false;
     };
+    // The findings come in the order of their place.
+    let mut unit = units_before(&text);
     let masked = filter.mask(&text, &found, |item| {
-        set_result(&to_utf16(&text, std::slice::from_ref(item))[0]);
+        set_result(&to_item(item, unit(item.start), unit(item.end)));
         replace();
         REPLACEMENT.take()
     });
@@ -270,41 +272,45 @@ fn to_utf16(text: &str, found: &[Found]) -> Vec<Item> {
     let mut places: Vec<usize> = found.iter().flat_map(|item| [item.start, item.end]).collect();
     places.sort_unstable();
     places.dedup();
-    let (mut units, mut at) = (0, 0);
-    let units: Vec<usize> = places
-        .iter()
-        .map(|&place| {
-            units += text[at..place].encode_utf16().count();
-            at = place;
-            units
-        })
-        .collect();
+    let units: Vec<usize> = places.iter().copied().map(units_before(text)).collect();
     let unit = |place| units[places.binary_search(&place).expect("every place is listed")];
-    found
-        .iter()
-        .map(|item| Item {
-            rule: item.rule.to_string(),
-            name: item.name.to_string(),
-            class: match item.class {
-                Class::Key => "key",
-                Class::Assigned => "assigned",
-                Class::Guess => "guess",
-                Class::Personal => "personal",
-            }
-            .to_owned(),
-            origin: match item.origin {
-                Origin::Gitleaks => "gitleaks",
-                Origin::SecretFilter => "secret-filter",
-                Origin::Config => "config",
-                Origin::RuleFile => "rule-file",
-                Origin::Literal => "literal",
-            }
-            .to_owned(),
-            start: unit(item.start),
-            end: unit(item.end),
-            line: item.line,
-        })
-        .collect()
+    found.iter().map(|item| to_item(item, unit(item.start), unit(item.end))).collect()
+}
+
+/// Counts the UTF-16 code units before a place. Each place has to be behind the last
+/// one, so that all of them together take one way through the text.
+fn units_before(text: &str) -> impl FnMut(usize) -> usize {
+    let (mut units, mut at) = (0, 0);
+    move |place| {
+        units += text[at..place].encode_utf16().count();
+        at = place;
+        units
+    }
+}
+
+fn to_item(item: &Found, start: usize, end: usize) -> Item {
+    Item {
+        rule: item.rule.to_string(),
+        name: item.name.to_string(),
+        class: match item.class {
+            Class::Key => "key",
+            Class::Assigned => "assigned",
+            Class::Guess => "guess",
+            Class::Personal => "personal",
+        }
+        .to_owned(),
+        origin: match item.origin {
+            Origin::Gitleaks => "gitleaks",
+            Origin::SecretFilter => "secret-filter",
+            Origin::Config => "config",
+            Origin::RuleFile => "rule-file",
+            Origin::Literal => "literal",
+        }
+        .to_owned(),
+        start,
+        end,
+        line: item.line,
+    }
 }
 
 /// Returns `None` when a range is not in the text or splits a character.

@@ -32,3 +32,39 @@ rules = { guess = ["generic-api-key", "generic-named-value"] }
 [[case]]
 text = "TOKEN_ACTION_COMMIT={{ fake hex-key }}"
 rules = { guess = ["generic-api-key"] }
+
+[[case]]
+text = "TOKEN_ACTION_COMMIT_ID={{ fake hex-key }}"
+rules = { guess = ["generic-api-key", "reference-hex"] }
+
+[[case]]
+text = "token_action_ref={{ fake hex-key }}"
+rules = { guess = ["generic-api-key", "reference-hex"] }
+
+[[case]]
+text = "refs/heads/deploy-token: {{ fake hex-key }}"
+rules = { guess = ["generic-api-key", "reference-hex"] }
+
+[[case]]
+text = "WEBHOOK_REF={{ fake hex-key }}"
+rules = { guess = ["reference-hex"] }
+
+[[case]]
+text = "bearer_version = '{{ fake hex-key }}'"
+rules = { guess = ["reference-hex"] }
+
+[[case]]
+text = "passphrase-tag={{ fake hex-key }}"
+rules = { guess = ["reference-hex"] }
+
+[[case]]
+text = 'DB_PASS_HEAD="{{ fake hex-key }}"'
+rules = { guess = ["reference-hex"] }
+
+[[case]]
+text = "deploy_pat_tree={{ fake hex-key }}"
+rules = { guess = ["reference-hex"] }
+
+[[case]]
+text = "admin_pwd_commit_id={{ fake hex-key }}"
+rules = { guess = ["reference-hex"] }

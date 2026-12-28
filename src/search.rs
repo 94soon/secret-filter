@@ -29,7 +29,7 @@ use regex_syntax::hir::translate::TranslatorBuilder;
 use regex_syntax::hir::{Class, Hir, HirKind};
 use regex_syntax::utf8::Utf8Sequences;
 
-use crate::clock::Deadline;
+use crate::clock::{Deadline, count_work};
 use crate::config::Str;
 use crate::find::FindError;
 use crate::rule_file;
@@ -450,6 +450,7 @@ impl Drop for Searcher<'_> {
 
 impl Searcher<'_> {
     pub fn is_match(&self, text: &[u8], deadline: &Deadline) -> Result<bool, FindError> {
+        count_work(text.len());
         if self.is_quick(text.len()) {
             return self.engine(|regex, cache| regex.is_match_with(cache, &Input::new(text)));
         }
@@ -478,6 +479,7 @@ impl Searcher<'_> {
         number: usize,
         deadline: &Deadline,
     ) -> Result<Option<Range<usize>>, FindError> {
+        count_work(text.len());
         let numbers = if number == 0 { 1..=self.groups() } else { number..=number };
         // Each group takes more time.
         if self.engine_has_groups() && self.is_quick(text.len().saturating_mul(1 + self.groups())) {
@@ -779,6 +781,7 @@ impl Steps {
                 deadline.check()?;
                 pause = at + self.pace;
             }
+            count_work(1);
             // No match has begun here, so that the search can go to the next place
             // where one can.
             if state.is_start() && end.is_none() {
@@ -988,6 +991,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+    use crate::clock::WORK;
 
     /// A linear congruential generator.
     struct Random(u64);
@@ -1040,6 +1044,33 @@ mod tests {
                 3 => format!("(?:{}|{})", self.pattern(depth - 1), self.pattern(depth - 1)),
                 4 => format!("({})", self.pattern(depth - 1)),
                 _ => format!("{}{}", self.pattern(depth - 1), self.pattern(depth - 1)),
+            }
+        }
+    }
+
+    /// A search can read far ahead before it knows where a match ends, and has to read
+    /// the same again for the next one.
+    #[test]
+    fn no_built_in_rule_reads_far_behind_its_matches() {
+        let deadline = Deadline::after(Duration::MAX);
+        let filter = crate::Filter::builtin();
+        for rule in &filter.rules {
+            let Some(pattern) = &rule.regex else { continue };
+            let searcher = pattern.get(&rule.id).unwrap();
+            let own = secret_filter_fake::fake(&rule.id, 1).text;
+            let open = ["token=\"a ", "token: \"1 ", "token=`", "x://a:b", "key: "];
+            for piece in iter::once(&*own).chain(open) {
+                let piece = piece.replace('\n', " ") + " ";
+                let work = |len: usize| {
+                    let text = piece.repeat(len / piece.len() + 1);
+                    let mut matches = searcher.matches(text.as_bytes());
+                    matches.way = searcher.steps().unwrap().slowly();
+                    WORK.set(0);
+                    while matches.next(&deadline).unwrap().is_some() {}
+                    WORK.get() as f64 / text.len() as f64
+                };
+                let (short, long) = (work(2_000), work(8_000));
+                assert!(long < 1.5 * short + 1.0, "{}, {piece:?}: {short} {long}", rule.id);
             }
         }
     }

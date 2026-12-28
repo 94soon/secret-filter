@@ -73,6 +73,10 @@ value = '[A-Za-z0-9]{12,15}'
 text = 'token: new {{ value }}'
 value = '[A-Za-z0-9]{24,40}'
 
+# Its pattern also takes a payload that is no JSON.
+[json-web-token]
+value = 'eyJ[0-9A-Za-z]{17}\.eyJ[0-9A-Za-z]{40,60}\.[0-9A-Za-z_-]{42}[0-9A-Za-z]'
+
 # The Base64 of a token starts with that of the header {"alg":"HS256"}.
 [jwt-base64]
 value = 'ZXlKaGJHY2lPaUpJVXpJMU5pSjku[A-Za-z0-9]{100,160}'

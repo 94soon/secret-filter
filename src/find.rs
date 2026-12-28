@@ -10,7 +10,7 @@ use memchr::{memchr, memchr_iter, memmem, memrchr};
 use crate::Filter;
 use crate::clock::{self, Deadline};
 use crate::config::{Class, Origin, Str, Target};
-use crate::decode::{self, Segment};
+use crate::decode::{self, Segments};
 use crate::filter::{Allowlist, Rule, exclude};
 
 /// The largest input of [`Filter::find`], in bytes.
@@ -93,7 +93,8 @@ pub struct Found {
     /// [`Filter::mask`] hands over only the most certain of those that overlap.
     pub origin: Origin,
     /// The first byte of the secret. For a value found by decoding, the first
-    /// byte of the whole encoded value. Neither `start` nor `end` is inside a UTF-8
+    /// byte of the whole encoded value, or of its first character when those are
+    /// percent-encoded one by one. Neither `start` nor `end` is inside a UTF-8
     /// character.
     pub start: usize,
     /// The byte after the secret. It equals `start` when the rule judged only
@@ -166,7 +167,7 @@ struct Hit {
     /// How many decoding passes the text of the rule has behind it.
     pass: usize,
     /// The place of the secret in that text.
-    value: Range<usize>,
+    place: Range<usize>,
 }
 
 struct Search<'a> {
@@ -178,9 +179,7 @@ struct Search<'a> {
     deadline: Deadline,
     literals: Option<AhoCorasick>,
     /// The segments of every decoding pass so far.
-    passes: Vec<Vec<Segment>>,
-    /// The text after each of these passes.
-    decoded: Vec<Vec<u8>>,
+    passes: Vec<Segments>,
     /// The places of the line breaks in the input.
     newlines: OnceCell<Vec<usize>>,
 }
@@ -296,7 +295,6 @@ impl Filter {
             deadline,
             literals,
             passes: Vec::new(),
-            decoded: Vec::new(),
             newlines: OnceCell::new(),
         };
         let hits = search.run()?;
@@ -315,15 +313,8 @@ impl Search<'_> {
             self.pass(&text, use_rules, &mut hits)?;
             let is_last = self.passes.len() == DECODE_PASSES;
             current = if is_last { None } else { decode::decode(&text) };
-            self.decoded.push(text);
         }
         Ok(hits)
-    }
-
-    /// The secret as the rule saw it, after decoding.
-    fn secret(&self, hit: &Hit) -> &[u8] {
-        let text = hit.pass.checked_sub(1).map_or(self.input, |i| &self.decoded[i]);
-        &text[hit.value.clone()]
     }
 
     /// Searches the input, or what a decoding pass made of it.
@@ -334,8 +325,8 @@ impl Search<'_> {
                 if self.is_new(&found.range()) {
                     let range = self.in_input(found.range());
                     let match_start = range.start;
-                    let (pass, value) = (self.passes.len(), found.range());
-                    self.push(hits, Hit { rule: None, range, match_start, pass, value })?;
+                    let (pass, place) = (self.passes.len(), found.range());
+                    self.push(hits, Hit { rule: None, range, match_start, pass, place })?;
                 }
             }
         }
@@ -364,12 +355,12 @@ impl Search<'_> {
     /// Whether a match in the current text was not already there before the last
     /// decoding pass.
     fn is_new(&self, range: &Range<usize>) -> bool {
-        self.passes.last().is_none_or(|segments| decode::touches(segments, range))
+        self.passes.last().is_none_or(|segments| segments.touches(range))
     }
 
     /// Maps a range of the current text to the input.
     fn in_input(&self, range: Range<usize>) -> Range<usize> {
-        self.passes.iter().rev().fold(range, |range, segments| decode::before(segments, range))
+        self.passes.iter().rev().fold(range, |range, segments| segments.before(range))
     }
 
     /// Applies one rule and, when it needs others nearby, those too.
@@ -432,13 +423,14 @@ impl Search<'_> {
                     range: 0..0,
                     match_start: 0,
                     pass: 0,
-                    value: 0..0,
+                    place: 0..0,
                 });
             }
             return Ok(hits);
         };
         let regex = pattern.get(&rule.id)?;
         let mut matches = regex.matches(text);
+        let (mut line, mut input_line) = (LastLine::default(), LastLine::default());
         while let Some(found) = matches.next(&self.deadline)? {
             // Go sees characters, so that gitleaks has no empty match inside of one.
             if found.is_empty() && character_around(text, found.start).is_some() {
@@ -450,7 +442,9 @@ impl Search<'_> {
             let matched = trim_newlines(text, found);
             let in_input = self.in_input(matched.clone());
             if self.options.honor_allow_comments
-                && memmem::find(line_of(self.input, &in_input), ALLOW_COMMENT).is_some()
+                && input_line.ask(self.input, &in_input, 0, |line| {
+                    Ok(memmem::find(line, ALLOW_COMMENT).is_some())
+                })?
             {
                 continue;
             }
@@ -467,19 +461,18 @@ impl Search<'_> {
             if rule.entropy != 0.0 && entropy(value, &self.deadline)? <= rule.entropy {
                 continue;
             }
-            if self.allowed(&self.filter.allowlists, "allowlists", text, &matched, value)?
-                || self.allowed(&rule.allowlists, &rule.id, text, &matched, value)?
-            {
+            if self.allowed(rule, text, &matched, value, &mut line)? {
                 continue;
             }
+            let place = whole_characters(
+                text,
+                if rule.whole_match { unescaped(text, matched) } else { secret },
+            );
             let hit = Hit {
                 rule: Some(index),
                 pass: self.passes.len(),
-                value: secret.clone(),
-                range: self.in_input(whole_characters(
-                    text,
-                    if rule.whole_match { unescaped(text, matched) } else { secret },
-                )),
+                range: self.in_input(place.clone()),
+                place,
                 match_start: in_input.start,
             };
             self.push(&mut hits, hit)?;
@@ -496,25 +489,27 @@ impl Search<'_> {
         self.options.path.map_or(Ok(false), |path| list.has_path(path, owner, &self.deadline))
     }
 
-    /// Whether an allowlist excludes one match.
+    /// Whether an allowlist excludes one match of `rule`.
     fn allowed(
         &self,
-        lists: &[Allowlist],
-        owner: &str,
+        rule: &Rule,
         text: &[u8],
         matched: &Range<usize>,
         secret: &[u8],
+        line: &mut LastLine,
     ) -> Result<bool, FindError> {
-        for list in lists {
+        let general = self.filter.allowlists.iter().map(|list| (list, "allowlists"));
+        let lists = general.chain(rule.allowlists.iter().map(|list| (list, &*rule.id)));
+        for (i, (list, owner)) in lists.enumerate() {
             self.deadline.check()?;
-            let regex = || -> Result<bool, FindError> {
+            let mut regex = || -> Result<bool, FindError> {
                 let Some(pattern) = &list.regexes else { return Ok(false) };
-                let target = match list.target {
-                    Target::Secret => secret,
-                    Target::Match => &text[matched.clone()],
-                    Target::Line => line_of(text, matched),
-                };
-                pattern.get(owner)?.is_match(target, &self.deadline)
+                let is_match = |target: &[u8]| pattern.get(owner)?.is_match(target, &self.deadline);
+                match list.target {
+                    Target::Secret => is_match(secret),
+                    Target::Match => is_match(&text[matched.clone()]),
+                    Target::Line => line.ask(text, matched, i, is_match),
+                }
             };
             let stopword = || list.stopwords.as_ref().is_some_and(|words| words.is_match(secret));
             let allowed = if list.all {
@@ -545,7 +540,7 @@ impl Search<'_> {
     fn report(&self, mut hits: Vec<Hit>) -> Result<Vec<Found>, FindError> {
         let line = |at: usize| self.position(at).0;
 
-        self.drop_generic(&mut hits, line)?;
+        self.drop_generic(&mut hits, line);
         hits.sort_by_key(|hit| (hit.range.start, hit.range.end, hit.rule));
         hits.dedup_by(|a, b| a.rule == b.rule && a.range == b.range);
         let names = hits.iter().filter_map(|hit| {
@@ -576,53 +571,50 @@ impl Search<'_> {
             .collect())
     }
 
-    /// Drops what a generic rule found when a specific rule found the same value
-    /// on the same line. A rule of this crate drops only what its own generic
-    /// rules found, so that the origins of a value stay complete. In a rule file
-    /// the id of a rule has no such meaning.
-    fn drop_generic(
-        &self,
-        hits: &mut Vec<Hit>,
-        line: impl Fn(usize) -> usize,
-    ) -> Result<(), FindError> {
+    /// Drops what a generic rule found when what a specific rule found on the same line
+    /// covers it. A rule of this crate drops only what its own generic rules found, so
+    /// that the origins of a value stay complete. In a rule file the id of a rule has no
+    /// such meaning.
+    fn drop_generic(&self, hits: &mut Vec<Hit>, line: impl Fn(usize) -> usize) {
         let rule = |hit: &Hit| hit.rule.map(|index| &self.filter.rules[index]);
         let is_generic = |rule: &Rule| {
             rule.origin != Origin::RuleFile && rule.id.to_lowercase().contains("generic")
         };
         if !hits.iter().filter_map(rule).any(is_generic) {
-            return Ok(());
+            return;
         }
         let is_own = |rule: &Rule| rule.origin == Origin::SecretFilter;
-        let mut specific: HashMap<usize, Vec<(bool, &[u8])>> = HashMap::new();
+        // The places of the specific hits in each line, for the generic hits of this crate
+        // and for the others.
+        let mut specific: HashMap<_, Vec<Range<usize>>> = HashMap::new();
         for hit in hits.iter() {
             let Some(rule) = rule(hit) else { continue };
-            if !is_generic(rule) && rule.class != Class::Assigned {
-                let value = (is_own(rule), self.secret(hit));
-                specific.entry(line(hit.match_start)).or_default().push(value);
+            if is_generic(rule) || rule.class == Class::Assigned {
+                continue;
+            }
+            for own in [true, false] {
+                if own || !is_own(rule) {
+                    let key = (own, hit.pass, line(hit.match_start));
+                    specific.entry(key).or_default().push(hit.place.clone());
+                }
             }
         }
-        let mut late = Ok(());
-        // Reading the clock costs more than a search in a short value.
-        let mut unchecked = 0;
-        hits.retain(|hit| {
-            if late.is_err() || !rule(hit).is_some_and(is_generic) {
-                return true;
+        for places in specific.values_mut() {
+            places.sort_by_key(|place| place.start);
+            // From here on, `end` is the furthest one of this place and those before it.
+            let mut end = 0;
+            for place in places {
+                end = end.max(place.end);
+                place.end = end;
             }
-            let same_line = specific.get(&line(hit.match_start));
-            !same_line.is_some_and(|values| {
-                values.iter().any(|(own, value)| {
-                    unchecked += 100 + value.len();
-                    if unchecked > 100_000 {
-                        unchecked = 0;
-                        late = self.deadline.check();
-                    }
-                    late.is_err()
-                        || (!own || rule(hit).is_some_and(is_own))
-                            && memmem::find(value, self.secret(hit)).is_some()
-                })
-            })
+        }
+        hits.retain(|hit| {
+            let Some(rule) = rule(hit).filter(|rule| is_generic(rule)) else { return true };
+            let key = (is_own(rule), hit.pass, line(hit.match_start));
+            let Some(places) = specific.get(&key) else { return true };
+            let before = places.partition_point(|place| place.start <= hit.place.start);
+            before == 0 || places[before - 1].end < hit.place.end
         });
-        late
     }
 }
 
@@ -662,11 +654,45 @@ fn unescaped(text: &[u8], mut range: Range<usize>) -> Range<usize> {
     range
 }
 
-/// The lines that hold `range`, without the last line break.
-fn line_of<'t>(text: &'t [u8], range: &Range<usize>) -> &'t [u8] {
-    let start = memrchr(b'\n', &text[..range.start]).map_or(0, |i| i + 1);
-    let end = memchr(b'\n', &text[range.end..]).map_or(text.len(), |i| range.end + i);
-    &text[start..end]
+/// The line of the last match with the answers about it. A text can be a single line
+/// with many matches, so nothing may read the line for each of them.
+#[derive(Default)]
+struct LastLine {
+    /// Is there when it has no line break in it.
+    range: Option<Range<usize>>,
+    answers: HashMap<usize, bool>,
+}
+
+impl LastLine {
+    /// Answers the question with this number about the lines that hold `range`, without
+    /// the last line break.
+    fn ask(
+        &mut self,
+        text: &[u8],
+        range: &Range<usize>,
+        question: usize,
+        answer: impl FnOnce(&[u8]) -> Result<bool, FindError>,
+    ) -> Result<bool, FindError> {
+        let line = match &self.range {
+            Some(line) if line.start <= range.start && range.end <= line.end => {
+                if let Some(&answer) = self.answers.get(&question) {
+                    return Ok(answer);
+                }
+                line.clone()
+            }
+            _ => {
+                let start = memrchr(b'\n', &text[..range.start]).map_or(0, |i| i + 1);
+                let end = memchr(b'\n', &text[range.end..]).map_or(text.len(), |i| range.end + i);
+                self.answers.clear();
+                self.range = memchr(b'\n', &text[range.clone()]).is_none().then_some(start..end);
+                start..end
+            }
+        };
+        clock::count_work(line.len());
+        let answer = answer(&text[line])?;
+        self.answers.insert(question, answer);
+        Ok(answer)
+    }
 }
 
 /// The Shannon entropy in bits per character, computed like gitleaks does:
@@ -682,4 +708,99 @@ fn entropy(value: &[u8], deadline: &Deadline) -> Result<f64, FindError> {
     let total = value.len() as f64;
     let shares = counts.values().map(|&count| f64::from(count) / total);
     Ok(shares.map(|share| -share * share.log2()).sum())
+}
+
+#[cfg(test)]
+mod tests {
+    use secret_filter_fake::{fake, rules, seed, shapes};
+
+    use super::*;
+
+    /// The text of each rule again and again on one line, each time with another value.
+    #[test]
+    fn the_work_for_a_line_grows_with_its_length() {
+        let filter = Filter::builtin();
+        // Its values are in those of `generic-api-key`, and the other way round.
+        let both = |seed| fake("generic-api-key", seed).text + " " + &fake("github-pat", seed).text;
+        let work = |text: &str| {
+            clock::WORK.set(0);
+            let options = FindOptions { honor_allow_comments: true, ..Default::default() };
+            filter.find(text, &options).unwrap();
+            clock::WORK.get() as f64 / text.len() as f64
+        };
+        let names = rules().chain(shapes()).map(Some).chain([None]);
+        for name in names {
+            let piece = |seed| name.map_or_else(|| both(seed), |name| fake(name, seed).text);
+            let pieces: Vec<_> = (0..300).map(|seed| piece(seed).replace('\n', " ")).collect();
+            let (short, long) = (work(&pieces[..75].join(" ")), work(&pieces.join(" ")));
+            // Some rules search a longer text in another way, which counts too. To read
+            // the line for each match would add hundreds.
+            assert!(long < short + 30.0, "{name:?}: {short} {long}");
+        }
+        // Generic values that are in each other, and a specific one that has them all.
+        let nested = |count| {
+            let values = (4..count).map(|len| format!("token: \"{}\" ", "ab".repeat(len)));
+            values.collect::<String>() + "Bearer " + &"ab".repeat(count * count)
+        };
+        let (short, long) = (work(&nested(50)), work(&nested(200)));
+        assert!(long < short + 30.0, "nested: {short} {long}");
+    }
+
+    /// Lines with a few values, each of them in several places.
+    #[test]
+    fn what_a_rule_finds_stays_covered() {
+        let filter = Filter::builtin();
+        let options = FindOptions::default();
+        let names: Vec<_> = rules().chain(shapes()).collect();
+        let mut state = u64::from(seed());
+        let mut below = |count: usize| {
+            state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (state >> 33) as usize % count
+        };
+        let mut dropped = 0;
+        // Each kind of value takes its turn.
+        for round in 0..20 * names.len() {
+            let others = [names[round % names.len()], names[below(names.len())]];
+            let values = others.map(|name| fake(name, below(1 << 30) as u32));
+            let mut line = String::new();
+            for _ in 0..2 + below(4) {
+                let made = &values[below(2)];
+                let value = made.value();
+                let word = ["api_key", "bearer", "password", "token", "webhook"][below(5)];
+                line += &match below(10) {
+                    0 | 1 => made.text.clone(),
+                    2 => format!("https://{value}@git.example.com/app.git"),
+                    3 => format!("https://app:{value}@example.com"),
+                    4 => format!("Bearer {value}"),
+                    5 => format!("{word}%3A%20{value}%20"),
+                    6 => format!("\"{word}\": \"{value}\""),
+                    7 => format!("{word}={value}"),
+                    _ => format!("{word}: {value}"),
+                };
+                line += [" ", ", ", "; ", " | "][below(4)];
+            }
+            let line = line.replace('\n', " ");
+            let mut search = Search {
+                filter: &filter,
+                input: line.as_bytes(),
+                options: &options,
+                only: None,
+                deadline: Deadline::after(options.time_limit),
+                literals: None,
+                passes: Vec::new(),
+                newlines: OnceCell::new(),
+            };
+            let hits = search.run().unwrap();
+            let places: Vec<_> = hits.iter().map(|hit| (hit.rule, hit.range.clone())).collect();
+            let found = search.report(hits).unwrap();
+            for (rule, place) in places {
+                let id = rule.map(|index| &filter.rules[index].id);
+                let covers = |item: &Found| item.start <= place.start && place.end <= item.end;
+                assert!(found.iter().any(covers), "{others:?}: {id:?} at {place:?}");
+                let kept = |item: &Found| Some(&item.rule) == id && item.start == place.start;
+                dropped += usize::from(!found.iter().any(kept));
+            }
+        }
+        assert!(dropped > 100, "the lines have to drop something: {dropped}");
+    }
 }

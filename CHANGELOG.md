@@ -7,6 +7,31 @@ The section of a version becomes the text of its release.
 
 ## Unreleased
 
+### Breaking
+
+- In a text with percent escapes, a finding has the range of the value alone.
+- `url-login` leaves out references such as `${NAME:-}` and `${encode(name)}`, and the
+  word `x-oauth-basic`. The new rule `url-token` finds the token in front of it.
+- `assigned-value` leaves out the paths behind a quoted name, as in a search for it.
+- `assigned-hex` leaves out names that end in `ref`, `head`, `tag`, `tree`, `version` or
+  `commit_id`, and what stands behind `refs/heads/`. The new rule `reference-hex` finds
+  these values, in the class `Guess`.
+
+### Improved
+
+- The time of `find` and `mask` grows with the length of a text, also when it is a
+  single long line with thousands of findings.
+- New rules of the class `Key`: `sk-token` for long random values with the prefix
+  `sk-`, `url-token` for a token in the place of the user in an address,
+  `private-key-start` for a private key without its end, and `vendor-token-in-name` for
+  the token of a vendor behind an underscore.
+- New rules of the class `Assigned`: `session-cookie`, and `assigned-block` for a value
+  in a block of YAML or in `$'...'`.
+- Generic and specific findings are compared by their places, so `find` may return more
+  findings for one line.
+- `vendor-token` knows more vendors, and `json-web-token` knows encrypted tokens and
+  any payload.
+
 ## 0.6.0
 
 ### Breaking
