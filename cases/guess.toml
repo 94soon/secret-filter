@@ -32,3 +32,15 @@ rules = { guess = ["generic-api-key", "generic-named-value"] }
 [[case]]
 text = "TOKEN_ACTION_COMMIT={{ fake hex-key }}"
 rules = { guess = ["generic-api-key"] }
+
+[[case]]
+text = "TOKEN_ACTION_COMMIT_ID={{ fake hex-key }}"
+rules = { guess = ["generic-api-key"] }
+
+[[case]]
+text = "token_action_ref={{ fake hex-key }}"
+rules = { guess = ["generic-api-key"] }
+
+[[case]]
+text = "refs/heads/deploy-token: {{ fake hex-key }}"
+rules = { guess = ["generic-api-key", "generic-named-value"] }

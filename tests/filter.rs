@@ -260,6 +260,20 @@ fn a_password_in_an_address_has_a_limited_length() {
 }
 
 #[test]
+fn a_reference_in_an_address_is_no_password() {
+    let url = fake("url-login", seed());
+    let find_with = |password: &str| -> Vec<String> {
+        let text = url.text.replace(url.value(), password);
+        find(&text, &FindOptions::default()).iter().map(|f| text[f.start..f.end].into()).collect()
+    };
+    for reference in ["${DB:-}", "${DB:?missing}", "${encode(db.value)}", "${PART_A}${PART_B}"] {
+        assert_eq!(find_with(reference), Vec::<String>::new(), "{reference}");
+    }
+    let with_default = format!("${{DB:-{}}}", url.value());
+    assert_eq!(find_with(&with_default), [with_default]);
+}
+
+#[test]
 fn a_digest_and_a_reference_id_are_not_found() {
     let filter = Filter::builtin();
     for seed in (seed()..).take(200) {

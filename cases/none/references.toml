@@ -35,3 +35,6 @@ text = 'api_key = os.environ["API_KEY"]'
 
 [[case]]
 text = "secret = load_secret(path)"
+
+[[case]]
+text = 'grep "token=" /etc/app ~/logs/2026'

@@ -39,3 +39,27 @@ rules = { key = ["bearer-token"] }
 [[case]]
 text = "헤더에 Bearer {{ fake token }}을 넣습니다"
 rules = { key = ["bearer-token"] }
+
+[[case]]
+text = "git clone https://{{ fake long-token }}:x-oauth-basic@git.example.com/app.git"
+rules = { key = ["url-token"] }
+
+[[case]]
+text = "curl https://{{ fake long-token }}@api.example.com/v1"
+rules = { key = ["url-token"] }
+
+[[case]]
+text = "키는 «sk-{{ fake long-token }}»를 씁니다"
+rules = { key = ["sk-token"] }
+
+[[case]]
+text = "키는 «sk_live_{{ fake long-token }}»를 씁니다"
+rules = { key = ["vendor-token"] }
+
+[[case]]
+text = "backup_{{ fake short-openai-key }}."
+rules = { key = ["vendor-token-in-name"] }
+
+[[case]]
+text = "log: -----BEGIN PRIVATE KEY-----\n«{{ fake long-token }}{{ fake long-token }}\n{{ fake long-token }}»..."
+rules = { key = ["private-key-start"] }
