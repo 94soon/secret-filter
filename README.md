@@ -230,7 +230,8 @@ with a Unicode class that ignores the case.
 Give each rule keywords. A regular expression is prepared for the search only when
 one of its keywords is in a text, so the number of rules hardly changes the time of
 a search. A filter keeps the prepared ones for the next text, up to about 128 MiB. Above
-that it drops the oldest and prepares them again when it needs them.
+that it drops some that were not used for a while, or does not keep the one it has just
+prepared. It prepares them again when it needs them.
 
 ### Check a file before you accept it
 
