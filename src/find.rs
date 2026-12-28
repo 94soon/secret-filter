@@ -23,10 +23,6 @@ pub const MAX_FINDINGS: usize = 100_000;
 /// finding has its own copy.
 const MAX_NAME_BYTES: usize = 32 << 20;
 
-/// How many bytes of values [`contained`] looks for at once. It needs about 60 times as
-/// much memory.
-const MAX_TREE_BYTES: usize = 1 << 20;
-
 /// How often a text is decoded and searched again.
 const DECODE_PASSES: usize = 5;
 
@@ -171,7 +167,7 @@ struct Hit {
     /// How many decoding passes the text of the rule has behind it.
     pass: usize,
     /// The place of the secret in that text.
-    value: Range<usize>,
+    place: Range<usize>,
 }
 
 struct Search<'a> {
@@ -184,8 +180,6 @@ struct Search<'a> {
     literals: Option<AhoCorasick>,
     /// The segments of every decoding pass so far.
     passes: Vec<Segments>,
-    /// The text after each of these passes.
-    decoded: Vec<Vec<u8>>,
     /// The places of the line breaks in the input.
     newlines: OnceCell<Vec<usize>>,
 }
@@ -301,7 +295,6 @@ impl Filter {
             deadline,
             literals,
             passes: Vec::new(),
-            decoded: Vec::new(),
             newlines: OnceCell::new(),
         };
         let hits = search.run()?;
@@ -320,15 +313,8 @@ impl Search<'_> {
             self.pass(&text, use_rules, &mut hits)?;
             let is_last = self.passes.len() == DECODE_PASSES;
             current = if is_last { None } else { decode::decode(&text) };
-            self.decoded.push(text);
         }
         Ok(hits)
-    }
-
-    /// The secret as the rule saw it, after decoding.
-    fn secret(&self, hit: &Hit) -> &[u8] {
-        let text = hit.pass.checked_sub(1).map_or(self.input, |i| &self.decoded[i]);
-        &text[hit.value.clone()]
     }
 
     /// Searches the input, or what a decoding pass made of it.
@@ -339,8 +325,8 @@ impl Search<'_> {
                 if self.is_new(&found.range()) {
                     let range = self.in_input(found.range());
                     let match_start = range.start;
-                    let (pass, value) = (self.passes.len(), found.range());
-                    self.push(hits, Hit { rule: None, range, match_start, pass, value })?;
+                    let (pass, place) = (self.passes.len(), found.range());
+                    self.push(hits, Hit { rule: None, range, match_start, pass, place })?;
                 }
             }
         }
@@ -437,7 +423,7 @@ impl Search<'_> {
                     range: 0..0,
                     match_start: 0,
                     pass: 0,
-                    value: 0..0,
+                    place: 0..0,
                 });
             }
             return Ok(hits);
@@ -478,14 +464,15 @@ impl Search<'_> {
             if self.allowed(rule, text, &matched, value, &mut line)? {
                 continue;
             }
+            let place = whole_characters(
+                text,
+                if rule.whole_match { unescaped(text, matched) } else { secret },
+            );
             let hit = Hit {
                 rule: Some(index),
                 pass: self.passes.len(),
-                value: secret.clone(),
-                range: self.in_input(whole_characters(
-                    text,
-                    if rule.whole_match { unescaped(text, matched) } else { secret },
-                )),
+                range: self.in_input(place.clone()),
+                place,
                 match_start: in_input.start,
             };
             self.push(&mut hits, hit)?;
@@ -553,7 +540,7 @@ impl Search<'_> {
     fn report(&self, mut hits: Vec<Hit>) -> Result<Vec<Found>, FindError> {
         let line = |at: usize| self.position(at).0;
 
-        self.drop_generic(&mut hits, line)?;
+        self.drop_generic(&mut hits, line);
         hits.sort_by_key(|hit| (hit.range.start, hit.range.end, hit.rule));
         hits.dedup_by(|a, b| a.rule == b.rule && a.range == b.range);
         let names = hits.iter().filter_map(|hit| {
@@ -584,165 +571,51 @@ impl Search<'_> {
             .collect())
     }
 
-    /// Drops what a generic rule found when a specific rule found the same value
-    /// on the same line. A rule of this crate drops only what its own generic
-    /// rules found, so that the origins of a value stay complete, and none that is a
-    /// guess itself. In a rule file the id of a rule has no such meaning.
-    fn drop_generic(
-        &self,
-        hits: &mut Vec<Hit>,
-        line: impl Fn(usize) -> usize,
-    ) -> Result<(), FindError> {
+    /// Drops what a generic rule found when what a specific rule found on the same line
+    /// covers it. A rule of this crate drops only what its own generic rules found, so
+    /// that the origins of a value stay complete. In a rule file the id of a rule has no
+    /// such meaning.
+    fn drop_generic(&self, hits: &mut Vec<Hit>, line: impl Fn(usize) -> usize) {
         let rule = |hit: &Hit| hit.rule.map(|index| &self.filter.rules[index]);
         let is_generic = |rule: &Rule| {
             rule.origin != Origin::RuleFile && rule.id.to_lowercase().contains("generic")
         };
         if !hits.iter().filter_map(rule).any(is_generic) {
-            return Ok(());
+            return;
         }
         let is_own = |rule: &Rule| rule.origin == Origin::SecretFilter;
-        #[derive(Default)]
-        struct Line<'a> {
-            /// The values that any specific rule found, and those of other origins.
-            specific: [Vec<&'a [u8]>; 2],
-            /// The numbers and the values of the generic hits, in the same way.
-            generic: [Vec<(usize, &'a [u8])>; 2],
-        }
-        let mut lines: HashMap<usize, Line> = HashMap::new();
-        for (number, hit) in hits.iter().enumerate() {
+        // The places of the specific hits in each line, for the generic hits of this crate
+        // and for the others.
+        let mut specific: HashMap<_, Vec<Range<usize>>> = HashMap::new();
+        for hit in hits.iter() {
             let Some(rule) = rule(hit) else { continue };
-            let (own, value) = (is_own(rule), self.secret(hit));
-            if is_generic(rule) {
-                let line = lines.entry(line(hit.match_start)).or_default();
-                line.generic[usize::from(!own)].push((number, value));
-            } else if rule.class != Class::Assigned && !(own && rule.class == Class::Guess) {
-                let line = lines.entry(line(hit.match_start)).or_default();
-                line.specific[0].push(value);
-                if !own {
-                    line.specific[1].push(value);
+            if is_generic(rule) || rule.class == Class::Assigned {
+                continue;
+            }
+            for own in [true, false] {
+                if own || !is_own(rule) {
+                    let key = (own, hit.pass, line(hit.match_start));
+                    specific.entry(key).or_default().push(hit.place.clone());
                 }
             }
         }
-        let mut dropped = vec![false; hits.len()];
-        for line in lines.values() {
-            for (specific, generic) in line.specific.iter().zip(&line.generic) {
-                let longest = specific.iter().map(|value| value.len()).max().unwrap_or(0);
-                let (numbers, values): (Vec<_>, Vec<_>) =
-                    generic.iter().filter(|(_, value)| value.len() <= longest).copied().unzip();
-                for (number, found) in
-                    numbers.iter().zip(contained(&values, specific, &self.deadline)?)
-                {
-                    dropped[*number] = found;
-                }
+        for places in specific.values_mut() {
+            places.sort_by_key(|place| place.start);
+            // From here on, `end` is the furthest one of this place and those before it.
+            let mut end = 0;
+            for place in places {
+                end = end.max(place.end);
+                place.end = end;
             }
         }
-        let mut dropped = dropped.into_iter();
-        hits.retain(|_| !dropped.next().expect("there is one for each hit"));
-        Ok(())
+        hits.retain(|hit| {
+            let Some(rule) = rule(hit).filter(|rule| is_generic(rule)) else { return true };
+            let key = (is_own(rule), hit.pass, line(hit.match_start));
+            let Some(places) = specific.get(&key) else { return true };
+            let before = places.partition_point(|place| place.start <= hit.place.start);
+            before == 0 || places[before - 1].end < hit.place.end
+        });
     }
-}
-
-/// Which of the values are in one of the texts.
-///
-/// The time grows with the length of all of them together, also when the values are in
-/// each other. A list of all matches would be much longer.
-fn contained(
-    values: &[&[u8]],
-    texts: &[&[u8]],
-    deadline: &Deadline,
-) -> Result<Vec<bool>, FindError> {
-    let mut unchecked = 0;
-    let mut read = |bytes: usize| {
-        clock::count_work(bytes);
-        // Reading the clock costs more than a search in a short text.
-        unchecked += 1 + bytes;
-        if unchecked > 100_000 {
-            unchecked = 0;
-            deadline.check()?;
-        }
-        Ok(())
-    };
-    let mut result = Vec::with_capacity(values.len());
-    while result.len() < values.len() {
-        let rest = &values[result.len()..];
-        let mut bytes = 0;
-        let fits = |value: &&&[u8]| {
-            bytes += value.len();
-            bytes <= MAX_TREE_BYTES
-        };
-        let some = &rest[..rest.iter().take_while(fits).count().max(1)];
-        if some.len() <= 4 {
-            for value in some {
-                let finder = memmem::Finder::new(value);
-                let mut found = false;
-                for text in texts {
-                    read(text.len())?;
-                    found = finder.find(text).is_some();
-                    if found {
-                        break;
-                    }
-                }
-                result.push(found);
-            }
-            continue;
-        }
-
-        // The algorithm of Aho and Corasick, but a node is only marked when a text reaches
-        // it. Node 0 is the empty prefix. The others are the prefixes of the values, the
-        // shorter ones first.
-        let mut children: HashMap<(usize, u8), usize> = HashMap::new();
-        // The longest other prefix that a prefix ends with.
-        let mut suffixes = vec![0];
-        let mut next = |children: &HashMap<_, _>, suffixes: &[usize], mut node: usize, byte| {
-            loop {
-                read(1)?;
-                match children.get(&(node, byte)) {
-                    Some(&child) => return Ok(child),
-                    None if node == 0 => return Ok(0),
-                    None => node = suffixes[node],
-                }
-            }
-        };
-        let mut ends = vec![0; some.len()];
-        let mut longer: Vec<usize> = (0..some.len()).collect();
-        for depth in 0.. {
-            longer.retain(|&i| depth < some[i].len());
-            if longer.is_empty() {
-                break;
-            }
-            for &i in &longer {
-                let (parent, byte) = (ends[i], some[i][depth]);
-                ends[i] = match children.get(&(parent, byte)) {
-                    Some(&child) => child,
-                    None => {
-                        let suffix = match parent {
-                            0 => 0,
-                            _ => next(&children, &suffixes, suffixes[parent], byte)?,
-                        };
-                        suffixes.push(suffix);
-                        children.insert((parent, byte), suffixes.len() - 1);
-                        suffixes.len() - 1
-                    }
-                };
-            }
-        }
-        let mut reached = vec![false; suffixes.len()];
-        reached[0] = !texts.is_empty();
-        for text in texts {
-            let mut node = 0;
-            for &byte in *text {
-                node = next(&children, &suffixes, node, byte)?;
-                reached[node] = true;
-            }
-        }
-        for node in (1..reached.len()).rev() {
-            if reached[node] {
-                reached[suffixes[node]] = true;
-            }
-        }
-        result.extend(ends.iter().map(|&end| reached[end]));
-    }
-    Ok(result)
 }
 
 fn trim_newlines(text: &[u8], mut range: Range<usize>) -> Range<usize> {
@@ -839,7 +712,7 @@ fn entropy(value: &[u8], deadline: &Deadline) -> Result<f64, FindError> {
 
 #[cfg(test)]
 mod tests {
-    use secret_filter_fake::{fake, rules, shapes};
+    use secret_filter_fake::{fake, rules, seed, shapes};
 
     use super::*;
 
@@ -873,27 +746,61 @@ mod tests {
         assert!(long < short + 30.0, "nested: {short} {long}");
     }
 
+    /// Lines with a few values, each of them in several places.
     #[test]
-    fn contained_agrees_with_a_search_for_each_value() {
-        let deadline = Deadline::after(Duration::from_secs(60));
-        let mut state = 1_u64;
-        let mut below = |n: u64| {
+    fn what_a_rule_finds_stays_covered() {
+        let filter = Filter::builtin();
+        let options = FindOptions::default();
+        let names: Vec<_> = rules().chain(shapes()).collect();
+        let mut state = u64::from(seed());
+        let mut below = |count: usize| {
             state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
-            (state >> 33) % n
+            (state >> 33) as usize % count
         };
-        for _ in 0..2000 {
-            let mut some = |count, len| -> Vec<Vec<u8>> {
-                let count = below(count);
-                (0..count).map(|_| (0..below(len)).map(|_| below(3) as u8).collect()).collect()
+        let mut dropped = 0;
+        // Each kind of value takes its turn.
+        for round in 0..20 * names.len() {
+            let others = [names[round % names.len()], names[below(names.len())]];
+            let values = others.map(|name| fake(name, below(1 << 30) as u32));
+            let mut line = String::new();
+            for _ in 0..2 + below(4) {
+                let made = &values[below(2)];
+                let value = made.value();
+                let word = ["api_key", "bearer", "password", "token", "webhook"][below(5)];
+                line += &match below(10) {
+                    0 | 1 => made.text.clone(),
+                    2 => format!("https://{value}@git.example.com/app.git"),
+                    3 => format!("https://app:{value}@example.com"),
+                    4 => format!("Bearer {value}"),
+                    5 => format!("{word}%3A%20{value}%20"),
+                    6 => format!("\"{word}\": \"{value}\""),
+                    7 => format!("{word}={value}"),
+                    _ => format!("{word}: {value}"),
+                };
+                line += [" ", ", ", "; ", " | "][below(4)];
+            }
+            let line = line.replace('\n', " ");
+            let mut search = Search {
+                filter: &filter,
+                input: line.as_bytes(),
+                options: &options,
+                only: None,
+                deadline: Deadline::after(options.time_limit),
+                literals: None,
+                passes: Vec::new(),
+                newlines: OnceCell::new(),
             };
-            let (values, texts) = (some(30, 9), some(5, 40));
-            let values: Vec<_> = values.iter().map(|value| &value[..]).collect();
-            let texts: Vec<_> = texts.iter().map(|text| &text[..]).collect();
-            let expected: Vec<_> = values
-                .iter()
-                .map(|value| texts.iter().any(|text| memmem::find(text, value).is_some()))
-                .collect();
-            assert_eq!(contained(&values, &texts, &deadline).unwrap(), expected);
+            let hits = search.run().unwrap();
+            let places: Vec<_> = hits.iter().map(|hit| (hit.rule, hit.range.clone())).collect();
+            let found = search.report(hits).unwrap();
+            for (rule, place) in places {
+                let id = rule.map(|index| &filter.rules[index].id);
+                let covers = |item: &Found| item.start <= place.start && place.end <= item.end;
+                assert!(found.iter().any(covers), "{others:?}: {id:?} at {place:?}");
+                let kept = |item: &Found| Some(&item.rule) == id && item.start == place.start;
+                dropped += usize::from(!found.iter().any(kept));
+            }
         }
+        assert!(dropped > 100, "the lines have to drop something: {dropped}");
     }
 }

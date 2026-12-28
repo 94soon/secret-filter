@@ -43,7 +43,7 @@ rules = { guess = ["generic-api-key", "reference-hex"] }
 
 [[case]]
 text = "refs/heads/deploy-token: {{ fake hex-key }}"
-rules = { guess = ["generic-api-key", "generic-named-value", "reference-hex"] }
+rules = { guess = ["generic-api-key", "reference-hex"] }
 
 [[case]]
 text = "WEBHOOK_REF={{ fake hex-key }}"

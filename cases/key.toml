@@ -48,6 +48,15 @@ rules = { key = ["url-token"] }
 text = "curl https://{{ fake long-token }}@api.example.com/v1"
 rules = { key = ["url-token"] }
 
+# One value in two places of a line, in both orders.
+[[case]]
+text = "cloning https://{{ fake long-token }}@git.example.com/app.git webhook: {{ fake long-token }}"
+rules = { key = ["url-token"], guess = ["generic-named-value", "generic-nearby-value"] }
+
+[[case]]
+text = "webhook: {{ fake long-token }} cloning https://{{ fake long-token }}@git.example.com/app.git"
+rules = { key = ["url-token"], guess = ["generic-named-value", "generic-nearby-value"] }
+
 [[case]]
 text = "키는 «sk-{{ fake long-token }}»를 씁니다"
 rules = { key = ["sk-token"] }
