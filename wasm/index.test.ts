@@ -122,6 +122,30 @@ test("refuses a text that is not a string", () => {
   }
 });
 
+test("refuses literals that are not strings, without showing them", () => {
+  const { value } = fake("strong-password");
+  const secrets = Filter.secretValues({ DB_PASSWORD: value });
+  expect(secrets).toHaveLength(1);
+  for (const wrong of [secrets, [value, undefined], new Array(1), value, null]) {
+    const options = { literals: wrong as unknown as string[] };
+    const error = new TypeError("the literals are not a list of strings");
+    expect(() => filter.find(url, options)).toThrow(error);
+    expect(() => filter.timeRules(url, options)).toThrow(error);
+  }
+});
+
+test("picks names with a number or in the plural, and no default values", () => {
+  const { value } = fake("strong-password");
+  const variables = { DB_PASSWORD2: value, AWS_CREDENTIALS: value, MONKEYS: value };
+  const names = Filter.secretValues(variables).map((secret) => secret.name);
+  expect(names).toEqual(["DB_PASSWORD2", "AWS_CREDENTIALS"]);
+  const isPicked = (value: string) => Filter.secretValues({ DB_PASSWORD: value }).length === 1;
+  for (const word of ["minioadmin", "ubuntu-latest"]) {
+    expect(isPicked(word)).toBe(false);
+    expect(isPicked(word + value)).toBe(true);
+  }
+});
+
 test("reads a surrogate without its partner as U+FFFD", () => {
   const rule = (name: string) => `[[rules]]\nid = "ticket"\ndescription = "${name}"\nregex = 'ticket-[0-9]{4}'\n`;
   const text = "\uD83D ticket-1234 \uDE00";

@@ -62,6 +62,35 @@ your_secret
 your_secret_key
 your_token
 
+# ---- Default users, passwords and names of public images and their documentation ----
+cassandra
+clickhouse
+elasticsearch
+keycloak
+minioadmin
+mongoadmin
+my-secret
+my-secret-pw
+my_secret
+mysecretpassword
+rabbitmq
+secret-key
+secret_key
+secretkey
+somewordpress
+test_key
+test_password
+test_secret
+test_token
+wordpress
+
+# ---- Addresses and machines that every developer has ----
+127.0.0.1
+host.docker.internal
+macos-latest
+ubuntu-latest
+windows-latest
+
 # ---- Words of settings ----
 allow-all
 api-token

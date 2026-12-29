@@ -19,6 +19,8 @@ The section of a version becomes the text of its release.
   search, by their names and by how rare the values are. The findings lead back to the
   names. In TypeScript it is `Filter.secretValues`.
 - The new function `is_secret_name` says whether the name of a variable means a secret.
+- In TypeScript, `literals` that are not a list of strings lead to a `TypeError` instead
+  of a `SecretFilterError` with the code `CRASH`.
 
 ## 0.7.0
 

@@ -138,26 +138,45 @@ When several variables have the same value, the finding has the indices of all o
 them. `std::env::vars` panics when a value is not Unicode. Use `vars_os` if that can
 happen.
 
+The result holds the secrets themselves. Do not log a `SecretValue`. In Rust its
+`Debug` output leaves the value out, but in TypeScript it is an ordinary object.
+
 A variable is picked when its name ends in a word such as `PASSWORD`, `SECRET`,
-`TOKEN`, `_KEY` or `_PASS`, also with a word such as `OLD` or `PROD` or a number
-behind it. `PUBLIC_KEY` does not count. Its value must not be one of these:
+`TOKEN`, `CREDENTIAL`, `_KEY` or `_PASS`, in any case. `PUBLIC_KEY` does not count. Only
+these can follow the word:
+
+- The `s` of a plural, as in `API_KEYS`.
+- A number, as in `API_KEY2` and `API_KEY_2`.
+- One or more of these endings, each behind an underscore: `ID`, `IDS`, `VALUE`, `VAL`,
+  `HASH`, `B64`, `BASE64`, `HEX`, `ENC`, `ENCRYPTED`, `ENCODED`, `RAW`, `STR`, `STRING`,
+  `PEM`, `CERT`, `JSON`, `PROD`, `PRODUCTION`, `DEV`, `DEVELOPMENT`, `STAGING`, `STAGE`,
+  `TEST`, `LOCAL`, `OLD`, `NEW`, `CURRENT`, `PRIMARY`, `SECONDARY`, `BACKUP`, `MAIN` and
+  `DEFAULT`.
+
+A name with `-`, `.`, `/` or another character that is no ASCII letter, digit or `_` does
+not count. In Rust, `is_secret_name` answers for a name alone. It does not count `_KEY` and
+`_PASS`, because the value has to help there.
+
+The value must not be one of these:
 
 | Left out | Example |
 |---|---|
 | Less than eight characters, or only one or two different ones | `true`, `--------` |
 | A path. A value that starts with `/` and has a `+` or `=` counts as Base64. | `~/keys/deploy.pem` |
-| An address without a user or password, and a reference to a store | `https://example.com`, `op://vault/item` |
+| An address without a user or password, and a reference to a store. The address of a webhook is left out too, although it may be a secret. | `https://example.com`, `op://vault/item` |
 | A date of eight digits | `20260131` |
-| A common word or default value, in any case | `disabled`, `changeme` |
+| A common word or the default value of a common tool, in any case. A longer value that contains one is kept. | `disabled`, `changeme`, `minioadmin` |
 | The value that `HOME`, `USER`, `LOGNAME`, `HOSTNAME`, `SHELL` or `PWD` has in the same list | |
 
 The search has these limits:
 
 - It finds a value only as a whole and in the same case. It does not find a value that
   is cut off, split over two lines, spaced out or written in capitals.
-- It finds a value in Base64 only from 16 characters of the encoded text on, and one in
-  hexadecimal digits only from 32 on. It also decodes percent and Unicode escapes.
-- It does not find a value that a shell has written with backslashes in it.
+- It finds a value in Base64 only from 16 characters of the encoded text on, and the `=`
+  at the end do not count. It finds one in hexadecimal digits only from 32 on. It also
+  decodes percent and Unicode escapes.
+- It does not find a value that the text escapes in another way. Examples are a `"` or a
+  backslash in JSON, a `&` in HTML, and what a shell writes with backslashes.
 - It does not know a value that is left out above, that has a name without such a
   word, such as `DATABASE_URL`, or that no variable holds. The rules can still find it.
 

@@ -17,6 +17,8 @@ const COMMON_WORDS: [&str; 2] =
     [include_str!("../words/english.txt"), include_str!("../words/technical.txt")];
 
 /// The value of a secret variable. See [`secret_values`].
+///
+/// Do not log it. Only the [`Debug`](fmt::Debug) output is without the value.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct SecretValue<'a> {
     /// The name of the variable.
@@ -43,8 +45,9 @@ impl fmt::Debug for SecretValue<'_> {
 /// [`Found::literals`](crate::Found::literals) then leads from a finding back to the
 /// name. When several variables have the same value, it leads to all of them.
 ///
-/// The name has to be one of [`is_secret_name`](crate::is_secret_name), or end in
-/// `_KEY` or `_PASS`. `PUBLIC_KEY` is left out.
+/// The name has to be one of [`is_secret_name`](crate::is_secret_name), or have `_KEY` or
+/// `_PASS` as its word. `PUBLIC_KEY` is left out. That function lists what can follow the
+/// word. A name with `-`, `.` or `/` does not count.
 ///
 /// These values are left out, because they are no secret or stand in many texts:
 ///
@@ -53,15 +56,21 @@ impl fmt::Debug for SecretValue<'_> {
 /// - A path that starts with `/`, `~/`, `./` or `../`. A value that starts with `/` and
 ///   has a `+` or `=` counts as Base64.
 /// - An address without a user or password, and a reference such as
-///   `op://vault/item/field`.
+///   `op://vault/item/field`. This includes the address of a webhook, although it may be
+///   a secret.
 /// - A date of eight digits, such as `20260131`.
 /// - A common English or technical word, in any case, and a common default value such as
-///   `changeme`.
+///   `changeme` or `minioadmin`. A longer value that contains one is kept.
 /// - What `HOME`, `USER`, `LOGNAME`, `HOSTNAME`, `SHELL` or `PWD` has as its value in
 ///   the same list.
 ///
-/// The search finds a value only as a whole and in the same case. The README lists
-/// what it does not find.
+/// The search finds a value only as a whole and in the same case. It does not find a
+/// value that the text escapes, such as one with a `"` in JSON or a `&` in HTML. It finds
+/// one in Base64 only from 16 characters of the encoded text on, and the `=` at the end
+/// do not count. The README lists all limits.
+///
+/// The result holds the secrets themselves. The [`Debug`](fmt::Debug) output of a
+/// [`SecretValue`] leaves the value out, but do not log its field `value`.
 ///
 /// # Examples
 ///

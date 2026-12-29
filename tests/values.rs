@@ -25,7 +25,33 @@ fn a_name_decides_with_the_word_at_its_end() {
         ("PWD", false, false),
         ("TOKEN_FILE", false, false),
         ("TOKEN__OLD", false, false),
+        // A number needs no underscore.
+        ("DB_PASSWORD2", true, true),
+        ("DB_PASSWORD_2", true, true),
+        ("API_KEY1", true, true),
+        ("GITHUB_TOKEN2_OLD", true, true),
+        ("STRIPE_KEY2", false, true),
+        ("SMTP_PASS1", false, true),
+        ("PUBLIC_KEY2", false, false),
+        ("TOKEN2FILE", false, false),
+        ("KEY2", false, false),
+        // The plural.
+        ("AWS_CREDENTIALS", true, true),
+        ("DB_CREDENTIALS", true, true),
+        ("API_KEYS", true, true),
+        ("SECRETS", true, true),
+        ("tokens", true, true),
+        ("PASSWORDS", true, true),
+        ("API_KEYS_PROD", true, true),
+        ("DB_PASSWORDS2", true, true),
+        ("STRIPE_KEYS", false, true),
+        ("PUBLIC_KEYS", false, false),
+        ("TOKENS_FILE", false, false),
+        ("TOKENSS", false, false),
+        ("MONKEYS", false, false),
         ("API-TOKEN", false, false),
+        ("api.token", false, false),
+        ("app/token", false, false),
         ("", false, false),
     ] {
         assert_eq!(is_secret_name(name), is_secret, "{name}");
@@ -90,6 +116,26 @@ fn each_kind_of_ordinary_value_is_left_out_and_its_neighbor_is_not() {
 }
 
 #[test]
+fn a_default_value_is_left_out_only_as_a_whole() {
+    let word = fake("word", seed());
+    for value in [
+        "wordpress",
+        "minioadmin",
+        "rabbitmq",
+        "elasticsearch",
+        "keycloak",
+        "test_password",
+        "secret_key",
+        "my-secret",
+        "127.0.0.1",
+        "ubuntu-latest",
+    ] {
+        assert!(!is_kept(value), "{value}");
+        assert!(is_kept(&format!("{value}{}", word.value())), "{value} with more");
+    }
+}
+
+#[test]
 fn a_value_of_an_ordinary_variable_is_left_out() {
     let value = fake("word", seed());
     let value = value.value();
@@ -150,6 +196,21 @@ fn a_kept_value_is_found_in_every_form_that_the_search_decodes() {
             assert!(!is_found(text), "{shape}");
         }
     }
+}
+
+#[test]
+fn the_documented_limits_hold() {
+    let word = fake("word", seed());
+    let word = &word.value()[..8];
+    let is_found = |value: &str, text: &str| {
+        let options = FindOptions { literals: &[value], ..Default::default() };
+        !Filter::with_configs(&[]).unwrap().find(text, &options).unwrap().is_empty()
+    };
+    let value = format!("{word}\"&");
+    assert!(is_kept(&value) && is_found(&value, &value));
+    assert!(!is_found(&value, &format!("{word}\\\"&")));
+    assert!(!is_found(&value, &format!("{word}&quot;&amp;")));
+    assert!(!is_kept(&format!("https://hooks.example.com/services/{word}")));
 }
 
 #[test]

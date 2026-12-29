@@ -55,7 +55,11 @@ export interface Found {
   literals?: number[];
 }
 
-/** The value of a secret variable. See {@link Filter.secretValues}. */
+/**
+ * The value of a secret variable. See {@link Filter.secretValues}.
+ *
+ * It holds the secret itself. Do not log it.
+ */
 export interface SecretValue {
   /** The name of the variable. */
   name: string;
@@ -176,6 +180,13 @@ function toJson(value: unknown): string {
   return JSON.stringify(value).replace(/\\\\|\\ud[89a-f]../g, (escape) => (escape === "\\\\" ? escape : "\uFFFD"));
 }
 
+function checkLiterals({ literals = [] }: FindOptions): void {
+  // Unlike `every`, `findIndex` sees the holes of a list too.
+  if (!Array.isArray(literals) || literals.findIndex((value) => typeof value !== "string") !== -1) {
+    throw new TypeError("the literals are not a list of strings");
+  }
+}
+
 /**
  * A set of rules that finds and masks secrets.
  *
@@ -227,12 +238,19 @@ export class Filter {
    * Picks the variables whose exact values are worth a search.
    *
    * The result has each variable whose name says that it is a secret and whose
-   * value is too rare to stand in a text by accident. The README lists which values
-   * are left out. A variable that is `undefined` is ignored.
+   * value is too rare to stand in a text by accident. A variable that is `undefined`
+   * is ignored.
+   *
+   * A number, the `s` of a plural and endings such as `_OLD` or `_PROD` can follow the
+   * word for a secret in the name. A name with `-`, `.` or `/` does not count. The
+   * address of a webhook without a login is left out, although it may be a secret. The
+   * README lists all endings and all values that are left out.
    *
    * Pass the values to {@link FindOptions.literals} to find them wherever they
    * stand, also without their name. {@link Found.literals} then leads from a finding
-   * back to the names.
+   * back to the names. A value that the text escapes, as JSON and HTML do, is not
+   * found. One in Base64 is found only from 16 characters of the encoded text on,
+   * and the `=` at the end do not count.
    *
    * ```ts
    * const secrets = Filter.secretValues(process.env);
@@ -280,10 +298,12 @@ export class Filter {
    * Turn bytes into a string first, and give that same string to {@link mask}.
    *
    * @throws {SecretFilterError} when the text was not fully checked
-   * @throws {TypeError} when `text` is not a string
+   * @throws {TypeError} when `text` is not a string, or `literals` not a list of
+   *   strings
    */
   find(text: string, options: FindOptions = {}): Found[] {
     if (typeof text !== "string") throw new TypeError("the text is not a string");
+    checkLiterals(options);
     return this.call((wasm) => {
       const ok = wasm.find(this.filter, ...this.write(wasm, text), ...this.writeOptions(wasm, options));
       return JSON.parse(this.result(wasm, ok));
@@ -310,10 +330,12 @@ export class Filter {
    * const slow = company.timeRules(sample).filter((item) => item.error || item.timeMs > 50);
    * ```
    *
-   * @throws {TypeError} when `text` is not a string
+   * @throws {TypeError} when `text` is not a string, or `literals` not a list of
+   *   strings
    */
   timeRules(text: string, options: FindOptions = {}): RuleTime[] {
     if (typeof text !== "string") throw new TypeError("the text is not a string");
+    checkLiterals(options);
     return this.call((wasm) => {
       wasm.time_rules(this.filter, ...this.write(wasm, text), ...this.writeOptions(wasm, options));
       return JSON.parse(this.result(wasm, 1));
