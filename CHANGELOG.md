@@ -7,6 +7,8 @@ The section of a version becomes the text of its release.
 
 ## Unreleased
 
+## 0.8.0
+
 ### Breaking
 
 - `Found` has the new field `literals`, which says which of `FindOptions::literals`
