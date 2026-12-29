@@ -120,6 +120,7 @@ SECRET_KEY="«dummy-key-{{ fake four-digits }}»"
 echo "${API_KEY:«+{{ fake token }}»}"
 +  password: {{ fake joined-password }}
 admin_password: {{ fake admin-password }}
+password: «<{{ fake word-and-digit }}>»
 token=«[^{{ fake symbols }}]»
 '''
 rules = { assigned = ["assigned-line", "assigned-value"], guess = ["generic-api-key", "generic-named-value", "generic-nearby-value"] }
