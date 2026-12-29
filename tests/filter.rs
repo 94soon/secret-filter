@@ -288,6 +288,33 @@ fn a_digest_and_a_reference_id_are_not_found() {
 }
 
 #[test]
+fn an_id_and_a_cursor_are_found_only_under_the_name_of_a_secret() {
+    let [commit, id, cursor] =
+        ["hex-key", "uuid", "long-token"].map(|name| fake(name, seed()).value().to_owned());
+    for (before, value, after, is_found) in [
+        ("git push --force-with-lease=feat/token-fix:", &*commit, "", false),
+        ("git push --force-with-lease=refs/heads/token-fix:", &commit, " origin", false),
+        ("git push https://api/?token=", &commit, " origin", true),
+        ("the token fix commit: ", &commit, "", false),
+        ("the token: ", &commit, "", true),
+        ("API request id: ", &id, "", false),
+        ("API request key: ", &id, "", true),
+        ("Idempotency-Key: ", &id, "", false),
+        ("  \"key\": \"", &id, "\",", false),
+        ("  \"api_key\": \"", &id, "\",", true),
+        ("docker ps --filter name=api-key-", &commit[..12], "", false),
+        ("docker run --env api-key=", &commit[..12], "", true),
+        ("{\"nextPageToken\": \"", &cursor, "\"}", false),
+        ("{\"pageAccessToken\": \"", &cursor, "\"}", true),
+        ("  page_token: ", &cursor, "", false),
+        ("PAGE_TOKEN=", &cursor, "", true),
+    ] {
+        let found = find(&format!("{before}{value}{after}"), &FindOptions::default());
+        assert_eq!(!found.is_empty(), is_found, "{before}");
+    }
+}
+
+#[test]
 fn a_value_keeps_the_origins_of_all_its_rules() {
     let builtin = Filter::builtin();
     let acme = with_rule("[[rules]]\nid = 'acme-generic-token'\nregex = 'acme: (\\S+)'");

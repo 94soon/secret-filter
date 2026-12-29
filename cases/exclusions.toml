@@ -1,0 +1,100 @@
+# A real value close to each text of none/exclusions.toml.
+
+[[case]]
+text = '''
+const newToken = await login("app", password="{{ fake password }}")
+let secret = "«typeof {{ fake token }}»";
+verificationToken: «({{ fake token }})» =>
+'''
+rules = { assigned = ["assigned-value"], guess = ["generic-named-value"] }
+
+[[case]]
+text = '''
+self._secret = "{{ fake password }}"
+session.accessToken = "{{ fake token }}"
+return self.model.objects.filter(session_key="{{ fake token }}").exists()
+"x-hasura-admin-secret": "«admin{{ fake token }}»",
+new_item->token = "{{ fake token }}";
+const char *use_pat = "{{ fake token }}";
+refresh_token: Column<{{ fake token }}>
+'''
+rules = { assigned = ["assigned-member", "assigned-value"], guess = ["generic-api-key", "generic-named-value", "generic-nearby-value"] }
+
+[[case]]
+text = '''
+-  password: {{ fake password }},
++  accessToken: "{{ fake token }}",
+'''
+rules = { assigned = ["assigned-line"], guess = ["generic-api-key", "generic-named-value"] }
+
+[[case]]
+text = '''
+clientSecret: «OKTA_CLIENT_{{ fake token }}»,
+client = make(api_key="{{ fake token }}")
+'''
+rules = { assigned = ["assigned-line", "assigned-value"], guess = ["generic-api-key", "generic-named-value", "generic-nearby-value"] }
+
+[[case]]
+text = '''
+existingSecret: {{ fake token }}
+existingSecretPassword: {{ fake password }}
+'''
+rules = { assigned = ["assigned-line"], guess = ["generic-api-key", "generic-named-value"] }
+
+[[case]]
+text = '''export API_KEY="«$(echo {{ fake token }})»"'''
+rules = { assigned = ["assigned-value"] }
+
+[[case]]
+text = "url = /items?token={{ fake token }}&page=2"
+rules = { assigned = ["assigned-value"] }
+
+[[case]]
+text = '''
+PAGE_TOKEN={{ fake token }}
+{"snapshotToken": "{{ fake token }}"}
+{"password": "«v:{{ fake token }}»"}
+'''
+rules = { assigned = ["assigned-member", "assigned-value"], guess = ["generic-api-key", "generic-named-value"] }
+
+[[case]]
+text = '''    "@octokit/auth-token": "{{ fake token }}",'''
+rules = { guess = ["generic-api-key", "generic-named-value"] }
+
+[[case]]
+text = '''
+--auth-provider-arg=client-secret=«( your {{ fake token }} )»
+api_key = "«dummy-{{ fake token }}»"
+--from-file=ssh-privatekey=/path/to/.ssh/id_rsa --password={{ fake password }}
+'''
+rules = { assigned = ["assigned-value"], guess = ["generic-api-key", "generic-nearby-value"] }
+
+[[case]]
+text = "token: «gho_****{{ fake token }}»"
+rules = { assigned = ["assigned-line"], guess = ["generic-named-value"] }
+
+[[case]]
+text = '''
+def send_mail(subject, auth_password="{{ fake password }}", fail_silently=False):
+docker ps --filter name=api -e API_KEY={{ fake token }}
+'''
+rules = { assigned = ["assigned-value"], guess = ["generic-api-key"] }
+
+[[case]]
+text = '''
+curl -H "x-api-key: {{ fake token }}"
+the token: {{ fake hex-key }}
+request key: {{ fake uuid }}
+'''
+rules = { guess = ["generic-api-key", "generic-named-value"], key = ["curl-auth-header"] }
+
+# A UUID that is joined to more text, and one with a letter in front
+[[case]]
+text = '''
+Idempotency-Key="{{ fake uuid }}"rest
+'''
+rules = { guess = ["generic-joined-idempotency-key"] }
+
+[[case]]
+text = "api_key: «k{{ fake uuid }}»"
+rules = { assigned = ["assigned-line"], guess = ["generic-api-key", "generic-named-value", "generic-nearby-value"] }

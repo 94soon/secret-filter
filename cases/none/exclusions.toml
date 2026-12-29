@@ -1,0 +1,108 @@
+# What the allowlists of the rules leave out. The file ../exclusions.toml has a real
+# value close to each of these.
+
+# The first words of an expression
+[[case]]
+text = '''
+const newToken = await jwt.encode({ ...jwt, salt })
+self._session_key = await self._aget_new_session_key()
+password: new PasswordField(options),
+let secret = typeof opts.secret === "string" ? opts.secret : undefined;
+verificationToken: (identifier_token) =>
+'''
+
+# Variables, arguments and members named after the secret
+[[case]]
+text = '''
+self._secret = secret
+if (token?.accessToken) session.accessToken = token.accessToken
+return self.model.objects.filter(session_key=session_key).exists()
+"x-hasura-admin-secret": adminSecret,
+new_item->token = arg_tok->token;
+	const char *use_pat = pattern;
+refresh_token: DefaultMyqlColumn<{
+'''
+
+# A change to a line that says nothing about a value
+[[case]]
+text = '''
+-  password: password,
++  accessToken: accessTokenSchema,
+'''
+
+# The name of the variable that holds the secret
+[[case]]
+text = '''
+clientSecret: OKTA_CLIENT_SECRET,
+Provider({ clientId: AUTH_X_ID, clientSecret: AUTH_X_SECRET }),
+client = make(api_key=DEFAULT_API_KEY)
+helm upgrade app ./chart --set app.apiKey=WERFT_API_KEY
+secret: "DB_PASSWORD"
+'''
+
+# The name of a Kubernetes Secret
+[[case]]
+text = '''
+existingSecret: egress-credentials
+existingSecretKey: egress-token
+"existingSecretName": "app2.tls-cert",
+'''
+
+# What a shell puts in the place of a variable, and a command that prints a secret
+[[case]]
+text = '''
+: "${DB_PASSWORD:=}" "${API_KEY:+set}"
+export WERFT_TOKEN="$(werft token create)"
+export API_KEY="$(vault read --field value)"
+'''
+
+[[case]]
+text = "const tokenRe = /token=[^&]+/;"
+
+# Handles and versions, which a client has to send back
+[[case]]
+text = '''
+{"snapshotToken": "d12:CiAKGjBpNDd2Nmp2Zml2cXRwYjBpOXA="}
+{"snapshotToken": "v:10"}
+'''
+
+# Packages whose name ends with a secret word
+[[case]]
+text = """
+      '@octokit/auth-token': 4.0.0
+    "@octokit/auth-token": "^4.0.0",
+    "jsonwebtoken": "~9.0.2",
+"""
+
+# Placeholders
+[[case]]
+text = '''
+--auth-provider-arg=client-secret=( your client secret )
+API_KEY=your-api-key-here
+password: example_password, secret: dummy_secret, token: not-a-real-token
+curl "https://example.com/items?api-key=dummy-key-1"
+api_key = "000000000000000000"
+api_key = "abcxxxxxxxxxxxxxxxxxxxxxx"
+ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+aws_access_key_id = AKIAIOSFODNN7EXAMPLE
+--from-file=ssh-privatekey=/path/to/.ssh/id_rsa
+'''
+
+# Words of a configuration, short values and values that are masked already
+[[case]]
+text = '''
+password: true
+secret: null
+token: 암호
+token: gho_********
+DB_PASSWORD=********
+url_token = `${prefix}${suffix}`
+'''
+
+# A program and its options
+[[case]]
+text = '''
+const csrftoken = document.querySelector('[name=csrfmiddlewaretoken]').value;
+def send_mail(subject, auth_password=None, connection=None, fail_silently=False):
+Could not get event name for stream/token: com.apple.xpc.activity/4505: 132
+'''
