@@ -55,6 +55,20 @@ describe("find", () => {
   });
 });
 
+test("leads from a value of a variable to its names", () => {
+  const { value } = fake("strong-password");
+  const spaced = ` ${value}\n`;
+  const variables = { DB_PASSWORD: value, API_TOKEN: "disabled", UNSET_TOKEN: undefined, STRIPE_KEY: spaced };
+  const secrets = Filter.secretValues(variables);
+  expect(secrets.map((secret) => secret.name)).toEqual(["DB_PASSWORD", "STRIPE_KEY"]);
+  expect(secrets.every((secret) => secret.value === value)).toBe(true);
+
+  const literals = secrets.map((secret) => secret.value);
+  const found = filter.find(`한국어 ${value} ${url}`, { literals });
+  expect(found.map((item) => item.literals)).toEqual([[0, 1], undefined]);
+  expect(filter.mask(`한국어 ${value}`, found.slice(0, 1), (item) => `<${item.literals}>`)).toBe("한국어 <0,1>");
+});
+
 describe("mask", () => {
   test("changes nothing but the secrets", () => {
     const text = `\uFEFF한국어 😀\n${url}\n日本語`;
@@ -105,6 +119,30 @@ test("refuses a text that is not a string", () => {
     expect(() => filter.find(text)).toThrow(new TypeError("the text is not a string"));
     expect(() => filter.mask(text, found, () => "")).toThrow(new TypeError("the text is not a string"));
     expect(() => filter.mask(text, [], () => "")).toThrow(new TypeError("the text is not a string"));
+  }
+});
+
+test("refuses literals that are not strings, without showing them", () => {
+  const { value } = fake("strong-password");
+  const secrets = Filter.secretValues({ DB_PASSWORD: value });
+  expect(secrets).toHaveLength(1);
+  for (const wrong of [secrets, [value, undefined], new Array(1), value, null]) {
+    const options = { literals: wrong as unknown as string[] };
+    const error = new TypeError("the literals are not a list of strings");
+    expect(() => filter.find(url, options)).toThrow(error);
+    expect(() => filter.timeRules(url, options)).toThrow(error);
+  }
+});
+
+test("picks names with a number or in the plural, and no default values", () => {
+  const { value } = fake("strong-password");
+  const variables = { DB_PASSWORD2: value, AWS_CREDENTIALS: value, MONKEYS: value };
+  const names = Filter.secretValues(variables).map((secret) => secret.name);
+  expect(names).toEqual(["DB_PASSWORD2", "AWS_CREDENTIALS"]);
+  const isPicked = (value: string) => Filter.secretValues({ DB_PASSWORD: value }).length === 1;
+  for (const word of ["minioadmin", "ubuntu-latest"]) {
+    expect(isPicked(word)).toBe(false);
+    expect(isPicked(word + value)).toBe(true);
   }
 });
 

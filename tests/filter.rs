@@ -478,6 +478,7 @@ fn mask_merges_what_overlaps() {
         start,
         end,
         line: 1,
+        literals: vec![],
     };
     let items = [
         found(Class::Guess, 0, 4),

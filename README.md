@@ -102,6 +102,87 @@ text sets `useDefault`. `Filter::excludes_path` tells whether a file or a folder
 is excluded as a whole, for a program that walks through folders. In TypeScript
 these are `new Filter([base, user])` and `filter.excludesPath(path)`.
 
+## Known values
+
+The rules find a password by its shape or by the name in front of it. A program that
+knows the value itself can find it anywhere, also when a text has nothing but the
+value. `secret_values` takes the names and values of variables and picks those that
+are worth such a search. The package does not read an environment. The caller passes
+the variables:
+
+```rust
+let variables: Vec<(String, String)> = std::env::vars().collect();
+let secrets = secret_values(variables.iter().map(|(name, value)| (&**name, &**value)));
+let literals: Vec<&str> = secrets.iter().map(|secret| secret.value).collect();
+
+let found = filter.find(text, &FindOptions { literals: &literals, ..Default::default() })?;
+for item in &found {
+    for &i in &item.literals {
+        println!("line {} shows the value of {}", item.line, secrets[i].name);
+    }
+}
+```
+
+```ts
+const secrets = Filter.secretValues(process.env);
+const literals = secrets.map((secret) => secret.value);
+
+for (const item of filter.find(text, { literals })) {
+  for (const i of item.literals ?? []) {
+    console.log(`line ${item.line} shows the value of ${secrets[i].name}`);
+  }
+}
+```
+
+When several variables have the same value, the finding has the indices of all of
+them. `std::env::vars` panics when a value is not Unicode. Use `vars_os` if that can
+happen.
+
+The result holds the secrets themselves. Do not log a `SecretValue`. In Rust its
+`Debug` output leaves the value out, but in TypeScript it is an ordinary object.
+
+A variable is picked when its name ends in a word such as `PASSWORD`, `SECRET`,
+`TOKEN`, `CREDENTIAL`, `_KEY` or `_PASS`, in any case. `PUBLIC_KEY` does not count. Only
+these can follow the word:
+
+- The `s` of a plural, as in `API_KEYS`.
+- A number, as in `API_KEY2` and `API_KEY_2`.
+- One or more of these endings, each behind an underscore: `ID`, `IDS`, `VALUE`, `VAL`,
+  `HASH`, `B64`, `BASE64`, `HEX`, `ENC`, `ENCRYPTED`, `ENCODED`, `RAW`, `STR`, `STRING`,
+  `PEM`, `CERT`, `JSON`, `PROD`, `PRODUCTION`, `DEV`, `DEVELOPMENT`, `STAGING`, `STAGE`,
+  `TEST`, `LOCAL`, `OLD`, `NEW`, `CURRENT`, `PRIMARY`, `SECONDARY`, `BACKUP`, `MAIN` and
+  `DEFAULT`.
+
+A name with `-`, `.`, `/` or another character that is no ASCII letter, digit or `_` does
+not count. In Rust, `is_secret_name` answers for a name alone. It does not count `_KEY` and
+`_PASS`, because the value has to help there.
+
+The value must not be one of these:
+
+| Left out | Example |
+|---|---|
+| Less than eight characters, or only one or two different ones | `true`, `--------` |
+| A path. A value that starts with `/` and has a `+` or `=` counts as Base64. | `~/keys/deploy.pem` |
+| An address without a user or password, and a reference to a store. The address of a webhook is left out too, although it may be a secret. | `https://example.com`, `op://vault/item` |
+| A date of eight digits | `20260131` |
+| A common word or the default value of a common tool, in any case. A longer value that contains one is kept. | `disabled`, `changeme`, `minioadmin` |
+| The value that `HOME`, `USER`, `LOGNAME`, `HOSTNAME`, `SHELL` or `PWD` has in the same list | |
+
+The search has these limits:
+
+- It finds a value only as a whole and in the same case. It does not find a value that
+  is cut off, split over two lines, spaced out or written in capitals.
+- It finds a value in Base64 only from 16 characters of the encoded text on, and the `=`
+  at the end do not count. It finds one in hexadecimal digits only from 32 on. It also
+  decodes percent and Unicode escapes.
+- It does not find a value that the text escapes in another way. Examples are a `"` or a
+  backslash in JSON, a `&` in HTML, and what a shell writes with backslashes.
+- It does not know a value that is left out above, that has a name without such a
+  word, such as `DATABASE_URL`, or that no variable holds. The rules can still find it.
+
+CI searches about 64 MB of public documentation and source code for 9,000 random
+values of nine kinds, and for all words of the lists. None may be found there.
+
 ## Rule files
 
 A rule file holds the rules of an organization: the shape of its own keys, and
@@ -405,6 +486,8 @@ sh wasm/build.sh                       # the TypeScript package in wasm/dist (ne
 sh scripts/texts.sh /tmp/texts         # more texts (needs the tools, go, curl and jq)
 sh scripts/compare.sh /tmp/texts gitleaks
 sh scripts/bench.sh /tmp/texts gitleaks 100
+sh scripts/public-texts.sh /tmp/public # public texts for the search for known values (needs curl)
+target/release/secret-filter-tools accidents /tmp/public
 ```
 
 Build the tools first with `cargo build --release -p secret-filter-tools`. They
@@ -438,7 +521,8 @@ Please do not open a public issue. See [SECURITY.md](SECURITY.md).
 
 ## License
 
-[MIT](LICENSE). The rules and the decoding come from gitleaks, and some of the
-rules from agent-guard. Whoever ships a program with this crate has to ship
-[THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES) too, which is also in the constant
-`secret_filter::THIRD_PARTY_NOTICES`. The TypeScript package contains the file.
+[MIT](LICENSE). The rules and the decoding come from gitleaks, some of the rules from
+agent-guard, and the common English words from SCOWL. Whoever ships a program with
+this crate has to ship [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES) too, which is also in
+the constant `secret_filter::THIRD_PARTY_NOTICES`. The TypeScript package contains the
+file.

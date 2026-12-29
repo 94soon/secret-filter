@@ -45,6 +45,26 @@ export interface Found {
   end: number;
   /** The line of `start`, counted from 1. */
   line: number;
+  /**
+   * Which of {@link FindOptions.literals} were found here, as indices into that
+   * list. Missing for the finding of a rule.
+   *
+   * There are several when the list has a value twice, or when one encoded text
+   * holds more than one of them.
+   */
+  literals?: number[];
+}
+
+/**
+ * The value of a secret variable. See {@link Filter.secretValues}.
+ *
+ * It holds the secret itself. Do not log it.
+ */
+export interface SecretValue {
+  /** The name of the variable. */
+  name: string;
+  /** The value, without the white space around it. */
+  value: string;
 }
 
 export interface FindOptions {
@@ -138,6 +158,7 @@ interface Wasm {
   result_at(): number;
   result_len(): number;
   filter_new(at: number, len: number): number;
+  secret_values(at: number, len: number): void;
   excludes_path(filter: number, at: number, len: number): number;
   find(filter: number, textAt: number, textLen: number, optionsAt: number, optionsLen: number): number;
   time_rules(filter: number, textAt: number, textLen: number, optionsAt: number, optionsLen: number): void;
@@ -157,6 +178,13 @@ let module: WebAssembly.Module | undefined;
  */
 function toJson(value: unknown): string {
   return JSON.stringify(value).replace(/\\\\|\\ud[89a-f]../g, (escape) => (escape === "\\\\" ? escape : "\uFFFD"));
+}
+
+function checkLiterals({ literals = [] }: FindOptions): void {
+  // Unlike `every`, `findIndex` sees the holes of a list too.
+  if (!Array.isArray(literals) || literals.findIndex((value) => typeof value !== "string") !== -1) {
+    throw new TypeError("the literals are not a list of strings");
+  }
 }
 
 /**
@@ -207,6 +235,42 @@ export class Filter {
   }
 
   /**
+   * Picks the variables whose exact values are worth a search.
+   *
+   * The result has each variable whose name says that it is a secret and whose
+   * value is too rare to stand in a text by accident. A variable that is `undefined`
+   * is ignored.
+   *
+   * A number, the `s` of a plural and endings such as `_OLD` or `_PROD` can follow the
+   * word for a secret in the name. A name with `-`, `.` or `/` does not count. The
+   * address of a webhook without a login is left out, although it may be a secret. The
+   * README lists all endings and all values that are left out.
+   *
+   * Pass the values to {@link FindOptions.literals} to find them wherever they
+   * stand, also without their name. {@link Found.literals} then leads from a finding
+   * back to the names. A value that the text escapes, as JSON and HTML do, is not
+   * found. One in Base64 is found only from 16 characters of the encoded text on,
+   * and the `=` at the end do not count.
+   *
+   * ```ts
+   * const secrets = Filter.secretValues(process.env);
+   * const found = filter.find(text, { literals: secrets.map((secret) => secret.value) });
+   * const names = found.flatMap((item) => item.literals ?? []).map((i) => secrets[i]!.name);
+   * ```
+   *
+   * The result holds the secrets themselves. Do not log it.
+   */
+  static secretValues(variables: Readonly<Record<string, string | undefined>>): SecretValue[] {
+    const given = Object.entries(variables).filter(([, value]) => typeof value === "string");
+    // An instance of its own, so that no filter keeps the values in its memory.
+    const filter = new Filter();
+    return filter.call((wasm) => {
+      wasm.secret_values(...filter.write(wasm, toJson(given)));
+      return JSON.parse(filter.result(wasm, 1));
+    });
+  }
+
+  /**
    * Whether the configuration excludes a file or a folder as a whole. gitleaks
    * asks this while it walks through a folder, and does not go below one that is
    * excluded.
@@ -234,10 +298,12 @@ export class Filter {
    * Turn bytes into a string first, and give that same string to {@link mask}.
    *
    * @throws {SecretFilterError} when the text was not fully checked
-   * @throws {TypeError} when `text` is not a string
+   * @throws {TypeError} when `text` is not a string, or `literals` not a list of
+   *   strings
    */
   find(text: string, options: FindOptions = {}): Found[] {
     if (typeof text !== "string") throw new TypeError("the text is not a string");
+    checkLiterals(options);
     return this.call((wasm) => {
       const ok = wasm.find(this.filter, ...this.write(wasm, text), ...this.writeOptions(wasm, options));
       return JSON.parse(this.result(wasm, ok));
@@ -264,10 +330,12 @@ export class Filter {
    * const slow = company.timeRules(sample).filter((item) => item.error || item.timeMs > 50);
    * ```
    *
-   * @throws {TypeError} when `text` is not a string
+   * @throws {TypeError} when `text` is not a string, or `literals` not a list of
+   *   strings
    */
   timeRules(text: string, options: FindOptions = {}): RuleTime[] {
     if (typeof text !== "string") throw new TypeError("the text is not a string");
+    checkLiterals(options);
     return this.call((wasm) => {
       wasm.time_rules(this.filter, ...this.write(wasm, text), ...this.writeOptions(wasm, options));
       return JSON.parse(this.result(wasm, 1));
