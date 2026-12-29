@@ -288,6 +288,76 @@ fn a_digest_and_a_reference_id_are_not_found() {
 }
 
 #[test]
+fn an_id_and_a_cursor_are_found_only_under_the_name_of_a_secret() {
+    let [commit, id, cursor] =
+        ["hex-key", "uuid", "long-token"].map(|name| fake(name, seed()).value().to_owned());
+    for (before, value, after, is_found) in [
+        ("git push --force-with-lease=feat/token-fix:", &*commit, "", false),
+        ("git push --force-with-lease=refs/heads/token-fix:", &commit, " origin", false),
+        ("git push https://api/?token=", &commit, " origin", true),
+        ("the token fix commit: ", &commit, "", false),
+        ("the token: ", &commit, "", true),
+        ("API request id: ", &id, "", false),
+        ("API request key: ", &id, "", true),
+        ("Idempotency-Key: ", &id, "", false),
+        ("  \"key\": \"", &id, "\",", false),
+        ("  \"api_key\": \"", &id, "\",", true),
+        ("docker logs api --filter name=", &cursor, "", false),
+        ("docker ps --filter name=api-key-", &commit[..12], "", false),
+        ("docker run --env api-key=", &commit[..12], "", true),
+        ("{\"nextPageToken\": \"", &cursor, "\"}", false),
+        ("{\"pageAccessToken\": \"", &cursor, "\"}", true),
+        ("  page_token: ", &cursor, "", false),
+        ("PAGE_TOKEN=", &cursor, "", true),
+    ] {
+        let found = find(&format!("{before}{value}{after}"), &FindOptions::default());
+        assert_eq!(!found.is_empty(), is_found, "{before}");
+    }
+}
+
+#[test]
+fn the_first_piece_of_a_private_key_is_found_to_its_end() {
+    let made = fake("private-key", seed());
+    let lines: Vec<&str> = made.value().lines().collect();
+    let (start, body) = (lines[0], &lines[1..lines.len() - 1]);
+    let mut wrong = Vec::new();
+    for line_break in ["\n", "\r\n", "\n  ", "\\n", "\\r\\n", "\\\\n"] {
+        let whole = body.join(line_break);
+        let in_second_line = body[0].len() + line_break.len() + 20;
+        for piece in [&whole, &whole[..in_second_line], &whole[..body[0].len()], &whole[..30]] {
+            for (before, after) in [
+                ("", ""),
+                ("PRIVATE_KEY=\"", "\""),
+                ("{\"key\": \"", "\", \"id\": 1}"),
+                ("{\\\"key\\\": \\\"", "\\\"}"),
+                ("log: ", "..."),
+                ("log: ", "\\"),
+                ("log: ", " - the rest is cut"),
+            ] {
+                let head = format!("{before}{start}{line_break}");
+                let text = format!("{head}{piece}{after}");
+                let place = head.len()..head.len() + piece.len();
+                let found = find(&text, &FindOptions::default());
+                if !found.iter().any(|item| item.start <= place.start && item.end >= place.end) {
+                    wrong.push(format!("{line_break:?} {} {before}_{after}", piece.len()));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "seed {}: {wrong:#?}", seed());
+    for text in [
+        format!("printf '{start}\\n%s\\n' \"$body\""),
+        format!("{start}\\n...\\n"),
+        format!("{start}\nThis is the first line of the file, and the rest is not shown.\n"),
+        format!(
+            "if !text.starts_with(\"{start}\") {{ panic!(\"wrong format\\n\\tin the file\") }}"
+        ),
+    ] {
+        assert_eq!(find(&text, &FindOptions::default()), vec![], "{text}");
+    }
+}
+
+#[test]
 fn a_value_keeps_the_origins_of_all_its_rules() {
     let builtin = Filter::builtin();
     let acme = with_rule("[[rules]]\nid = 'acme-generic-token'\nregex = 'acme: (\\S+)'");

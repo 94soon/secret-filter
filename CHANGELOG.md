@@ -7,6 +7,31 @@ The section of a version becomes the text of its release.
 
 ## Unreleased
 
+### Breaking
+
+- The rules for a value behind a secret name leave out more ordinary code and
+  configuration, so a text that had a finding there may have none now:
+  - the first words of an expression, such as `await createToken(` and
+    `typeof options.secret`, and the parameters of an arrow function
+  - an argument, a header or a member that has the name of the secret itself, and the
+    lines of a diff that only name a variable or a type
+  - the name of an environment variable, such as `OKTA_CLIENT_SECRET`, and the name of a
+    Kubernetes Secret behind `existingSecret`
+  - `${NAME:+set}`, a command such as `$(vault token create)`, and a regular
+    expression that looks for the name
+  - the version of a package whose name ends with a secret word
+  - more placeholders, such as `( your client secret )`, `dummy-key-1` and
+    `/path/to/id_rsa`
+- `generic-nearby-value` leaves out page cursors, as the other rules do. All of them leave
+  out the handle of a draft under `snapshotToken`. What stands behind a cursor or a handle
+  is searched as before.
+
+### Improved
+
+- `generic-named-value` finds a value in the place of a type parameter.
+- `private-key-start` finds the first piece of a private key to its end, also when it is
+  short, stands in quotes inside of quotes or is cut in the middle of a line.
+
 ## 0.8.0
 
 ### Breaking
