@@ -324,7 +324,7 @@ fn the_first_piece_of_a_private_key_is_found_to_its_end() {
     for line_break in ["\n", "\r\n", "\n  ", "\\n", "\\r\\n", "\\\\n"] {
         let whole = body.join(line_break);
         let in_second_line = body[0].len() + line_break.len() + 20;
-        for piece in [&whole, &whole[..in_second_line], &whole[..body[0].len()], &whole[..30]] {
+        for piece in [&whole, &whole[..in_second_line], &whole[..body[0].len()], &whole[..40]] {
             for (before, after) in [
                 ("", ""),
                 ("PRIVATE_KEY=\"", "\""),
@@ -349,6 +349,11 @@ fn the_first_piece_of_a_private_key_is_found_to_its_end() {
         format!("printf '{start}\\n%s\\n' \"$body\""),
         format!("{start}\\n...\\n"),
         format!("{start}\nThis is the first line of the file, and the rest is not shown.\n"),
+        format!("{start}\\ntests/fixtures/keys/server\\n"),
+        format!("{start}\nYourPrivateKeyContentGoesHere\n"),
+        // Documentation shortens a key.
+        format!("{start}\n{}…\n", &body[0][..24]),
+        format!("{start}\\n{}...\\n", &body[0][..24]),
         format!(
             "if !text.starts_with(\"{start}\") {{ panic!(\"wrong format\\n\\tin the file\") }}"
         ),

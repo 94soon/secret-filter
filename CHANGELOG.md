@@ -25,12 +25,15 @@ The section of a version becomes the text of its release.
 - `generic-nearby-value` leaves out page cursors, as the other rules do. All of them leave
   out the handle of a draft under `snapshotToken`. What stands behind a cursor or a handle
   is searched as before.
+- A variable written together in small letters, such as `password: newpassword`, and a
+  shortened key or a path behind the start line of a private key are left out, as in
+  0.8.0. Only builds of the main branch found them for a short time.
 
 ### Improved
 
 - `generic-named-value` finds a value in the place of a type parameter.
-- `private-key-start` finds the first piece of a private key to its end, also when it is
-  short, stands in quotes inside of quotes or is cut in the middle of a line.
+- `private-key-start` finds the first piece of a private key to its end, also when it
+  stands in quotes inside of quotes or is cut in the middle of a line.
 
 ## 0.8.0
 
