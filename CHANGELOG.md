@@ -7,6 +7,8 @@ The section of a version becomes the text of its release.
 
 ## Unreleased
 
+## 0.9.0
+
 ### Breaking
 
 - The rules for a value behind a secret name leave out more ordinary code and
