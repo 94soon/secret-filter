@@ -1,6 +1,7 @@
 //! Measures secret-filter and compares it with gitleaks. Not a product: the
 //! output format can change at any time.
 
+mod accidents;
 mod bench;
 mod cases;
 mod compare;
@@ -30,6 +31,8 @@ const USAGE: &str = "usage: secret-filter-tools COMMAND
   fakes                           print the fake for each rule and shape as JSON
   proof                           test each rule with fakes, once with the rule and
                                   once without it
+  accidents DIR                   count the places where random values of secret
+                                  variables stand in public texts
   bench RUNS INPUT... + LABEL PROGRAM [ARG...] [+ LABEL PROGRAM...]
                                   time programs that read an input on standard input";
 
@@ -67,6 +70,7 @@ fn run(args: &[&str]) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         ["proof"] => proof::run(seed()),
+        ["accidents", folder] => accidents::run(folder, seed()),
         ["bench", runs, ref programs @ ..] => bench::run(runs.parse()?, programs),
         _ => Err(USAGE.into()),
     }

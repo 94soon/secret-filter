@@ -503,6 +503,7 @@ Please do not open a public issue. See [SECURITY.md](SECURITY.md).
 ## License
 
 [MIT](LICENSE). The rules and the decoding come from gitleaks, some of the rules from
-agent-guard, and the common English words from SCOWL. Whoever ships a program with this crate has to ship
-[THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES) too, which is also in the constant
-`secret_filter::THIRD_PARTY_NOTICES`. The TypeScript package contains the file.
+agent-guard, and the common English words from SCOWL. Whoever ships a program with
+this crate has to ship [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES) too, which is also in
+the constant `secret_filter::THIRD_PARTY_NOTICES`. The TypeScript package contains the
+file.

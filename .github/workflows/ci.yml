@@ -85,6 +85,11 @@ jobs:
         run: |
           set -o pipefail
           cargo run --release --locked -p secret-filter-tools -- proof | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Search public texts for random values of secret variables
+        run: |
+          set -o pipefail
+          sh scripts/public-texts.sh "$RUNNER_TEMP/public"
+          target/release/secret-filter-tools accidents "$RUNNER_TEMP/public" | tee -a "$GITHUB_STEP_SUMMARY"
       - run: cargo doc -p secret-filter --no-deps --locked
         env:
           RUSTDOCFLAGS: -D warnings
