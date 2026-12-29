@@ -17,17 +17,20 @@ The section of a version becomes the text of its release.
     lines of a diff that only name a variable or a type
   - the name of an environment variable, such as `OKTA_CLIENT_SECRET`, and the name of a
     Kubernetes Secret behind `existingSecret`
-  - `${NAME:=}`, `${NAME:+set}`, a command such as `$(vault token create)`, and a regular
+  - `${NAME:+set}`, a command such as `$(vault token create)`, and a regular
     expression that looks for the name
   - the version of a package whose name ends with a secret word
   - more placeholders, such as `( your client secret )`, `dummy-key-1` and
     `/path/to/id_rsa`
 - `generic-nearby-value` leaves out page cursors, as the other rules do. All of them leave
-  out the handle of a draft under `snapshotToken`.
+  out the handle of a draft under `snapshotToken`. What stands behind a cursor or a handle
+  is searched as before.
 
 ### Improved
 
 - `generic-named-value` finds a value in the place of a type parameter.
+- `private-key-start` finds the first piece of a private key to its end, also when it is
+  short, stands in quotes inside of quotes or is cut in the middle of a line.
 
 ## 0.8.0
 

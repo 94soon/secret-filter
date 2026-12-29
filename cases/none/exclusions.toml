@@ -9,6 +9,17 @@ self._session_key = await self._aget_new_session_key()
 password: new PasswordField(options),
 let secret = typeof opts.secret === "string" ? opts.secret : undefined;
 verificationToken: (identifier_token) =>
+const token = (name_token) => name_token.trim()
+'''
+
+# Types in the place of a type parameter
+[[case]]
+text = '''
+token: Promise<s3Client>
+accessToken: Ref<auth0Token>
+api_key: List<int32_type>
+signing_key: Option<ed25519_dalek>
+secret: Vec<sha256digest>, private_key: Arc<x509v3Cert>
 '''
 
 # Variables, arguments and members named after the secret
@@ -51,7 +62,7 @@ existingSecretKey: egress-token
 # What a shell puts in the place of a variable, and a command that prints a secret
 [[case]]
 text = '''
-: "${DB_PASSWORD:=}" "${API_KEY:+set}"
+echo "${API_KEY:+set}"
 export WERFT_TOKEN="$(werft token create)"
 export API_KEY="$(vault read --field value)"
 '''
@@ -104,5 +115,6 @@ url_token = `${prefix}${suffix}`
 text = '''
 const csrftoken = document.querySelector('[name=csrfmiddlewaretoken]').value;
 def send_mail(subject, auth_password=None, connection=None, fail_silently=False):
+connect(password=None, allow_connection_reuse=True)
 Could not get event name for stream/token: com.apple.xpc.activity/4505: 132
 '''

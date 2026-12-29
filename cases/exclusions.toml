@@ -88,6 +88,42 @@ request key: {{ fake uuid }}
 '''
 rules = { guess = ["generic-api-key", "generic-named-value"], key = ["curl-auth-header"] }
 
+# A cursor or a handle hides itself alone, also when it is short, empty or missing
+[[case]]
+text = '''
+{"nextPageToken":"","token":{"value":"{{ fake long-token }}"}}
+{"nextPageToken":"c2","apiKey":{"plain":"{{ fake long-token }}"}}
+{ pageToken: undefined, credential: new Credential("{{ fake long-token }}") }
+page_token: null, api_key: get("{{ fake long-token }}")
+{"snapshotToken":"d12:abc","credential":{"value":"{{ fake long-token }}"}}
+{"snapshotToken":"d12:CiAKGjBpNDd2Nmp2Zml2cXRwYjBpOXA=","credential":{"value":"{{ fake long-token }}"}}
+nextPageToken:
+  {{ fake long-token }}
+'''
+rules = { guess = ["generic-nearby-value"] }
+
+# A default value and the text in $'...' are no names of variables
+[[case]]
+text = '''
+const apiKey = process.env.API_KEY || "{{ fake capital-words }}";
+password = os.environ.get("PASSWORD") or "{{ fake capital-words }}"
+export API_KEY=$'{{ fake capital-words }}'
+'''
+rules = { assigned = ["assigned-block", "assigned-fallback"] }
+
+# What stands for a name, a reference or a placeholder and goes on like a value
+[[case]]
+text = '''
+API_KEY={{ fake capital-digits }}
+existingSecret: {{ fake word-and-digit }}
+SECRET_KEY="«dummy-key-{{ fake four-digits }}»"
+echo "${API_KEY:«+{{ fake token }}»}"
++  password: {{ fake joined-password }}
+admin_password: {{ fake admin-password }}
+token=«[^{{ fake symbols }}]»
+'''
+rules = { assigned = ["assigned-line", "assigned-value"], guess = ["generic-api-key", "generic-named-value", "generic-nearby-value"] }
+
 # A UUID that is joined to more text, and one with a letter in front
 [[case]]
 text = '''
