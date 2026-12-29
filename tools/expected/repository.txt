@@ -5,9 +5,9 @@
 2 .github/workflows/release.yml assigned-line: the word "write" behind the permission for OpenID Connect
 2 .github/workflows/release.yml generic-named-value: the same places
 1 CHANGELOG.md generic-named-value: the words behind a colon in an entry about this very mistake
-2 cases/exclusions.toml assigned-member: marks for the place of a fake, with the words that stand before it
-4 cases/exclusions.toml assigned-value: the same places
-3 cases/exclusions.toml generic-named-value: the same places
+4 cases/exclusions.toml assigned-member: marks for the place of a fake, with the words that stand before it
+5 cases/exclusions.toml assigned-value: the same places
+5 cases/exclusions.toml generic-named-value: the same places
 3 cases/none/code.toml assigned-value: names of variables in code, behind a quote of TOML
 12 rules/own.toml assigned-value: words that the pattern itself lists between bars, and names in comments
 1 src/find.rs assigned-value: the name of a variable in the code that computes a range

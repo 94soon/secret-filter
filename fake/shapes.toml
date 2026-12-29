@@ -143,6 +143,9 @@ value = '[0-9] [a-z]{5} [a-z]{3} [a-z] [a-z]{4}'
 [capital-words]
 value = '[A-Z]{5,8}_[A-Z]{5,8}_KEY'
 
+[capital-letters]
+value = '[B-DF-HJKNP-SWXZ]{6}_[B-DF-HJKNP-SWXZ]{6}'
+
 [capital-digits]
 value = '(?:[B-DF-HJKNP-SWXZ][0-9]){4}_(?:[B-DF-HJKNP-SWXZ][0-9]){4}_KEY'
 entropy = 3.7

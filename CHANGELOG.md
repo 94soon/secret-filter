@@ -29,8 +29,8 @@ The section of a version becomes the text of its release.
 ### Improved
 
 - `generic-named-value` finds a value in the place of a type parameter.
-- `private-key-start` finds the first piece of a private key to its end, also when it is
-  short, stands in quotes inside of quotes or is cut in the middle of a line.
+- `private-key-start` finds the first piece of a private key to its end, also when it
+  stands in quotes inside of quotes or is cut in the middle of a line.
 
 ## 0.8.0
 

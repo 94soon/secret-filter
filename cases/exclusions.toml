@@ -121,9 +121,13 @@ echo "${API_KEY:«+{{ fake token }}»}"
 +  password: {{ fake joined-password }}
 admin_password: {{ fake admin-password }}
 password: «<{{ fake word-and-digit }}>»
+password="«{{ fake capital-letters }}<{{ fake word-and-digit }}>»"
+{"password": "«{{ fake capital-letters }}<{{ fake word-and-digit }}>»"}
+clientSecret: {{ fake capital-letters }}
+{"snapshotToken": "«d12:abc {{ fake word-and-digit }}»"}
 token=«[^{{ fake symbols }}]»
 '''
-rules = { assigned = ["assigned-line", "assigned-value"], guess = ["generic-api-key", "generic-named-value", "generic-nearby-value"] }
+rules = { assigned = ["assigned-line", "assigned-member", "assigned-value"], guess = ["generic-api-key", "generic-named-value", "generic-nearby-value"] }
 
 # A UUID that is joined to more text, and one with a letter in front
 [[case]]

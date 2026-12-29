@@ -34,6 +34,14 @@ new_item->token = arg_tok->token;
 refresh_token: DefaultMyqlColumn<{
 '''
 
+# The same, written together in small letters
+[[case]]
+text = '''
+password: newpassword,
+password: hashedpassword
+"db_password": dbpassword,
+'''
+
 # A change to a line that says nothing about a value
 [[case]]
 text = '''
