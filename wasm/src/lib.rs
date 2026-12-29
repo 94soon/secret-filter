@@ -41,6 +41,14 @@ struct Item {
     start: usize,
     end: usize,
     line: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    literals: Vec<usize>,
+}
+
+#[derive(Serialize)]
+struct Secret<'a> {
+    name: &'a str,
+    value: &'a str,
 }
 
 #[derive(Serialize)]
@@ -143,6 +151,19 @@ extern "C" fn filter_new(at: *mut u8, len: usize) -> *mut Filter {
 extern "C" fn filter_free(filter: *mut Filter) {
     // SAFETY: the host passes what `filter_new` returned, once.
     drop(unsafe { Box::from_raw(filter) });
+}
+
+/// Takes a list of names with their values. The result is a list of [`Secret`]. This
+/// cannot fail.
+#[unsafe(no_mangle)]
+extern "C" fn secret_values(at: *mut u8, len: usize) {
+    let variables: Vec<(String, String)> =
+        serde_json::from_slice(&take(at, len)).expect("index.ts checks the types");
+    let variables = variables.iter().map(|(name, value)| (&**name, &**value));
+    let secrets = secret_filter::secret_values(variables);
+    let secrets: Vec<Secret> =
+        secrets.into_iter().map(|s| Secret { name: s.name, value: s.value }).collect();
+    set_result(&secrets);
 }
 
 /// The result is `true` or `false`.
@@ -310,6 +331,7 @@ fn to_item(item: &Found, start: usize, end: usize) -> Item {
         start,
         end,
         line: item.line,
+        literals: item.literals.clone(),
     }
 }
 
@@ -356,6 +378,7 @@ fn to_utf8(text: &str, items: Vec<Item>) -> Option<Vec<Found>> {
                 start,
                 end,
                 line: item.line,
+                literals: item.literals,
             })
         })
         .collect()

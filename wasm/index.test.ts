@@ -55,6 +55,20 @@ describe("find", () => {
   });
 });
 
+test("leads from a value of a variable to its names", () => {
+  const { value } = fake("strong-password");
+  const spaced = ` ${value}\n`;
+  const variables = { DB_PASSWORD: value, API_TOKEN: "disabled", UNSET_TOKEN: undefined, STRIPE_KEY: spaced };
+  const secrets = Filter.secretValues(variables);
+  expect(secrets.map((secret) => secret.name)).toEqual(["DB_PASSWORD", "STRIPE_KEY"]);
+  expect(secrets.every((secret) => secret.value === value)).toBe(true);
+
+  const literals = secrets.map((secret) => secret.value);
+  const found = filter.find(`한국어 ${value} ${url}`, { literals });
+  expect(found.map((item) => item.literals)).toEqual([[0, 1], undefined]);
+  expect(filter.mask(`한국어 ${value}`, found.slice(0, 1), (item) => `<${item.literals}>`)).toBe("한국어 <0,1>");
+});
+
 describe("mask", () => {
   test("changes nothing but the secrets", () => {
     const text = `\uFEFF한국어 😀\n${url}\n日本語`;

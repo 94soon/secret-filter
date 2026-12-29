@@ -6,8 +6,8 @@ impl Filter {
     /// Findings that overlap are replaced together, once. `replacement` then gets
     /// the finding of the most certain [`Class`](crate::Class) among them, with
     /// `start` and `end` widened to the whole replaced range. It does not get the
-    /// [`Origin`](crate::Origin) of the others. Findings without a range in the
-    /// text are skipped.
+    /// [`Origin`](crate::Origin) and the [`literals`](crate::Found::literals) of the
+    /// others. Findings without a range in the text are skipped.
     ///
     /// `text` has to be the string that [`Filter::find`] searched. With another
     /// one, `mask` replaces the wrong places. To mask bytes, turn them into a

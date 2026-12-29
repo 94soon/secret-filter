@@ -7,6 +7,19 @@ The section of a version becomes the text of its release.
 
 ## Unreleased
 
+### Breaking
+
+- `Found` has the new field `literals`, which says which of `FindOptions::literals`
+  were found. A Rust program that builds a `Found` itself has to set it. In TypeScript
+  it is optional.
+
+### Improved
+
+- The new function `secret_values` picks the variables whose exact values are worth a
+  search, by their names and by how rare the values are. The findings lead back to the
+  names. In TypeScript it is `Filter.secretValues`.
+- The new function `is_secret_name` says whether the name of a variable means a secret.
+
 ## 0.7.0
 
 ### Breaking

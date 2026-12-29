@@ -45,6 +45,22 @@ export interface Found {
   end: number;
   /** The line of `start`, counted from 1. */
   line: number;
+  /**
+   * Which of {@link FindOptions.literals} were found here, as indices into that
+   * list. Missing for the finding of a rule.
+   *
+   * There are several when the list has a value twice, or when one encoded text
+   * holds more than one of them.
+   */
+  literals?: number[];
+}
+
+/** The value of a secret variable. See {@link Filter.secretValues}. */
+export interface SecretValue {
+  /** The name of the variable. */
+  name: string;
+  /** The value, without the white space around it. */
+  value: string;
 }
 
 export interface FindOptions {
@@ -138,6 +154,7 @@ interface Wasm {
   result_at(): number;
   result_len(): number;
   filter_new(at: number, len: number): number;
+  secret_values(at: number, len: number): void;
   excludes_path(filter: number, at: number, len: number): number;
   find(filter: number, textAt: number, textLen: number, optionsAt: number, optionsLen: number): number;
   time_rules(filter: number, textAt: number, textLen: number, optionsAt: number, optionsLen: number): void;
@@ -204,6 +221,35 @@ export class Filter {
     }
     this.config = toJson(config);
     this.instance();
+  }
+
+  /**
+   * Picks the variables whose exact values are worth a search.
+   *
+   * The result has each variable whose name says that it is a secret and whose
+   * value is too rare to stand in a text by accident. The README lists which values
+   * are left out. A variable that is `undefined` is ignored.
+   *
+   * Pass the values to {@link FindOptions.literals} to find them wherever they
+   * stand, also without their name. {@link Found.literals} then leads from a finding
+   * back to the names.
+   *
+   * ```ts
+   * const secrets = Filter.secretValues(process.env);
+   * const found = filter.find(text, { literals: secrets.map((secret) => secret.value) });
+   * const names = found.flatMap((item) => item.literals ?? []).map((i) => secrets[i]!.name);
+   * ```
+   *
+   * The result holds the secrets themselves. Do not log it.
+   */
+  static secretValues(variables: Readonly<Record<string, string | undefined>>): SecretValue[] {
+    const given = Object.entries(variables).filter(([, value]) => typeof value === "string");
+    // An instance of its own, so that no filter keeps the values in its memory.
+    const filter = new Filter();
+    return filter.call((wasm) => {
+      wasm.secret_values(...filter.write(wasm, toJson(given)));
+      return JSON.parse(filter.result(wasm, 1));
+    });
   }
 
   /**

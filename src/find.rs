@@ -102,6 +102,12 @@ pub struct Found {
     pub end: usize,
     /// The line of `start`, counted from 1.
     pub line: usize,
+    /// Which of [`FindOptions::literals`] were found here, as indices into that list.
+    /// Empty for the finding of a rule.
+    ///
+    /// There are several when the list has a value twice, or when one encoded text holds
+    /// more than one of them.
+    pub literals: Vec<usize>,
 }
 
 /// The reason why a text could not be checked.
@@ -168,6 +174,8 @@ struct Hit {
     pass: usize,
     /// The place of the secret in that text.
     place: Range<usize>,
+    /// The index of the literal, and of the others at the same place.
+    literals: Vec<usize>,
 }
 
 struct Search<'a> {
@@ -326,7 +334,8 @@ impl Search<'_> {
                     let range = self.in_input(found.range());
                     let match_start = range.start;
                     let (pass, place) = (self.passes.len(), found.range());
-                    self.push(hits, Hit { rule: None, range, match_start, pass, place })?;
+                    let literals = vec![found.pattern().as_usize()];
+                    self.push(hits, Hit { rule: None, range, match_start, pass, place, literals })?;
                 }
             }
         }
@@ -424,6 +433,7 @@ impl Search<'_> {
                     match_start: 0,
                     pass: 0,
                     place: 0..0,
+                    literals: Vec::new(),
                 });
             }
             return Ok(hits);
@@ -474,6 +484,7 @@ impl Search<'_> {
                 range: self.in_input(place.clone()),
                 place,
                 match_start: in_input.start,
+                literals: Vec::new(),
             };
             self.push(&mut hits, hit)?;
         }
@@ -541,8 +552,17 @@ impl Search<'_> {
         let line = |at: usize| self.position(at).0;
 
         self.drop_generic(&mut hits, line);
-        hits.sort_by_key(|hit| (hit.range.start, hit.range.end, hit.rule));
-        hits.dedup_by(|a, b| a.rule == b.rule && a.range == b.range);
+        hits.sort_by(|a, b| {
+            let key = |hit: &Hit| (hit.range.start, hit.range.end, hit.rule);
+            key(a).cmp(&key(b)).then_with(|| a.literals.cmp(&b.literals))
+        });
+        hits.dedup_by(|hit, kept| {
+            let is_same = hit.rule == kept.rule && hit.range == kept.range;
+            if is_same && hit.literals.last() != kept.literals.last() {
+                kept.literals.append(&mut hit.literals);
+            }
+            is_same
+        });
         let names = hits.iter().filter_map(|hit| {
             let rule = &self.filter.rules[hit.rule?];
             Some(rule.id.len() + rule.description.len())
@@ -566,7 +586,8 @@ impl Search<'_> {
                     }
                 };
                 let Range { start, end } = hit.range;
-                Found { rule, name, class, origin, start, end, line: line(start) + 1 }
+                let line = line(start) + 1;
+                Found { rule, name, class, origin, start, end, line, literals: hit.literals }
             })
             .collect())
     }

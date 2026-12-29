@@ -26,6 +26,9 @@
 //! An organization can add rules for its own keys and for personal data in a rule
 //! file. See [`Filter::from_rule_file`].
 //!
+//! A program that knows the secrets of its environment can also search for these exact
+//! values. [`secret_values`] picks those that are worth it.
+//!
 //! [gitleaks]: https://github.com/gitleaks/gitleaks
 
 mod clock;
@@ -34,14 +37,18 @@ mod decode;
 mod filter;
 mod find;
 mod mask;
+mod names;
 mod rule_file;
 mod search;
 mod syntax;
+mod values;
 
 pub use config::{Class, ConfigError, Origin};
 pub use filter::{AllowedCommit, Filter};
 pub use find::{FindError, FindOptions, Found, MAX_FINDINGS, MAX_INPUT_BYTES, RuleTime};
+pub use names::is_secret_name;
 pub use rule_file::{RuleFileError, RuleFileIssue};
+pub use values::{SecretValue, secret_values};
 
 /// Examples of rule files, with what [`Filter::from_rule_file`] answers and what
 /// the filter finds.
