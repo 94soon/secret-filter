@@ -24,6 +24,10 @@
 1 src/search.rs assigned-value: a quote that a test opens and does not close
 2 tests/copies.rs assigned-value: marks for the place of a fake
 1 tests/copies.rs generic-named-value: a sentence with plain words behind it
+1 tests/examples.rs assigned-member: a sentence of the documentation with a name and a colon
+4 tests/examples.rs assigned-value: marks for the place of a fake, and words that are left
+2 tests/examples.rs generic-named-value: the same places
+4 tests/examples.rs url-login: marks for the place of a fake, in an address
 4 tests/filter.rs assigned-value: the code between two strings, the first of which ends with a name
 10 tests/nearby.rs assigned-value: marks for the place of a fake, and words that are left
 17 tests/nearby.rs generic-named-value: the same places
