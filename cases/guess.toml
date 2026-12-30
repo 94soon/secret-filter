@@ -68,3 +68,11 @@ rules = { guess = ["reference-hex"] }
 [[case]]
 text = "admin_pwd_commit_id={{ fake hex-key }}"
 rules = { guess = ["reference-hex"] }
+
+[[case]]
+text = "login failed, password: «{{ fake password }}&{{ fake word }}», token: «[{{ fake word }}&{{ fake password }}»]"
+rules = { guess = ["generic-named-value"] }
+
+[[case]]
+text = "login failed, password: «&{{ fake password }}ok», user: app"
+rules = { guess = ["generic-named-value"] }

@@ -441,6 +441,8 @@ impl Search<'_> {
         let regex = pattern.get(&rule.id)?;
         let mut matches = regex.matches(text);
         let (mut line, mut input_line) = (LastLine::default(), LastLine::default());
+        // The last answer of `end_behind_ampersands`. Many matches can be in one long value.
+        let mut joined_end = 0;
         while let Some(found) = matches.next(&self.deadline)? {
             // Go sees characters, so that gitleaks has no empty match inside of one.
             if found.is_empty() && character_around(text, found.start).is_some() {
@@ -467,7 +469,23 @@ impl Search<'_> {
                     secret = matched.start + group.start..matched.start + group.end;
                 }
             }
-            let value = &text[secret.clone()];
+            // The values of keys have a shape of their own, so what follows is another word.
+            let mut end = secret.end;
+            if rule.origin == Origin::SecretFilter
+                && rule.class != Class::Key
+                && text.get(end) == Some(&b'&')
+            {
+                if joined_end <= end {
+                    joined_end = end_behind_ampersands(text, end);
+                }
+                end = joined_end;
+            }
+            // The allowlists know the first piece, such as `null` in `null&mask`. One of
+            // up to three bytes says nothing: they leave out every value that is so short.
+            // Then they see more of it, but not all, since many matches can share the end.
+            let judged = if secret.len() < 4 { end.min(secret.start + 100) } else { secret.end };
+            let value = &text[secret.start..judged];
+            secret.end = end;
             if rule.entropy != 0.0 && entropy(value, &self.deadline)? <= rule.entropy {
                 continue;
             }
@@ -673,6 +691,28 @@ fn unescaped(text: &[u8], mut range: Range<usize>) -> Range<usize> {
         range.end -= 1;
     }
     range
+}
+
+/// The end of an unquoted value whose first `&` is at `end`. What stands behind a `&`
+/// belongs to the value, unless it is empty, as in `value && command`, the next field of a
+/// form, as in `value&name=`, a call, or an HTML entity.
+fn end_behind_ampersands(text: &[u8], mut end: usize) -> usize {
+    while text.get(end) == Some(&b'&') {
+        let rest = &text[end + 1..];
+        let is_end = |b: &u8| b.is_ascii_whitespace() || b"\"'`,;|&<>(){}[]\\=".contains(b);
+        let len = rest.iter().position(is_end).unwrap_or(rest.len());
+        let is_entity = || {
+            let names: [&[u8]; 6] = [b"amp", b"lt", b"gt", b"quot", b"apos", b"nbsp"];
+            rest[0] == b'#' || names.contains(&&rest[..len])
+        };
+        match rest.get(len) {
+            _ if len == 0 => break,
+            Some(b'=' | b'(' | b'[' | b'{') => break,
+            Some(b';') if is_entity() => break,
+            _ => end += 1 + len,
+        }
+    }
+    end
 }
 
 /// The line of the last match with the answers about it. A text can be a single line

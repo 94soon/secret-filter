@@ -260,6 +260,31 @@ fn a_password_in_an_address_has_a_limited_length() {
 }
 
 #[test]
+fn an_unquoted_value_is_found_with_a_sign_at_any_place() {
+    for i in 0..200 {
+        let password = fake("strong-password", seed() + i);
+        // The first half has a `&` in the place of its sign.
+        let letters = password.value().replace(['@', '$'], "");
+        let at = i as usize % letters.len();
+        let sign = if i < 100 { '&' } else { '!' };
+        let value = format!("{}{sign}{}", &letters[..at], &letters[at..]);
+        for (before, after) in [
+            ("DB_PASSWORD=", " # staging"),
+            ("/items?access_token=", "&page=2"),
+            ("SECRET_KEY=[", "\n"),
+            ("  passphrase: ", ",\n"),
+            ("login failed, password: ", ", user: app"),
+        ] {
+            let text = format!("{before}{value}{after}");
+            let found = find(&text, &FindOptions::default());
+            let end = before.len() + value.len();
+            let whole = |item: &Found| item.start <= before.len() && item.end == end;
+            assert!(found.iter().any(whole), "{password:?} in {before:?}: {found:?}");
+        }
+    }
+}
+
+#[test]
 fn a_reference_in_an_address_is_no_password() {
     let url = fake("url-login", seed());
     let find_with = |password: &str| -> Vec<String> {
