@@ -256,6 +256,8 @@ fn a_megabyte_takes_seconds_at_most() {
         "secret_key_id_",
         "&",
         "token:a&",
+        "token=&token ",
+        "token=(token = a) a&1",
         "token:",
         "token: ",
         "://a:b",

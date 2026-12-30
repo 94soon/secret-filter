@@ -10,8 +10,9 @@ The section of a version becomes the text of its release.
 ### Improved
 
 - An unquoted value behind a secret name is read as one with what follows a `&` in it. The
-  next field of a form or an address (`&name=`), `&&`, a `&` at the end of a word, a call
-  and an HTML entity such as `&amp;` end it.
+  next field of a form or an address (`&name=`), `&&`, a `&` at the end of a word, a name
+  with an opening bracket (`&name(`, `&name[`, `&name{`) and the HTML entities `&amp;`,
+  `&lt;`, `&gt;`, `&quot;`, `&apos;`, `&nbsp;` and `&#…;` end it.
 - Where several secret names stand in a row, each with a colon, the value behind the last
   one is found.
 

@@ -300,6 +300,78 @@ fn a_value_is_found_behind_the_last_of_several_names() {
 }
 
 #[test]
+fn an_unquoted_value_ends_before_a_field_a_call_and_an_html_entity() {
+    let password = fake("password", seed());
+    let before = "DB_PASSWORD=";
+    let end = before.len() + password.value().len();
+    for after in [
+        "&page=2", "&&", "& ", "&name(", "&name[", "&name{", "&amp;x", "&lt;x", "&gt;x", "&quot;x",
+        "&apos;x", "&nbsp;x", "&#39;x", "&#x27;x",
+    ] {
+        let found = find(&format!("{before}{}{after}", password.value()), &FindOptions::default());
+        assert!(
+            !found.is_empty() && found.iter().all(|item| item.end == end),
+            "{after}: {found:?}"
+        );
+    }
+}
+
+#[test]
+fn only_values_behind_a_name_go_on_behind_an_ampersand() {
+    let password = fake("password", seed());
+    let token = fake("bearer-token", seed());
+    let ends = |found: Vec<Found>, rule: &str| -> Vec<usize> {
+        found.iter().filter(|item| item.rule == rule).map(|item| item.end).collect()
+    };
+
+    let text = format!("Bearer {}&abc", token.value());
+    let found = find(&text, &FindOptions::default());
+    assert_eq!(ends(found, "bearer-token"), [text.len() - "&abc".len()]);
+
+    // The names of a rule of the caller, and what it finds behind them, are its own matter.
+    let filter =
+        with_rule("[[rules]]\nid = 'company'\nclass = 'assigned'\nregex = 'badge:? ([a-z0-9]+:?)'");
+    for (text, end) in [
+        (format!("badge {}&abc", password.value()), "badge ".len() + password.value().len()),
+        (format!("badge badge: {}", password.value()), "badge badge:".len()),
+    ] {
+        let found = filter.find(&text, &FindOptions::default()).unwrap();
+        assert_eq!(ends(found, "company"), [end], "{password:?}");
+    }
+}
+
+#[test]
+fn a_word_with_an_ampersand_hides_no_other_value() {
+    let password = fake("password", seed());
+    // P and T stand for names, V for the value.
+    for form in [
+        "P=&T = V",
+        "P=&T =V",
+        "P = &T = V",
+        "P=&T := V",
+        "P=&T\"=V",
+        "user=app&P=&T = \"V\"",
+        "P=%26T = V",
+        "P: &T : V",
+        "P=(V) a&1",
+        "P=<V>a&1",
+        "P=(T = V) a&1",
+        // Several names in a row, the last one glued to another word.
+        "P: T: app:T: V",
+        "P: T: app:T:\"V\"",
+        "P: \"T\": app:T:\"V\"",
+        "\"P\":\"T\":app:T:\"V\"",
+    ] {
+        let form = form.replace('P', "password").replace('T', "token");
+        let start = form.find('V').unwrap();
+        let end = start + password.value().len();
+        let found = find(&form.replace('V', password.value()), &FindOptions::default());
+        let whole = |item: &Found| item.start <= start && end <= item.end;
+        assert!(found.iter().any(whole), "{password:?} in {form:?}: {found:?}");
+    }
+}
+
+#[test]
 fn a_reference_in_an_address_is_no_password() {
     let url = fake("url-login", seed());
     let find_with = |password: &str| -> Vec<String> {

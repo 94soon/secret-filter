@@ -199,3 +199,8 @@ rules = { assigned = ["assigned-value"] }
 [[case]]
 text = "secret={{ fake password }}&hash(name)"
 rules = { assigned = ["assigned-value"] }
+
+# A line in JavaScript or CSS.
+[[case]]
+text = "  passphrase: '{{ fake password }}';"
+rules = { assigned = ["assigned-line"], guess = ["generic-named-value"] }
