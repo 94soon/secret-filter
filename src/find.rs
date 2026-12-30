@@ -711,14 +711,11 @@ fn end_behind_ampersands(text: &[u8], mut end: usize) -> usize {
         let rest = &text[end + 1..];
         let is_end = |b: &u8| b.is_ascii_whitespace() || b"\"'`,;|&<>(){}[]\\=".contains(b);
         let len = rest.iter().position(is_end).unwrap_or(rest.len());
-        let is_entity = || {
-            let names: [&[u8]; 6] = [b"amp", b"lt", b"gt", b"quot", b"apos", b"nbsp"];
-            rest[0] == b'#' || names.contains(&&rest[..len])
-        };
-        match rest.get(len) {
-            _ if len == 0 => break,
-            Some(b'=' | b'(' | b'[' | b'{') => break,
-            Some(b';') if is_entity() => break,
+        match (&rest[..len], rest.get(len)) {
+            (b"", _) | (_, Some(b'=' | b'(' | b'[' | b'{')) => break,
+            (b"amp" | b"lt" | b"gt" | b"quot" | b"apos" | b"nbsp" | [b'#', ..], Some(b';')) => {
+                break;
+            }
             _ => end += 1 + len,
         }
     }

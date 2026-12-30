@@ -7,6 +7,14 @@ The section of a version becomes the text of its release.
 
 ## Unreleased
 
+### Other
+
+- An unquoted value behind a secret name is read as one with what follows a `&` in it. The
+  next field of a form or an address (`&name=`), `&&`, a `&` at the end of a word, a call
+  and an HTML entity such as `&amp;` end it.
+- Where several secret names stand in a row, each with a colon, the value behind the last
+  one is found.
+
 ## 0.9.0
 
 ### Breaking

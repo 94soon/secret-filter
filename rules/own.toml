@@ -159,6 +159,11 @@ keywords = ["cookie"]
 # stand before it, and a few words that may follow. The value is, in this order:
 # a word with a digit behind a note in brackets or an empty default, text glued
 # to a short quoted piece, a quoted text, a text in brackets, a bare word.
+#
+# In the classes assigned and guess, the search itself adds what follows a `&` behind an
+# unquoted value, and looks for a value again behind a value that is a name with a colon.
+# gitleaks does neither. The patterns have a `&` only where the value begins with it, has
+# its first digit behind it, or has to fill the line.
 
 [[rules]]
 id = "assigned-value"
