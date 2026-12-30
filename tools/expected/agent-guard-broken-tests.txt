@@ -10,3 +10,4 @@ mask::tests::what_stands_before_an_ampersand_has_copies_too: a trial takes the r
 secrets::prose::tests::words_about_a_secret_pass_and_a_value_near_them_does_not: a trial takes the rule out (no real change, so no answer of the owner)
 secrets::tests::a_value_behind_words_a_ticket_or_a_path_is_found: a trial takes the rule out (no real change, so no answer of the owner)
 secrets::tests::a_value_is_found_in_usual_formats_and_its_neighbours_stay: a trial takes the rule out (no real change, so no answer of the owner)
+secrets::tests::the_time_of_a_long_line_grows_with_its_length: a trial takes the rule out (no real change, so no answer of the owner)
