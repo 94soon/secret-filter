@@ -11,6 +11,8 @@ The section of a version becomes the text of its release.
 
 - `Found` has the new field `vendor`, which says whose key a finding is. A Rust program that
   builds a `Found` itself has to set it. In TypeScript it is optional.
+- `FindOptions` has the new fields `nearby`, `skip_non_secrets` and `copies`. A Rust program
+  that sets every field has to add them, or end with `..Default::default()`.
 - A placeholder in Korean or Japanese that asks to fill in the value, such as
   `API_KEY=여기에_키를_입력하세요`, has no finding any more, as one in English has none.
 

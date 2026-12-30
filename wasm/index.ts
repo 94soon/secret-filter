@@ -102,8 +102,8 @@ export interface FindOptions {
    * Leaves out what a person sees to be no secret: a sentence behind the name of one,
    * the path of a file, the id of a commit, and the checksums in a lock file.
    *
-   * The value is the path of the text, or an empty one when it has none. It only tells
-   * whether the text is a lock file, such as `Cargo.lock`. Unlike with `path`, no
+   * The value is the path of the text. For a text without one, `""` turns this on. The path
+   * only tells whether the text is a lock file, such as `Cargo.lock`. Unlike with `path`, no
    * allowlist can exclude the whole text by it.
    *
    * Sentences, paths and commit ids are left out only where no other word near them
@@ -118,6 +118,12 @@ export interface FindOptions {
    * The finding there has the rule, the class and the origin of the most certain one of
    * the value. A short or ordinary word is not looked for, unless the words behind it are
    * the same too, and one that is only a part of a longer name does not count.
+   *
+   * Only the text of the same call is searched. When you search a long text in parts, pass
+   * the values found in one part as `literals` with the others.
+   *
+   * A place that a rule of `nearby` has found already gets no second finding, so the copy
+   * of a value of the class `key` can have a less certain class there.
    */
   copies?: boolean;
   /**

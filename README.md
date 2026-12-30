@@ -135,8 +135,9 @@ can remove one of them with `extend.disabledRules`, like every built-in rule.
 - a parameter of the function around it, and the id of a commit
 - a checksum in `Cargo.lock`, `go.sum`, `package-lock.json`, `uv.lock` or `yarn.lock`
 
-Its value is the path of the text, or an empty string when there is none. Only the
-checksums depend on it. An allowlist can exclude a whole file by
+Its value is the path of the text. A text without a path has an empty string there, which
+turns the option on as well: `Some("")`, and `skipNonSecrets: ""` in TypeScript. Only the
+checksums depend on the path. An allowlist can exclude a whole file by
 `path`, but not by this one, so a token in a lock file is still found:
 
 ```rust
@@ -151,6 +152,13 @@ literal stays in any case.
 A command often prints a secret a second time without the name that gave it away. `copies`
 finds the value there too. The new finding has the rule, the class and the origin of the
 most certain one of the value. A short or ordinary word is not looked for.
+
+It looks in the text of the same call. A program that searches a long text in parts can pass
+the values found in one part as `literals` with the others.
+
+With `nearby` too, a place that its rules have found already gets no second finding. So the
+copy of a value of the class `key` can be `assigned` or `guess` there. Keep that in mind
+when you choose findings by their class.
 
 ## Known values
 
