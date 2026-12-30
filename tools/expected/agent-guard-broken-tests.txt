@@ -1,0 +1,10 @@
+# The tests of agent-guard's newest release that a change here breaks on purpose,
+# each with the reason:
+#
+#   mask::tests::name_of_the_test: why it breaks
+#
+# Copy the name from the summary of the CI run, with ` - should panic` if it ends so.
+# A line counts for the tests of this name in all test programs of the crate.
+#
+# When it breaks because less is found, the reason links to the place where the owner
+# agreed. Take a line out when a newer release of agent-guard passes the test again.
