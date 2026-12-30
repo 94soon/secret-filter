@@ -7,6 +7,8 @@ The section of a version becomes the text of its release.
 
 ## Unreleased
 
+## 0.10.0
+
 ### Improved
 
 - An unquoted value behind a secret name is read as one with what follows a `&` in it. The
