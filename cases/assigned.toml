@@ -204,3 +204,11 @@ rules = { assigned = ["assigned-value"] }
 [[case]]
 text = "  passphrase: '{{ fake password }}';"
 rules = { assigned = ["assigned-line"], guess = ["generic-named-value"] }
+
+[[case]]
+text = "deploy --api-key '{{ fake long-token }}'"
+rules = { assigned = ["assigned-option"] }
+
+[[case]]
+text = 'deploy --DB_PASSWORD "{{ fake long-token }}" --region eu'
+rules = { assigned = ["assigned-option"] }

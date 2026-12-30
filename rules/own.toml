@@ -244,6 +244,22 @@ keywords = [": |", ": >", ":|", ":>", "=$'"]
     '''^arn:aws[\w-]*:[\w-]+:[\w-]*:[0-9]*:[\w+=,.@:/-]+$''',
   ]
 
+# `--api-key 'value'`. Without quotes the next word is as often another argument.
+[[rules]]
+id = "assigned-option"
+class = "assigned"
+description = "Quoted random value of an option with a secret name"
+regex = '''(?i)(?:^|\s)--[\w-]*{{secret_word}}[ \t]+(?:"([^\s"$]{12,})"|'([^\s']{12,})')'''
+entropy = 3.5
+keywords = ["{{keywords}}"]
+
+  [[rules.allowlists]]
+  regexes = [
+    '''^{{code_word}}$''',
+    '''^{{reference}}$''',
+    # words and numbers with marks between them, such as a name with its version or a path
+    '''^[^0-9A-Za-z]*(?:[A-Za-z]+|[0-9]+)(?:[^0-9A-Za-z]+(?:[A-Za-z]+|[0-9]+))+[^0-9A-Za-z]*$''',
+  ]
 # The length of a commit id or a SHA-256 makes up for a name that is less clear.
 [[rules]]
 id = "assigned-hex"

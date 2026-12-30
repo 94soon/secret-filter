@@ -53,3 +53,10 @@ text = "Cookie: sidebar_state=collapsed-2026-12-28-r7; author=kim.minsu-2026-w51
 
 [[case]]
 text = 'grep "token=" /etc/app ~/logs/2026'
+
+[[case]]
+text = '''
+deploy --token "$DEPLOY_TOKEN" --password '<your-password>' --secret "${{ secrets.DEPLOY }}"
+build --secret 'id=npm_token,src=token-2.txt' --token "app:test_00000001:0"
+deploy --password 'the one from the vault' --token '${DEPLOY_TOKEN2}' --secret 'deployServiceAccount'
+'''

@@ -33,6 +33,9 @@ value = '[A-Za-z0-9]{12,15}'
 text = '{"user": "app", "password": "{{ value }}"}'
 value = '[A-Za-z0-9]{12,15}'
 
+[assigned-option]
+text = "deploy --api-key '{{ value }}'"
+value = '[A-Za-z0-9]{24,40}'
 [assigned-short-name]
 text = 'api: {{ value }}'
 value = '[A-Za-z0-9]{32,40}'

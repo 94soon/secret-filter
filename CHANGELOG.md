@@ -22,6 +22,8 @@ The section of a version becomes the text of its release.
   can stand still during a search.
 - Two more rules for keys. `vendor-prefix` takes a token with the prefix of a known vendor
   that is shorter than usual, and `vendor-length` one that stands behind an underscore.
+- The new rule `assigned-option` finds the quoted value of an option with a secret name, as in
+  `deploy --api-key 'value'`.
 
 ## 0.10.0
 
