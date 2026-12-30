@@ -108,9 +108,9 @@ fn keys_that_their_place_gives_away_have_all_their_characters() {
     assert_each_found(
         Class::Key,
         &[
-            ("https://VALUE@example.com", 6, USER),
-            (&format!("a+b.c-d://VALUE:{short}@example.com"), 6, USER),
-            ("https://VALUE:x-oauth-basic@example.com", 6, USER),
+            ("https://VALUE@example.com", 12, USER),
+            (&format!("a+b.c-d://VALUE:{short}@example.com"), 12, USER),
+            ("https://VALUE:x-oauth-basic@example.com", 12, USER),
             (&format!("https://VALUE:{short}{short}@example.com"), 20, USER),
             ("Bearer <VALUE>", 8, WORD),
             ("password: <VALUE>", 8, WORD),

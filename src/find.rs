@@ -1,6 +1,6 @@
 use std::cell::OnceCell;
 use std::cmp::Reverse;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::ops::Range;
 use std::time::Duration;
@@ -62,8 +62,8 @@ pub struct FindOptions<'a> {
     /// Leaves out what a person sees to be no secret: a sentence behind the name of one,
     /// the path of a file, the id of a commit, and the checksums in a lock file.
     ///
-    /// The value is the path of the text, or an empty one when it has none. It only tells
-    /// whether the text is a lock file, such as `Cargo.lock`. Unlike with
+    /// The value is the path of the text. For a text without one, `Some("")` turns this on.
+    /// The path only tells whether the text is a lock file, such as `Cargo.lock`. Unlike with
     /// [`path`](Self::path), no allowlist can exclude the whole text by it.
     ///
     /// Sentences, paths and commit ids are left out only where no other word near them
@@ -76,6 +76,12 @@ pub struct FindOptions<'a> {
     /// The finding there has the rule, the class and the origin of the most certain one of
     /// the value. A short or ordinary word is not looked for, unless the words behind it are
     /// the same too, and one that is only a part of a longer name does not count.
+    ///
+    /// Only the text of the same call is searched. When you search a long text in parts,
+    /// pass the values found in one part as [`literals`](Self::literals) with the others.
+    ///
+    /// A place that a rule of [`nearby`](Self::nearby) has found already gets no second
+    /// finding, so the copy of a [`Class::Key`] can have a less certain class there.
     pub copies: bool,
     /// How long the search may take. The clock is read often, also while one rule
     /// searches, so a call ends within about 0.4 seconds after this limit. Rules that
@@ -370,7 +376,7 @@ impl Search<'_> {
     fn run(&mut self) -> Result<Vec<Hit>, FindError> {
         let use_rules = !self.path_allowed(&self.filter.allowlists, "allowlists")?;
         let mut hits = Vec::new();
-        self.pass(self.input, use_rules, &mut hits)?;
+        let names = self.pass(self.input, use_rules, &mut hits)?;
         let mut current = decode::decode(self.input);
         while let Some((text, segments)) = current {
             self.passes.push(segments);
@@ -378,25 +384,18 @@ impl Search<'_> {
             let is_last = self.passes.len() == DECODE_PASSES;
             current = if is_last { None } else { decode::decode(&text) };
         }
-        if use_rules && self.options.nearby {
-            self.behind_names(&mut hits)?;
-        }
+        self.behind_names(&names, &mut hits)?;
         Ok(hits)
     }
 
     /// Finds the random values behind the names in the input that are at no place of
-    /// another finding. See [`behind_names`].
-    fn behind_names(&self, hits: &mut Vec<Hit>) -> Result<(), FindError> {
+    /// another finding. `rules` are those for names that can match. See [`behind_names`].
+    fn behind_names(&self, rules: &[usize], hits: &mut Vec<Hit>) -> Result<(), FindError> {
         for (id, is_longer) in behind_names::RULES.into_iter().zip([false, true]) {
-            let mut rules = self.filter.rules.iter().enumerate();
-            // A configuration can remove the rule, or have one of its own with this id.
-            let Some((index, rule)) = rules.find(|(_, rule)| rule.nearby && rule.id == id) else {
-                continue;
-            };
+            let mut rules = rules.iter().map(|&index| (index, &self.filter.rules[index]));
+            let Some((index, rule)) = rules.find(|(_, rule)| rule.id == id) else { continue };
             let Some(pattern) = &rule.regex else { continue };
-            if self.only.is_some_and(|only| only != index)
-                || self.path_allowed(&rule.allowlists, id)?
-            {
+            if self.path_allowed(&rule.allowlists, id)? {
                 continue;
             }
             let mut names = Vec::new();
@@ -417,16 +416,29 @@ impl Search<'_> {
                     }
                 }
             }
-            // The rule for a described name comes with the longer names, not before them.
-            let is_judged = |hit: &&Hit| match hit.rule.map(|index| &self.filter.rules[index]) {
-                Some(rule) => {
-                    rule.class != Class::Guess || is_longer && rule.id == "generic-described-value"
-                }
-                None => true,
+            let rule_of = |hit: &Hit| hit.rule.map(|index| &self.filter.rules[index]);
+            let is_guess = |rule: &Rule| rule.class == Class::Guess;
+            // A value that a rule for one vendor guesses too does not end the reach.
+            let is_of_a_vendor = |rule: &Rule| is_guess(rule) && !rule.id.contains("generic");
+            let guessed: HashSet<_> = hits
+                .iter()
+                .filter(|hit| is_longer && rule_of(hit).is_some_and(is_of_a_vendor))
+                .map(|hit| hit.range.clone())
+                .collect();
+            let judge = |hit: &Hit| {
+                let Some(rule) = rule_of(hit) else { return Some(false) };
+                let is_judged = match &*rule.id {
+                    "url-user" => behind_names::is_before_a_host(&self.input[hit.range.end..]),
+                    "generic-described-value" => is_longer && !guessed.contains(&hit.range),
+                    id => !is_guess(rule) && !behind_names::JUDGE_THEIR_VALUE_ALONE.contains(&id),
+                };
+                // Not from the others: each line of a list such as go.sum can have a value
+                // with a name.
+                is_judged.then_some(rule.id == "url-user")
             };
             let mut judged: Vec<_> =
-                hits.iter().filter(is_judged).map(|hit| hit.range.clone()).collect();
-            judged.sort_by_key(|range| range.start);
+                hits.iter().filter_map(|hit| Some((hit.range.clone(), judge(hit)?))).collect();
+            judged.sort_by_key(|(range, _)| range.start);
             let (mut line, mut comment_line) = (LastLine::default(), LastLine::default());
             for range in
                 behind_names::values(self.input, &names, &judged, is_longer, &self.deadline)?
@@ -471,8 +483,15 @@ impl Search<'_> {
             })?)
     }
 
-    /// Searches the input, or what a decoding pass made of it.
-    fn pass(&self, text: &[u8], use_rules: bool, hits: &mut Vec<Hit>) -> Result<(), FindError> {
+    /// Searches the input, or what a decoding pass made of it. Returns the rules that match
+    /// names alone and have a word in it: [`Self::behind_names`] searches with them.
+    fn pass(
+        &self,
+        text: &[u8],
+        use_rules: bool,
+        hits: &mut Vec<Hit>,
+    ) -> Result<Vec<usize>, FindError> {
+        let mut names = Vec::new();
         self.deadline.check()?;
         if let Some(literals) = &self.literals {
             for found in literals.find_overlapping_iter(text) {
@@ -494,15 +513,17 @@ impl Search<'_> {
             };
             for index in candidates {
                 let rule = &self.filter.rules[index];
-                // The names alone are no findings.
-                let is_for_names = rule.nearby && behind_names::RULES.contains(&&*rule.id);
-                let is_wanted = self.options.nearby || !rule.nearby;
-                if !rule.skip_report && is_wanted && !is_for_names {
+                if rule.nearby && !self.options.nearby {
+                    continue;
+                }
+                if rule.nearby && behind_names::RULES.contains(&&*rule.id) {
+                    names.push(index);
+                } else if !rule.skip_report {
                     self.rule(index, text, hits)?;
                 }
             }
         }
-        Ok(())
+        Ok(names)
     }
 
     fn push(&self, hits: &mut Vec<Hit>, hit: Hit) -> Result<(), FindError> {

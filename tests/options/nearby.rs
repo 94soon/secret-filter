@@ -71,9 +71,9 @@ fn a_web_token_is_found_with_any_payload_and_without_its_signature() {
 
 #[test]
 fn a_token_is_found_as_the_user_of_an_address() {
-    let (long, short) = (value("long-token"), value("password"));
+    let (long, token, short) = (value("long-token"), value("token"), value("password"));
     // Also a UUID of few digits.
-    for user in [&long, &short, &value("uuid-of-two-digits")] {
+    for user in [&long, &token, &value("uuid-of-two-digits")] {
         for rest in ["", ":", ":x", ":x-oauth-basic"] {
             let text = format!("git clone https://VALUE{rest}@git.example.com/a");
             assert_finds("url-user", Class::Key, &text, user);
@@ -81,6 +81,7 @@ fn a_token_is_found_as_the_user_of_an_address() {
     }
     let text = format!("https://VALUE:{short}@git.example.com/a");
     assert_finds("url-user", Class::Key, &text, &long);
+    assert_leaves("url-user", "https://user%40host@git.example.com/a");
     for user in ["first.last", "${user.name}", "${image%%", "${image%", "$USER", "{{ user }}"] {
         assert_leaves("url-user", &format!("docker://{user}@git.example.com/a"));
     }
@@ -462,6 +463,46 @@ fn the_reach_of_a_name_has_an_end() {
     let (far, other) = ("말".repeat(60), value("hex-key"));
     let text = format!("{name} {far} {other} {far} VALUE");
     assert_finds("value-after-longer-name", Class::Assigned, &text, &long);
+}
+
+#[test]
+fn the_reach_goes_on_from_a_value_that_another_rule_finds() {
+    let (first, last) = (format!("Q{}", value("long-token")), value("hex-key"));
+    let (user, far) = (value("url-user"), "말".repeat(80));
+    let bearer = value("twitter-bearer-token");
+    for (rule, name, between) in [
+        ("assigned-option", "Password 2, for all:", format!("deploy --api-key '{first}'")),
+        ("signature-value", "Password 2, for all:", format!("set WEBHOOK_SIGN={first}")),
+        ("url-user", "Password 2, for all:", format!("https://{user}@git.example.com/a.git")),
+        (
+            "value-after-korean-or-japanese-name",
+            "Password 2, for all:",
+            format!("비밀번호: {first}"),
+        ),
+        ("generic-described-value", "access_key_idtwitter =", format!("\"{bearer}\"")),
+    ] {
+        let text = format!("{name} {between} {far} {last}");
+        let found = find(&text);
+        assert!(found.iter().any(|item| item.rule == rule), "{text}\n{found:#?}");
+        assert!(cover(&found, &text, &last), "{text}\n{found:#?}");
+    }
+}
+
+#[test]
+fn a_value_is_found_with_what_is_joined_to_it() {
+    let long = value("long-token");
+    for joined in [
+        format!("WEBHOOK_SIGN={long}~{}", &long[..5]),
+        format!("https://{}@{}", &long[..14], &long[14..23]),
+    ] {
+        let text = format!("API keys: {joined}");
+        let found = find(&text);
+        let value = &joined[joined.find(&long[..14]).unwrap()..];
+        assert!(cover(&found, &text, value), "{text}\n{found:#?}");
+    }
+    // The host of an address is no part of it.
+    let text = format!("API keys: https://{long}@git.example.com/docs/v2/Api");
+    assert_leaves("value-after-name", &text);
 }
 
 #[test]

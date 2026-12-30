@@ -23,8 +23,11 @@ fn value(name: &str) -> String {
 /// An id of 40 characters that `generic-api-key` finds in a sentence about a commit.
 fn commit() -> String {
     let ids = (seed()..).map(|seed| fake("assigned-hex", seed).value().to_owned());
+    // Also as the start of a longer one, which some tests make of it.
     let is_found = |id: &String| {
-        !find(&format!("the token fix commit: {id}."), &FindOptions::default()).is_empty()
+        [&id[..], &id.repeat(2)[..63], &id.repeat(2)[..64]].iter().all(|id| {
+            !find(&format!("the token fix commit: {id}."), &FindOptions::default()).is_empty()
+        })
     };
     ids.into_iter().find(is_found).unwrap()
 }

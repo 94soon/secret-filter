@@ -26,7 +26,7 @@ keywords = ["private key-----"]
 id = "url-user"
 class = "key"
 description = "Token as the user of an address"
-regex = '''(?i){{start}}[a-z][a-z0-9+.-]{0,31}://(?:([^\s/?#:@"'`<>]{6,})(?::(?:[^\s/?#@"'`<>]{0,5}|x-oauth-basic))?|([^\s/?#:@"'`<>]{20,}):[^\s/?#@"'`<>]+)@'''
+regex = '''(?i){{start}}[a-z][a-z0-9+.-]{0,31}://(?:([^\s/?#:@"'`<>]{12,})(?::(?:[^\s/?#@"'`<>]{0,5}|x-oauth-basic))?|([^\s/?#:@"'`<>]{20,}):[^\s/?#@"'`<>]+)@'''
 keywords = ["://"]
 
   # A name such as `git@` or `first.last@`, and the shell's `${image%%@*}`.
@@ -64,7 +64,7 @@ keywords = ["ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "xoxa-", "xox
 
   # A placeholder: a prefix, and nothing but `x` behind it.
   [[rules.allowlists]]
-  regexes = ['''[_-](?:x{10,}|X{10,})$''']
+  regexes = ['''^(?:gh[opusr]_|github_pat_|x(?:ox[abeoprs]|app)-|sk-|[rs]k_(?:live|test)_)(?:x{10,}|X{10,})$''']
 
 # It also has each token that `jwt` and `json-web-token` find. Text in base64url starts with
 # `ey` when it is JSON. With no `J` behind it the second part has to start so as well.
