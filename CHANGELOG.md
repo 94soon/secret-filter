@@ -11,16 +11,16 @@ The section of a version becomes the text of its release.
 
 - A finding says whose key it is: `Found::vendor`, and `vendor` in TypeScript.
 - `FindOptions::nearby` looks further around the name of a secret: in the lines below it,
-  behind other words, in brackets and in the headers of a request. It is off by default.
+  behind other words, in brackets and in the headers of a request. It also takes a JSON
+  Web Token with any payload. It is off by default.
 - `FindOptions::skip_non_secrets` leaves out sentences, paths and commit ids behind the
   name of a secret, and the checksums in a lock file. It is off by default.
 - `FindOptions::copies` finds each other place of a found value too, also where no name
   stands before it. It is off by default.
 - In TypeScript, `now` in the options is the clock for `timeLimitMs`, for a program that
   can stand still during a search.
-- Three more rules for keys. `vendor-prefix` takes a token with the prefix of a known
-  vendor that is shorter than usual, `vendor-length` one that stands behind an
-  underscore, and `web-token` a JSON Web Token with any payload.
+- Two more rules for keys. `vendor-prefix` takes a token with the prefix of a known vendor
+  that is shorter than usual, and `vendor-length` one that stands behind an underscore.
 
 ## 0.10.0
 

@@ -148,7 +148,7 @@ value = '[a-z][0-9][A-Za-z0-9]{10,13}'
 text = 'API_KEY=${A}{{ value }}'
 value = '[a-z][0-9][A-Za-z0-9]{10,13}'
 
-[value-behind-empty-name]
+[value-after-empty-name]
 text = '`API_KEY=` {{ value }}'
 value = '[a-z][0-9][A-Za-z0-9]{10,13}'
 

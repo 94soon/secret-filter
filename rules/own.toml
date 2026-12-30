@@ -163,15 +163,6 @@ description = "Token with the prefix and the length of a known vendor, behind an
 regex = '''{{start}}((?:A3T[0-9A-Z]|A[BKS]IA|ACCA)[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|npm_[0-9A-Za-z]{36}){{end}}'''
 keywords = ["a3t", "akia", "asia", "abia", "acca", "aiza", "npm_"]
 
-# Text in base64url starts with `ey` when it is JSON. With no `J` behind it the second
-# part has to start so as well.
-[[rules]]
-id = "web-token"
-class = "key"
-description = "JSON Web Token with any payload, also without its signature"
-regex = '''{{start}}(eyJ[0-9A-Za-z_-]{8,}\.[0-9A-Za-z_-]{8,}\.[0-9A-Za-z_-]*|ey[0-9A-Za-z]{17,}\.ey[0-9A-Za-z/\\_-]{17,}\.[0-9A-Za-z/\\_-]*=*)'''
-keywords = ["ey"]
-
 # ---- Assigned: a secret name, and its value right behind it ----
 
 [[rules]]

@@ -22,7 +22,7 @@ const RULE_FILE_MEMORY: usize = 128 << 20;
 /// less.
 const MEMORY: usize = 512 << 20;
 
-mod builtin {
+pub(crate) mod builtin {
     use crate::config::{Allowlist, Class, Origin, Rule, Target};
     use std::borrow::Cow;
 
@@ -71,6 +71,7 @@ pub(crate) struct Rule {
     pub required: Vec<Required>,
     pub skip_report: bool,
     pub nearby: bool,
+    pub own_allowlists_only: bool,
     has_keywords: bool,
 }
 
@@ -394,6 +395,7 @@ impl Filter {
                     .collect(),
                 skip_report: rule.skip_report,
                 nearby: rule.nearby,
+                own_allowlists_only: rule.own_allowlists_only,
                 // The search for keywords ignores the case of ASCII letters only.
                 // A rule with other letters is tried on every text.
                 has_keywords: !rule.keywords.is_empty()

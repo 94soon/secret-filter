@@ -54,6 +54,20 @@ fn a_private_key_is_found_to_where_it_is_cut_off() {
 }
 
 #[test]
+fn a_web_token_is_found_with_any_payload_and_without_its_signature() {
+    let random = value("long-token");
+    let (long, short) = (&random[..17], &random[..8]);
+    for token in [
+        format!("eyJ{short}.{short}."),
+        format!("eyJ{short}.{short}.{short}"),
+        format!("ey{long}.ey{long}.{short}=="),
+        format!(r"ey{long}.ey{long}/\.{short}"),
+    ] {
+        assert_finds("web-token", Class::Key, "E_VALUE", &token);
+    }
+}
+
+#[test]
 fn a_token_is_found_as_the_user_of_an_address() {
     let (long, short) = (value("long-token"), value("password"));
     // Also a UUID of few digits.
@@ -535,12 +549,12 @@ fn a_value_is_found_behind_an_empty_one() {
         "password: your-password VALUE",
         "password: \"\"\n\n  the new one is VALUE",
     ] {
-        assert_finds("value-behind-empty-name", Class::Guess, text, &mixed);
+        assert_finds("value-after-empty-name", Class::Guess, text, &mixed);
     }
     // Any word counts when it is the last one.
-    assert_finds("value-behind-empty-name", Class::Guess, "`API_KEY=` VALUE", &value("word"));
+    assert_finds("value-after-empty-name", Class::Guess, "`API_KEY=` VALUE", &value("word"));
     for text in EMPTY.iter().map(|word| format!("API_KEY=\"\" or {word} here")) {
-        assert_leaves("value-behind-empty-name", &text);
+        assert_leaves("value-after-empty-name", &text);
     }
 }
 
@@ -577,7 +591,7 @@ fn what_the_text_says_of_an_empty_value_is_no_value() {
         "login(password=\"\", self.user1)",
         "login(password=\"\", this.user1, 3)",
     ] {
-        for rule in ["value-behind-empty-name", "value-behind-words"] {
+        for rule in ["value-after-empty-name", "value-behind-words"] {
             assert_leaves(rule, text);
         }
     }
@@ -720,7 +734,9 @@ fn text_joined_to_a_reference_is_a_value() {
         let text = format!("API_KEY={start}VALUE");
         assert_finds("value-behind-a-reference", Class::Guess, &text, &short);
     }
-    let joined = format!("null{short}");
-    assert_finds("value-behind-a-reference", Class::Guess, "API_KEY=VALUE", &joined);
+    // The allowlists of gitleaks for every rule would leave out the first and the last one.
+    for joined in [format!("true{short}"), format!("null{short}"), format!("nil{short}-false")] {
+        assert_finds("value-behind-a-reference", Class::Guess, "API_KEY=VALUE", &joined);
+    }
     assert_leaves("value-behind-a-reference", "API_KEY=${A}\nAPI_KEY=null");
 }

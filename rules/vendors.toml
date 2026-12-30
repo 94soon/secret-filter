@@ -52,7 +52,7 @@ none = [
   "value-after-words",
   "value-at-the-end-of-a-path",
   "value-behind-a-reference",
-  "value-behind-empty-name",
+  "value-after-empty-name",
   "value-behind-words",
   "value-in-angles",
   "value-in-more-lines",

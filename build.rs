@@ -37,6 +37,7 @@ struct Classes {
     assigned: Vec<String>,
     guess: Vec<String>,
     whole_match: Vec<String>,
+    own_allowlists_only: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -58,12 +59,14 @@ fn main() {
 
     let mut rules = Rules::default();
     rules.extend(&read(GITLEAKS_RULES), Origin::Gitleaks).unwrap();
-    classify(&mut rules.rules, &toml::from_str(&read(CLASSES)).unwrap());
+    let classes: Classes = toml::from_str(&read(CLASSES)).unwrap();
+    classify(&mut rules.rules, &classes);
     rules.extend(&fill::fill(&read(OWN_RULES)), Origin::SecretFilter).unwrap();
     let others = rules.rules.len();
     rules.extend(&fill::fill(&read(NEARBY_RULES)), Origin::SecretFilter).unwrap();
     for rule in &mut rules.rules[others..] {
         rule.nearby = true;
+        rule.own_allowlists_only = classes.own_allowlists_only.iter().any(|id| *id == rule.id);
     }
     let vendors: Vendors = toml::from_str(&read(VENDORS)).unwrap();
     name_vendors(&mut rules.rules, &vendors);
@@ -141,7 +144,7 @@ fn rule(rule: &Rule) -> String {
     format!(
         "Rule {{ id: {}, description: {}, class: Class::{:?}, origin: Origin::{:?}, vendor: {}, regex: {}, \
          path: {}, entropy: {:?}, secret_group: {}, whole_match: {}, keywords: {}, allowlists: Cow::Borrowed({}), required: Cow::Borrowed(&[]), \
-         skip_report: {}, nearby: {} }},\n",
+         skip_report: {}, nearby: {}, own_allowlists_only: {} }},\n",
         string(&rule.id),
         string(&rule.description),
         rule.class,
@@ -156,6 +159,7 @@ fn rule(rule: &Rule) -> String {
         allowlists(&rule.allowlists),
         rule.skip_report,
         rule.nearby,
+        rule.own_allowlists_only,
     )
 }
 

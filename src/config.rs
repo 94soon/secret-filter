@@ -100,6 +100,8 @@ pub(crate) struct Rule {
     /// Whether the rule is one of `rules/nearby.toml`, which search only when the caller
     /// asks for them.
     pub nearby: bool,
+    /// Whether the built-in allowlists for every rule do not apply to this one.
+    pub own_allowlists_only: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -488,6 +490,7 @@ impl Rule {
                 .collect(),
             skip_report: file.skip_report,
             nearby: false,
+            own_allowlists_only: false,
             id: id.into(),
         })
     }
@@ -507,6 +510,7 @@ impl Rule {
             (new.regex.is_none() || new.regex == self.regex) && new.secret_group == 0;
         // With a pattern of its own it is the rule of the caller, who expects it to search.
         self.nearby &= new.regex.is_none();
+        self.own_allowlists_only &= new.regex.is_none();
         self.regex = new.regex.or(self.regex.take());
         self.path = new.path.or(self.path.take());
         self.keywords.to_mut().extend(new.keywords.into_owned());

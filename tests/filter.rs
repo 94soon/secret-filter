@@ -248,22 +248,6 @@ fn a_key_of_a_vendor_is_found_when_it_is_short_and_behind_an_underscore() {
 }
 
 #[test]
-fn a_web_token_is_found_with_any_payload_and_without_its_signature() {
-    let random = fake("long-token", seed());
-    let (long, short) = (&random.value()[..17], &random.value()[..8]);
-    for text in [
-        format!("E_eyJ{short}.{short}."),
-        format!("E_eyJ{short}.{short}.{short}"),
-        format!("E_ey{long}.ey{long}.{short}=="),
-        format!(r"E_ey{long}.ey{long}/\.{short}"),
-    ] {
-        let found = find(&text, &FindOptions::default());
-        let item = found.iter().find(|item| item.rule == "web-token").unwrap();
-        assert_eq!((item.class, item.start, item.end), (Class::Key, 2, text.len()));
-    }
-}
-
-#[test]
 fn a_configuration_whose_copies_need_too_much_memory_is_refused() {
     let rule = |id: &str| format!("[[rules]]\nid = '{id}'\nregex = 'a'\n");
     let targets = |count: usize| {

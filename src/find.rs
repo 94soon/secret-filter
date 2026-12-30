@@ -14,13 +14,15 @@ use crate::clock::{self, Deadline};
 use crate::config::{Class, Origin, Str, Target};
 use crate::copies::{self, Parts, Value};
 use crate::decode::{self, Segments};
-use crate::filter::{Allowlist, Rule, exclude, vendor_of};
+use crate::filter::{Allowlist, Rule, builtin, exclude, vendor_of};
 use crate::non_secrets::{self, Checksums};
 
 /// The largest input of [`Filter::find`], in bytes.
 pub const MAX_INPUT_BYTES: usize = 32 << 20;
 
-/// The number of findings after which [`Filter::find`] gives up.
+/// The number of findings after which [`Filter::find`] gives up. Those that only
+/// [`FindOptions::skip_non_secrets`] or [`FindOptions::copies`] adds count apart, each up
+/// to the same number.
 pub const MAX_FINDINGS: usize = 100_000;
 
 /// How long the ids and descriptions of all findings can be together, in bytes. Each
@@ -702,7 +704,9 @@ impl Search<'_> {
         secret: &[u8],
         line: &mut LastLine,
     ) -> Result<bool, FindError> {
-        let general = self.filter.allowlists.iter().map(|list| (list, "allowlists"));
+        // The built-in ones for every rule come first, before those of a configuration.
+        let skipped = if rule.own_allowlists_only { builtin::ALLOWLISTS.len() } else { 0 };
+        let general = self.filter.allowlists.iter().skip(skipped).map(|list| (list, "allowlists"));
         let lists = general.chain(rule.allowlists.iter().map(|list| (list, &*rule.id)));
         for (i, (list, owner)) in lists.enumerate() {
             self.deadline.check()?;
@@ -790,6 +794,7 @@ impl Search<'_> {
         let mut values = non_secrets::Values::default();
         let mut readable = readable(hits.iter().map(|hit| &hit.range)).into_iter();
         let mut kept = Vec::with_capacity(hits.len());
+        let mut beside = Vec::new();
         for hit in hits.drain(..) {
             self.deadline.check()?;
             let is_readable = readable.next().expect("one for each hit");
@@ -815,12 +820,13 @@ impl Search<'_> {
                 };
             for word in values.take_beside() {
                 let (range, place) = (word.clone(), word);
-                self.push(&mut kept, Hit { range, place, literals: Vec::new(), ..hit })?;
+                self.push(&mut beside, Hit { range, place, literals: Vec::new(), ..hit })?;
             }
             if !is_no_value && !checksums.as_mut().is_some_and(|sums| sums.hold(&hit.range)) {
-                self.push(&mut kept, hit)?;
+                kept.push(hit);
             }
         }
+        kept.append(&mut beside);
         *hits = kept;
         sort(hits);
         Ok(())
@@ -861,11 +867,14 @@ impl Search<'_> {
             let next = covered.partition_point(|range| range.end < place.end);
             covered.get(next).is_none_or(|range| place.start < range.start)
         };
+        let mut added = Vec::new();
         for (place, hit) in copies::find(text, &values, is_new, &self.deadline)? {
             let Hit { rule, vendor, ref literals, .. } = hits[hit];
             let (range, match_start, literals) = (place.clone(), place.start, literals.clone());
-            self.push(hits, Hit { rule, range, match_start, pass: 0, place, vendor, literals })?;
+            let hit = Hit { rule, range, match_start, pass: 0, place, vendor, literals };
+            self.push(&mut added, hit)?;
         }
+        hits.append(&mut added);
         sort(hits);
         Ok(())
     }

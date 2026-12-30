@@ -208,6 +208,16 @@ fn nothing_else_changes() {
     }
 }
 
+/// The words behind the sentence and the copies of them count apart.
+#[test]
+fn copies_count_apart_from_the_findings() {
+    let words: String = (0..60_000).map(|n| format!("item{n:05} ")).collect();
+    let text = ["password: must be set, ", &words, "\n", &words].concat();
+    let options = FindOptions { skip_non_secrets: Some(""), ..COPIES };
+    let found = BUILTIN.find(&text, &options).unwrap();
+    assert!(found.len() >= 2 * 60_000, "{}", found.len());
+}
+
 /// Values that begin with each other or contain each other are the slow case.
 #[test]
 fn many_values_in_each_other_take_no_longer() {

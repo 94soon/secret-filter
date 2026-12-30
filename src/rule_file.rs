@@ -219,6 +219,7 @@ impl<'t> Reader {
             required: Cow::default(),
             skip_report: false,
             nearby: false,
+            own_allowlists_only: false,
         };
         let mut groups = None;
         for (key, value) in table {
