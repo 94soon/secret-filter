@@ -64,7 +64,7 @@ static RULES: LazyLock<Rules> = LazyLock::new(|| {
 static SHAPES: LazyLock<BTreeMap<String, Shape>> =
     LazyLock::new(|| toml::from_str(include_str!("../shapes.toml")).expect("the file is tested"));
 
-/// A made-up secret and the text it stands in. Both are ASCII.
+/// A made-up secret and the text it stands in. The secret is ASCII.
 #[derive(Clone, PartialEq, Eq, Serialize)]
 pub struct Fake {
     /// The name that [`fake`] got.

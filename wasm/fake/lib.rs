@@ -34,6 +34,9 @@ extern "C" fn names() {
 #[unsafe(no_mangle)]
 extern "C" fn fake(index: usize, seed: u32) {
     let name = rules().chain(shapes()).nth(index).expect("fake.ts knows the names");
-    let fake = secret_filter_fake::fake(name, seed);
+    let mut fake = secret_filter_fake::fake(name, seed);
+    // A string of JavaScript counts UTF-16 code units.
+    let units = |place| fake.text[..place].encode_utf16().count();
+    (fake.start, fake.end) = (units(fake.start), units(fake.end));
     RESULT.set(serde_json::to_string(&fake).expect("a fake has no maps"));
 }
