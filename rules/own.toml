@@ -143,19 +143,7 @@ keywords = ["://"]
     '''^[0-9a-f]{32}$''',
   ]
 
-# The rules from here to the next heading take a key also when it is shorter than the ones
-# above say, glued to an underscore, or cut off.
-[[rules]]
-id = "vendor-prefix"
-class = "key"
-description = "Token with the prefix of a known vendor"
-regex = '''{{start}}(gh[opusr]_[0-9A-Za-z_]{16,}|github_pat_[0-9A-Za-z_]{20,}|x(?:ox[abeoprs]|app)-[0-9A-Za-z-]{10,}|sk-[0-9A-Za-z_-]{16,}|[rs]k_(?:live|test)_[0-9A-Za-z]{10,})'''
-keywords = ["ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "xoxa-", "xoxb-", "xoxe-", "xoxo-", "xoxp-", "xoxr-", "xoxs-", "xapp-", "sk-", "k_live_", "k_test_"]
-
-  # A placeholder: a prefix, and nothing but `x` behind it.
-  [[rules.allowlists]]
-  regexes = ['''[_-](?:x{10,}|X{10,})$''']
-
+# Such a key is also found when it is glued to an underscore.
 [[rules]]
 id = "vendor-length"
 class = "key"

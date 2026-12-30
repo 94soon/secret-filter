@@ -233,9 +233,10 @@ fn a_key_of_a_vendor_is_found_when_it_is_short_and_behind_an_underscore() {
     for name in ["gcp-api-key", "npm-access-token"] {
         keys.push(("vendor-length", fake(name, seed()).value().to_owned()));
     }
+    let nearby = FindOptions { nearby: true, ..Default::default() };
     for (rule, key) in keys {
         let place = |text: &str| {
-            let found = find(text, &FindOptions::default());
+            let found = find(text, &nearby);
             let item = found.iter().find(|item| item.rule == rule)?;
             Some((item.class, item.start, item.end))
         };
@@ -249,13 +250,14 @@ fn a_key_of_a_vendor_is_found_when_it_is_short_and_behind_an_underscore() {
         }
     }
     // Nothing but `x` behind the prefix is a placeholder.
-    let is_found = |text: &str| {
-        find(text, &FindOptions::default()).iter().any(|item| item.rule == "vendor-prefix")
-    };
+    let is_found = |text: &str| find(text, &nearby).iter().any(|item| item.rule == "vendor-prefix");
     for x in ["x", "X"] {
         let placeholder = format!("xoxb-{}", x.repeat(10));
         assert!(!is_found(&placeholder) && is_found(&format!("{placeholder}{}", &random[..3])));
     }
+    // The name of a bot has the same shape, so only `nearby` takes it.
+    let name = "xoxb-my-bot-token";
+    assert!(is_found(name) && find(name, &FindOptions::default()).is_empty());
 }
 
 #[test]

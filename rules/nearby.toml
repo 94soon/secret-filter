@@ -53,6 +53,19 @@ keywords = ["bearer"]
   [[rules.allowlists]]
   regexes = ['''^{{words}}$''', '''^{{reference}}$''']
 
+# A key also when it is shorter than usual, glued to an underscore, or cut off. Names such
+# as `xoxb-my-bot-token` look the same.
+[[rules]]
+id = "vendor-prefix"
+class = "key"
+description = "Token with the prefix of a known vendor"
+regex = '''{{start}}(gh[opusr]_[0-9A-Za-z_]{16,}|github_pat_[0-9A-Za-z_]{20,}|x(?:ox[abeoprs]|app)-[0-9A-Za-z-]{10,}|sk-[0-9A-Za-z_-]{16,}|[rs]k_(?:live|test)_[0-9A-Za-z]{10,})'''
+keywords = ["ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "xoxa-", "xoxb-", "xoxe-", "xoxo-", "xoxp-", "xoxr-", "xoxs-", "xapp-", "sk-", "k_live_", "k_test_"]
+
+  # A placeholder: a prefix, and nothing but `x` behind it.
+  [[rules.allowlists]]
+  regexes = ['''[_-](?:x{10,}|X{10,})$''']
+
 # It also has each token that `jwt` and `json-web-token` find. Text in base64url starts with
 # `ey` when it is JSON. With no `J` behind it the second part has to start so as well.
 [[rules]]

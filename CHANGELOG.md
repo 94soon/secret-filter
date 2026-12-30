@@ -22,14 +22,14 @@ The section of a version becomes the text of its release.
 - `nearby` finds the value of a signature behind a name such as `WEBHOOK_SIGN`.
 - `nearby` finds a value right behind the Korean or Japanese name of a password, an API key
   or an access token, such as `비밀번호:`.
+- `nearby` finds a token with the prefix of a known vendor that is shorter than usual.
 - `FindOptions::skip_non_secrets` leaves out sentences, paths and commit ids behind the
   name of a secret, and the checksums in a lock file. It is off by default.
 - `FindOptions::copies` finds each other place of a found value too, also where no name
   stands before it. It is off by default.
 - In TypeScript, `now` in the options is the clock for `timeLimitMs`, for a program that
   can stand still during a search.
-- Two more rules for keys. `vendor-prefix` takes a token with the prefix of a known vendor
-  that is shorter than usual, and `vendor-length` one that stands behind an underscore.
+- The new rule `vendor-length` finds the key of a known vendor behind an underscore too.
 - The new rule `assigned-option` finds the quoted value of an option with a secret name, as in
   `deploy --api-key 'value'`.
 
