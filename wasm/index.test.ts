@@ -48,6 +48,10 @@ describe("find", () => {
     const commented = `${url} # gitleaks:allow`;
     expect(filter.find(commented)).toHaveLength(1);
     expect(filter.find(commented, { honorAllowComments: true })).toEqual([]);
+    const { text: below } = fake("next-line-value");
+    const rules = (nearby: boolean) => filter.find(below, { nearby }).map(({ rule }) => rule);
+    expect(rules(false)).not.toContain("next-line-value");
+    expect(rules(true)).toContain("next-line-value");
     expect(filter.find("", { path: "server.p12" })).toMatchObject([
       { rule: "pkcs12-file", origin: "gitleaks", start: 0, end: 0 },
     ]);

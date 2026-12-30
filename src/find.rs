@@ -8,6 +8,7 @@ use aho_corasick::{AhoCorasick, AhoCorasickKind};
 use memchr::{memchr, memchr_iter, memmem, memrchr};
 
 use crate::Filter;
+use crate::behind_names;
 use crate::clock::{self, Deadline};
 use crate::config::{Class, Origin, Str, Target};
 use crate::decode::{self, Segments};
@@ -47,6 +48,12 @@ pub struct FindOptions<'a> {
     /// Whether a `gitleaks:allow` comment on a line hides what rules find
     /// there. Leave this off for text whose author is not trusted.
     pub honor_allow_comments: bool,
+    /// Whether to look further around the name of a secret: in the lines below it, behind
+    /// other words, in brackets and in the headers of a request.
+    ///
+    /// This finds more secrets, and more values that are none. It suits text that is
+    /// masked. Leave it off where a finding stops somebody's work.
+    pub nearby: bool,
     /// How long the search may take. The clock is read often, also while one rule
     /// searches, so a call ends within about 0.4 seconds after this limit. Rules that
     /// need much of it show in [`Filter::time_rules`].
@@ -60,6 +67,7 @@ impl Default for FindOptions<'_> {
             path: None,
             literals: &[],
             honor_allow_comments: false,
+            nearby: false,
             time_limit: Duration::from_secs(10),
         }
     }
@@ -72,6 +80,7 @@ impl fmt::Debug for FindOptions<'_> {
             .field("path", &self.path)
             .field("literals", &format_args!("{} values", self.literals.len()))
             .field("honor_allow_comments", &self.honor_allow_comments)
+            .field("nearby", &self.nearby)
             .field("time_limit", &self.time_limit)
             .finish()
     }
@@ -266,7 +275,11 @@ impl Filter {
     /// ```
     pub fn time_rules(&self, input: impl AsRef<[u8]>, options: &FindOptions) -> Vec<RuleTime> {
         let options = FindOptions { literals: &[], ..*options };
-        let reported = self.rules.iter().enumerate().filter(|(_, rule)| !rule.skip_report);
+        let reported = self
+            .rules
+            .iter()
+            .enumerate()
+            .filter(|(_, rule)| !rule.skip_report && (options.nearby || !rule.nearby));
         reported
             .map(|(index, rule)| {
                 let start = clock::now();
@@ -328,7 +341,97 @@ impl Search<'_> {
             let is_last = self.passes.len() == DECODE_PASSES;
             current = if is_last { None } else { decode::decode(&text) };
         }
+        if use_rules && self.options.nearby {
+            self.behind_names(&mut hits)?;
+        }
         Ok(hits)
+    }
+
+    /// Finds the random values behind the names in the input that are at no place of
+    /// another finding. See [`behind_names`].
+    fn behind_names(&self, hits: &mut Vec<Hit>) -> Result<(), FindError> {
+        for (id, is_longer) in behind_names::RULES.into_iter().zip([false, true]) {
+            let mut rules = self.filter.rules.iter().enumerate();
+            // A configuration can remove the rule, or have one of its own with this id.
+            let Some((index, rule)) = rules.find(|(_, rule)| rule.nearby && rule.id == id) else {
+                continue;
+            };
+            let Some(pattern) = &rule.regex else { continue };
+            if self.only.is_some_and(|only| only != index)
+                || self.path_allowed(&rule.allowlists, id)?
+            {
+                continue;
+            }
+            let mut names = Vec::new();
+            let mut last_end = 0;
+            let regex = pattern.get(id)?;
+            let mut matches = regex.matches(self.input);
+            while let Some(found) = matches.next(&self.deadline)? {
+                if !is_longer {
+                    names.push(behind_names::Name { end: found.end, is_token: false });
+                } else if found.start >= last_end {
+                    let start = found.start;
+                    match behind_names::longer_name(self.input, found) {
+                        Some(name) => {
+                            last_end = name.end;
+                            names.push(name);
+                        }
+                        None => matches.also_from(start + 1),
+                    }
+                }
+            }
+            // The rule for a described name comes with the longer names, not before them.
+            let is_judged = |hit: &&Hit| match hit.rule.map(|index| &self.filter.rules[index]) {
+                Some(rule) => {
+                    rule.class != Class::Guess || is_longer && rule.id == "generic-described-value"
+                }
+                None => true,
+            };
+            let mut judged: Vec<_> =
+                hits.iter().filter(is_judged).map(|hit| hit.range.clone()).collect();
+            judged.sort_by_key(|range| range.start);
+            let (mut line, mut comment_line) = (LastLine::default(), LastLine::default());
+            for range in
+                behind_names::values(self.input, &names, &judged, is_longer, &self.deadline)?
+            {
+                if self.has_allow_comment(&range, &mut comment_line)?
+                    || self.allowed(
+                        rule,
+                        self.input,
+                        &range,
+                        &self.input[range.clone()],
+                        &mut line,
+                    )?
+                {
+                    continue;
+                }
+                let match_start = range.start;
+                let place = range.clone();
+                let hit = Hit {
+                    rule: Some(index),
+                    range,
+                    match_start,
+                    pass: 0,
+                    place,
+                    vendor: None,
+                    literals: Vec::new(),
+                };
+                self.push(hits, hit)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether a comment that the caller honors hides what is at a place of the input.
+    fn has_allow_comment(
+        &self,
+        range: &Range<usize>,
+        line: &mut LastLine,
+    ) -> Result<bool, FindError> {
+        Ok(self.options.honor_allow_comments
+            && line.ask(self.input, range, 0, |line| {
+                Ok(memmem::find(line, ALLOW_COMMENT).is_some())
+            })?)
     }
 
     /// Searches the input, or what a decoding pass made of it.
@@ -353,7 +456,11 @@ impl Search<'_> {
                 None => self.filter.candidates(text, &self.deadline)?,
             };
             for index in candidates {
-                if !self.filter.rules[index].skip_report {
+                let rule = &self.filter.rules[index];
+                // The names alone are no findings.
+                let is_for_names = rule.nearby && behind_names::RULES.contains(&&*rule.id);
+                let is_wanted = self.options.nearby || !rule.nearby;
+                if !rule.skip_report && is_wanted && !is_for_names {
                     self.rule(index, text, hits)?;
                 }
             }
@@ -453,7 +560,8 @@ impl Search<'_> {
         // The last answer of `end_behind_ampersands`. Many matches can be in one long value.
         let mut joined = 0..0;
         // The values of keys have a shape of their own, so what follows is another word.
-        let behind_name = rule.origin == Origin::SecretFilter && rule.class != Class::Key;
+        let behind_name =
+            rule.origin == Origin::SecretFilter && rule.class != Class::Key && !rule.nearby;
         // The last match without the word with a `&` at its end.
         let mut shorter = None;
         loop {
@@ -475,11 +583,7 @@ impl Search<'_> {
                 continue;
             }
             let in_input = self.in_input(matched.clone());
-            if self.options.honor_allow_comments
-                && input_line.ask(self.input, &in_input, 0, |line| {
-                    Ok(memmem::find(line, ALLOW_COMMENT).is_some())
-                })?
-            {
+            if self.has_allow_comment(&in_input, &mut input_line)? {
                 continue;
             }
             // gitleaks reads the groups from the match alone, without the text
@@ -650,9 +754,10 @@ impl Search<'_> {
     /// Drops what a generic rule found when what a specific rule found on the same line
     /// covers it. A rule of this crate drops only what its own generic rules found, so
     /// that the origins of a value stay complete. In a rule file the id of a rule has no
-    /// such meaning.
+    /// such meaning, and the rules for values nearby take no part.
     fn drop_generic(&self, hits: &mut Vec<Hit>, line: impl Fn(usize) -> usize) {
-        let rule = |hit: &Hit| hit.rule.map(|index| &self.filter.rules[index]);
+        let rule =
+            |hit: &Hit| hit.rule.map(|index| &self.filter.rules[index]).filter(|rule| !rule.nearby);
         let is_generic = |rule: &Rule| {
             rule.origin != Origin::RuleFile && rule.id.to_lowercase().contains("generic")
         };

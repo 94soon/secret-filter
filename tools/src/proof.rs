@@ -19,7 +19,7 @@ const NO_VALUE: [&str; 1] = ["pkcs12-file"];
 const PART_OF_SECRET: usize = 12;
 
 fn find(filter: &Filter, fake: &Fake, text: &[u8]) -> std::result::Result<Vec<Found>, String> {
-    let options = FindOptions { path: fake.path.as_deref(), ..Default::default() };
+    let options = FindOptions { path: fake.path.as_deref(), nearby: true, ..Default::default() };
     let mut found = filter.find(text, &options).map_err(|e| e.to_string())?;
     found.retain(|item| item.rule == fake.name);
     Ok(found)

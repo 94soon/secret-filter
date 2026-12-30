@@ -10,6 +10,8 @@ The section of a version becomes the text of its release.
 ### Improved
 
 - A finding says whose key it is: `Found::vendor`, and `vendor` in TypeScript.
+- `FindOptions::nearby` looks further around the name of a secret: in the lines below it,
+  behind other words, in brackets and in the headers of a request. It is off by default.
 - Three more rules for keys. `vendor-prefix` takes a token with the prefix of a known
   vendor that is shorter than usual, `vendor-length` one that stands behind an
   underscore, and `web-token` a JSON Web Token with any payload.

@@ -27,6 +27,7 @@ struct Options {
     path: Option<String>,
     literals: Vec<String>,
     honor_allow_comments: bool,
+    nearby: bool,
     time_limit_ms: Option<u32>,
 }
 
@@ -250,6 +251,7 @@ fn with_options<T>(json: &[u8], run: impl FnOnce(&FindOptions) -> T) -> T {
         path: given.path.as_deref(),
         literals: &literals,
         honor_allow_comments: given.honor_allow_comments,
+        nearby: given.nearby,
         ..Default::default()
     };
     if let Some(limit) = given.time_limit_ms {

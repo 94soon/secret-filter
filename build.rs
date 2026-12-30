@@ -26,6 +26,7 @@ use config::{Allowlist, Class, Origin, Rule, Rules, Str};
 const GITLEAKS_RULES: &str = "rules/gitleaks.toml";
 const CLASSES: &str = "rules/classes.toml";
 const OWN_RULES: &str = "rules/own.toml";
+const NEARBY_RULES: &str = "rules/nearby.toml";
 const PATTERNS: &str = "rules/patterns.toml";
 const VENDORS: &str = "rules/vendors.toml";
 
@@ -50,7 +51,8 @@ struct Vendors {
 
 fn main() {
     let modules = ["build.rs", "rules/fill.rs", "src/config.rs", "src/syntax.rs", "src/words.rs"];
-    for path in modules.into_iter().chain([GITLEAKS_RULES, CLASSES, OWN_RULES, PATTERNS, VENDORS]) {
+    let rule_files = [GITLEAKS_RULES, CLASSES, OWN_RULES, NEARBY_RULES, PATTERNS, VENDORS];
+    for path in modules.into_iter().chain(rule_files) {
         println!("cargo::rerun-if-changed={path}");
     }
 
@@ -58,6 +60,11 @@ fn main() {
     rules.extend(&read(GITLEAKS_RULES), Origin::Gitleaks).unwrap();
     classify(&mut rules.rules, &toml::from_str(&read(CLASSES)).unwrap());
     rules.extend(&fill::fill(&read(OWN_RULES)), Origin::SecretFilter).unwrap();
+    let others = rules.rules.len();
+    rules.extend(&fill::fill(&read(NEARBY_RULES)), Origin::SecretFilter).unwrap();
+    for rule in &mut rules.rules[others..] {
+        rule.nearby = true;
+    }
     let vendors: Vendors = toml::from_str(&read(VENDORS)).unwrap();
     name_vendors(&mut rules.rules, &vendors);
     check_patterns(&rules);
@@ -134,7 +141,7 @@ fn rule(rule: &Rule) -> String {
     format!(
         "Rule {{ id: {}, description: {}, class: Class::{:?}, origin: Origin::{:?}, vendor: {}, regex: {}, \
          path: {}, entropy: {:?}, secret_group: {}, whole_match: {}, keywords: {}, allowlists: Cow::Borrowed({}), required: Cow::Borrowed(&[]), \
-         skip_report: {} }},\n",
+         skip_report: {}, nearby: {} }},\n",
         string(&rule.id),
         string(&rule.description),
         rule.class,
@@ -148,6 +155,7 @@ fn rule(rule: &Rule) -> String {
         strings(&rule.keywords),
         allowlists(&rule.allowlists),
         rule.skip_report,
+        rule.nearby,
     )
 }
 

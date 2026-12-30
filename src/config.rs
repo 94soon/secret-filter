@@ -97,6 +97,9 @@ pub(crate) struct Rule {
     pub required: List<Required>,
     /// Whether the rule only serves the `required` lists of other rules.
     pub skip_report: bool,
+    /// Whether the rule is one of `rules/nearby.toml`, which search only when the caller
+    /// asks for them.
+    pub nearby: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -484,6 +487,7 @@ impl Rule {
                 })
                 .collect(),
             skip_report: file.skip_report,
+            nearby: false,
             id: id.into(),
         })
     }
@@ -501,6 +505,8 @@ impl Rule {
         // Another pattern or group says itself where the secret is.
         self.whole_match &=
             (new.regex.is_none() || new.regex == self.regex) && new.secret_group == 0;
+        // With a pattern of its own it is the rule of the caller, who expects it to search.
+        self.nearby &= new.regex.is_none();
         self.regex = new.regex.or(self.regex.take());
         self.path = new.path.or(self.path.take());
         self.keywords.to_mut().extend(new.keywords.into_owned());

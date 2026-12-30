@@ -103,6 +103,23 @@ text sets `useDefault`. `Filter::excludes_path` tells whether a file or a folder
 is excluded as a whole, for a program that walks through folders. In TypeScript
 these are `new Filter([base, user])` and `filter.excludesPath(path)`.
 
+## Options for text that people read
+
+These options are off unless the caller sets them.
+
+`nearby` looks further around the name of a secret: in the lines below it, behind other
+words, in brackets and in the headers of a request. It finds more secrets, and more
+values that are none. Use it for text that is masked, and leave it off where a finding
+stops somebody's work.
+
+```rust
+let options = FindOptions { nearby: true, ..Default::default() };
+let found = filter.find("password:\n  hunter2-staging", &options)?;
+```
+
+The rules behind it are in [`rules/nearby.toml`](rules/nearby.toml). A configuration
+can remove one of them with `extend.disabledRules`, like every built-in rule.
+
 ## Known values
 
 The rules find a password by its shape or by the name in front of it. A program that

@@ -9,8 +9,15 @@
 5 cases/exclusions.toml assigned-value: the same places
 5 cases/exclusions.toml generic-named-value: the same places
 3 cases/none/code.toml assigned-value: names of variables in code, behind a quote of TOML
+1 fake/shapes.toml assigned-value: the mark for the place of a fake, in brackets
+1 fake/shapes.toml generic-named-value: the mark for the place of a fake, in quotes
 12 rules/own.toml assigned-value: words that the pattern itself lists between bars, and names in comments
+1 rules/patterns.toml generic-named-value: the pattern of words behind a name in a list
+1 rules/vendors.toml generic-nearby-value: the prefix of a vendor, with none of its key
+2 src/behind_names.rs generic-named-value: words that a pattern lists, and a call in code
 1 src/find.rs assigned-value: the name of a variable in the code that computes a range
 1 src/search.rs assigned-value: a quote that a test opens and does not close
 4 tests/filter.rs assigned-value: the code between two strings, the first of which ends with a name
+10 tests/nearby.rs assigned-value: marks for the place of a fake, and words that are left
+17 tests/nearby.rs generic-named-value: the same places
 1 tools/src/proof.rs generic-named-value: the type of a constant

@@ -23,3 +23,31 @@ code_word = '(?:{{word}}|[A-Z]?[a-z]{2,15}(?:[A-Z][a-z]{1,15}){1,6})'
 code_name = '[A-Za-z_$][0-9A-Za-z_$]*'
 code_path = '{{code_name}}(?:\??\.{{code_name}})*(?:\((?:{{code_name}}(?:\.{{code_name}})*)?\))?'
 reference = '(?:\$\{(?:{{code_path}}\}|await$)|\{\{ ?{{code_path}} ?\}\}|\${{code_name}}|<[A-Za-z][A-Za-z _-]{0,30}>)[^0-9A-Za-z]*'
+
+# What an address with no user looks like behind other marks.
+address = '^[^0-9A-Za-z]*[a-z][a-z0-9+.-]{0,31}://[^@]*$'
+
+# The query of an address, whose fields assigned-value reads one by one.
+query = '^[\w-]+=[^&=]*(?:&[\w.-]+=[^&=]*)+$'
+
+# A setting of its own: `NEXT_NAME=value`, `next_name:`.
+setting = '^(?:[A-Z][0-9A-Z_]*|[a-z][0-9a-z_.-]*)(?::$|=[^=])'
+
+# What a document puts around a name and its colon, and before a value: a quote, bold,
+# code, the edge of a table's cell, or a marker in brackets.
+name_end = '''["'`*_)\]]{0,4}[ \t]*[:=]'''
+value_start = '''(?:\*\*)?[ \t]*(?:\|[ \t]*)?(?:\[[^\]\n]{1,40}\][ \t]*)?(?:\*\*)?\\*["'`]{0,3}'''
+
+# The name of a secret, with what can stand before and behind its word.
+name = '[\w.-]*{{secret_word}}(?:[_-][a-z0-9]+)*'
+
+# The way from there to a word in the same line or the two below it.
+lines_between = '[^\n]{0,160}?(?:\n[^\n]{0,80}?){0,2}(?:^|[^\w@#$%^&*!+/.=-])'
+
+# A word that looks like a value: letters and digits, a mark inside or at an end, capitals
+# in turns, or a long number.
+mixed_word = '((?:[\w@#$%^&*!+./=-]*(?:[a-z][\w@#$%^&*!+.=-]*[0-9]|[0-9][\w@#$%^&*!+.=-]*[a-z]|[a-z0-9][@#$%^&*!][a-z0-9])[\w@#$%^&*!+/=-]*)|[a-z]{3,}[@#$%^*]+|[@#$%^*]+[a-z]{3,}|(?-i:[A-Za-z]*(?:[a-z][A-Z]{2}|[a-z][A-Z][a-z][A-Z])[A-Za-z]*)|#[0-9]{7,}|[0-9](?:\.?[0-9]){3,})(?:[^\w@#$%^&*+/-]|$)'
+
+# The consonants between the vowels of an English word: one, or some that stand together.
+consonants = '(?:b(?:[dhjlmpqrst]|cl|gr|str)|c(?:[chklrst]|gr|hn|kgr|kl|kp|ks|kst|kt|kw|tl|tr|ts)|d(?:[bdgjlmnrsvw]|dl|dr)|f(?:[flrst]|tw)|g(?:[ghlmnrs]|gl|gr|hl|ht|htl|nm)|k[bfmns]|l(?:[cdfghklnprstv]|dl|dr|ds|gr|lb|ls|pf|ph|th|thz|ts)|m(?:[bdmps]|ns|pl|pr|pt|pts)|n(?:[bcdfghjklmnrstvw]|ch|chr|cl|cr|ct|dl|dp|dr|ds|gl|gr|gs|gth|kn|sf|sh|sl|sp|st|str|th|tl|tm|tr|ts|tt)|p(?:[cdhlmprst]|gr|hs|pl|pr|str|ts)|r(?:[bcdfghklmnprstvw]|ch|dc|dl|dpr|ds|dw|kd|kfl|kl|ks|lp|ms|ns|ph|pr|sc|sh|st|tc|th|tm|tpr|ts|wr)|s(?:[chklmnprstw]|ch|cr|hb|pl|sf|sl|sw|tgr|tl|tn|tr|ts)|t(?:[bcfhlprstw]|ch|hm|hr|tl|tr)|w(?:[hlnrs]|nl|nw)|x(?:[chmpt]|cl|pl|pr|tr|ts)|[b-df-hj-np-tv-z])'
+sounds_like_a_word = '(?:{{consonants}}?(?:[aeiouy]{1,3}{{consonants}})*[aeiouy]{1,3}{{consonants}}?)'

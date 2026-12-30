@@ -91,6 +91,14 @@ export interface FindOptions {
   /** Whether a `gitleaks:allow` comment hides what rules find on its line. */
   honorAllowComments?: boolean;
   /**
+   * Whether to look further around the name of a secret: in the lines below it, behind
+   * other words, in brackets and in the headers of a request.
+   *
+   * This finds more secrets, and more values that are none. It suits text that is
+   * masked. Leave it off where a finding stops somebody's work.
+   */
+  nearby?: boolean;
+  /**
    * How long the search may take, in milliseconds. The default is 10,000. A call
    * ends within about 0.4 seconds after this limit. Rules that need much of it show
    * in {@link Filter.timeRules}.
@@ -407,9 +415,9 @@ export class Filter {
   }
 
   private writeOptions(wasm: Wasm, options: FindOptions): [at: number, len: number] {
-    const { path, literals, honorAllowComments, timeLimitMs } = options;
+    const { path, literals, honorAllowComments, nearby, timeLimitMs } = options;
     const limit = timeLimitMs === undefined ? undefined : Math.min(Math.max(Math.round(timeLimitMs), 0), 0xffffffff);
-    return this.write(wasm, toJson({ path,literals, honorAllowComments, timeLimitMs: limit }));
+    return this.write(wasm, toJson({ path, literals, honorAllowComments, nearby, timeLimitMs: limit }));
   }
 
   private result(wasm: Wasm, ok: number): string {

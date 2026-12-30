@@ -70,6 +70,7 @@ pub(crate) struct Rule {
     pub allowlists: Vec<Allowlist>,
     pub required: Vec<Required>,
     pub skip_report: bool,
+    pub nearby: bool,
     has_keywords: bool,
 }
 
@@ -389,6 +390,7 @@ impl Filter {
                     })
                     .collect(),
                 skip_report: rule.skip_report,
+                nearby: rule.nearby,
                 // The search for keywords ignores the case of ASCII letters only.
                 // A rule with other letters is tried on every text.
                 has_keywords: !rule.keywords.is_empty()

@@ -218,6 +218,7 @@ impl<'t> Reader {
             allowlists: Cow::default(),
             required: Cow::default(),
             skip_report: false,
+            nearby: false,
         };
         let mut groups = None;
         for (key, value) in table {

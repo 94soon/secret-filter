@@ -49,7 +49,8 @@ struct Classes {
 
 static RULES: LazyLock<Rules> = LazyLock::new(|| {
     let mut rules = Rules::default();
-    for file in [include_str!("../../rules/gitleaks.toml"), &own_rules()] {
+    let nearby = fill::fill(include_str!("../../rules/nearby.toml"));
+    for file in [include_str!("../../rules/gitleaks.toml"), &own_rules(), &nearby] {
         // The origin makes no difference to a fake.
         rules.extend(file, Origin::SecretFilter).expect("build.rs reads the same files");
     }
@@ -124,7 +125,9 @@ fn maker(name: &str) -> Option<&'static Maker> {
         LazyLock::new(|| rules().chain(shapes()).map(|name| (name, OnceLock::new())).collect());
 
     Some(MAKERS.get(name)?.get_or_init(|| {
-        let rule = RULES.rules.iter().find(|rule| rule.id == name);
+        // The pattern of these two is for the name alone, so it cannot judge a value.
+        let has_value = !["value-after-name", "value-after-longer-name"].contains(&name);
+        let rule = RULES.rules.iter().find(|rule| has_value && rule.id == name);
         Maker::new(SHAPES.get(name), rule, &RULES.allowlists)
     }))
 }
