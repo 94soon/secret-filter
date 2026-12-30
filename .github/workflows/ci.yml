@@ -15,7 +15,7 @@ jobs:
   # The required check. It passes when all of these passed.
   ci:
     name: CI
-    needs: [test, oldest-rust, compare, fuzz]
+    needs: [test, oldest-rust, compare, fuzz, agent-guard]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -24,7 +24,7 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           echo "$RESULTS"
-          [ "$RESULTS" = "success success success success" ]
+          [ "$RESULTS" = "success success success success success" ]
 
   # GitHub does not count the checks of a started run for a pull request, but it
   # counts a status of the same name.
@@ -178,6 +178,35 @@ jobs:
           cargo run --release --locked -p secret-filter-tools -- unpack cases "$RUNNER_TEMP/cases"
           cargo fuzz run -s none find fuzz/corpus/find "$RUNNER_TEMP/cases" -- -max_total_time=60 -max_len=4096
           cargo fuzz run -s none config fuzz/corpus/config rules -- -max_total_time=60 -max_len=20000
+
+  # Runs the code of another repository: no secret and no right to write in here.
+  agent-guard:
+    name: agent-guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the newest release of agent-guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The crate guard is there since version 4. The newest release comes first.
+          tag=$(gh release list --repo 94soon/agent-guard --exclude-drafts --limit 100 --json tagName \
+            --jq 'map(.tagName | select(test("^v([4-9]|[1-9][0-9]+)[.]")))[0] // empty') || true
+          if [ -z "$tag" ] || ! git -c advice.detachedHead=false clone --depth 1 --branch "$tag" \
+            https://github.com/94soon/agent-guard "$RUNNER_TEMP/agent-guard"; then
+            echo "::error::agent-guard was not tested: its release ${tag:-list} is not available"
+            exit 1
+          fi
+      - run: rustup toolchain install
+      - name: Run its tests with this secret-filter
+        run: |
+          set -o pipefail
+          sh scripts/agent-guard-tests.sh "$RUNNER_TEMP/agent-guard" | tee -a "$GITHUB_STEP_SUMMARY"
 
   time:
     name: Time
