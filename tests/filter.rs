@@ -343,7 +343,8 @@ fn only_values_behind_a_name_go_on_behind_an_ampersand() {
 #[test]
 fn a_word_with_an_ampersand_hides_no_other_value() {
     let password = fake("password", seed());
-    // P and T stand for names, V for the value.
+    let passphrase = fake("passphrase", seed());
+    // P and T stand for names, V for the value, W for one of several words.
     for form in [
         "P=&T = V",
         "P=&T =V",
@@ -356,6 +357,11 @@ fn a_word_with_an_ampersand_hides_no_other_value() {
         "P=(V) a&1",
         "P=<V>a&1",
         "P=(T = V) a&1",
+        // The quotes close before the word.
+        "P=\"${NAME}\" a&2T = V",
+        "P=\"<name>\" a&1T = V",
+        // The first match has nothing to decode, only what follows it.
+        "P=&T = %22W%22",
         // Several names in a row, the last one glued to another word.
         "P: T: app:T: V",
         "P: T: app:T:\"V\"",
@@ -363,11 +369,12 @@ fn a_word_with_an_ampersand_hides_no_other_value() {
         "\"P\":\"T\":app:T:\"V\"",
     ] {
         let form = form.replace('P', "password").replace('T', "token");
-        let start = form.find('V').unwrap();
-        let end = start + password.value().len();
-        let found = find(&form.replace('V', password.value()), &FindOptions::default());
+        let made = if form.contains('W') { &passphrase } else { &password };
+        let start = form.find(['V', 'W']).unwrap();
+        let end = start + made.value().len();
+        let found = find(&form.replace(['V', 'W'], made.value()), &FindOptions::default());
         let whole = |item: &Found| item.start <= start && end <= item.end;
-        assert!(found.iter().any(whole), "{password:?} in {form:?}: {found:?}");
+        assert!(found.iter().any(whole), "{made:?} in {form:?}: {found:?}");
     }
 }
 
