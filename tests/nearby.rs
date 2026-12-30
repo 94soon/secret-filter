@@ -62,6 +62,8 @@ fn a_web_token_is_found_with_any_payload_and_without_its_signature() {
         format!("eyJ{short}.{short}.{short}"),
         format!("ey{long}.ey{long}.{short}=="),
         format!(r"ey{long}.ey{long}/\.{short}"),
+        // The signature in the other alphabet of Base64.
+        format!("eyJ{short}.{short}.{short}/{short}+{short}="),
     ] {
         assert_finds("web-token", Class::Key, "E_VALUE", &token);
     }

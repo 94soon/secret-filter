@@ -59,7 +59,7 @@ keywords = ["bearer"]
 id = "web-token"
 class = "key"
 description = "JSON Web Token with any payload, also without its signature"
-regex = '''{{start}}(eyJ[0-9A-Za-z_-]{8,}\.[0-9A-Za-z_-]{8,}\.[0-9A-Za-z_-]*|ey[0-9A-Za-z]{17,}\.ey[0-9A-Za-z/\\_-]{17,}\.[0-9A-Za-z/\\_-]*=*)'''
+regex = '''{{start}}(eyJ[0-9A-Za-z_-]{8,}\.[0-9A-Za-z_-]{8,}\.[0-9A-Za-z/+=_-]*|ey[0-9A-Za-z]{17,}\.ey[0-9A-Za-z/\\_-]{17,}\.[0-9A-Za-z/\\_-]*=*)'''
 keywords = ["ey"]
 
 # ---- Assigned: a secret name or a header, and its value ----
