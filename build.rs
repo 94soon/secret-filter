@@ -26,6 +26,7 @@ use config::{Allowlist, Class, Origin, Rule, Rules, Str};
 const GITLEAKS_RULES: &str = "rules/gitleaks.toml";
 const CLASSES: &str = "rules/classes.toml";
 const OWN_RULES: &str = "rules/own.toml";
+const PATTERNS: &str = "rules/patterns.toml";
 const VENDORS: &str = "rules/vendors.toml";
 
 #[derive(Deserialize)]
@@ -49,7 +50,7 @@ struct Vendors {
 
 fn main() {
     let modules = ["build.rs", "rules/fill.rs", "src/config.rs", "src/syntax.rs", "src/words.rs"];
-    for path in modules.into_iter().chain([GITLEAKS_RULES, CLASSES, OWN_RULES, VENDORS]) {
+    for path in modules.into_iter().chain([GITLEAKS_RULES, CLASSES, OWN_RULES, PATTERNS, VENDORS]) {
         println!("cargo::rerun-if-changed={path}");
     }
 

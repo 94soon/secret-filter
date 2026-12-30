@@ -1,10 +1,10 @@
 # Rules of secret-filter, in the format of gitleaks plus `class`.
 #
-# `{{secret_word}}`, `{{qualifiers}}` and `{{keywords}}` stand for the words in
-# src/words.rs. `secret-filter-tools rules` prints this file with the words in place.
-# gitleaks can load that: it ignores `class`. The comparison in CI relies on it, so
-# patterns are written in the syntax of Go, without lookaround. Parts of this file come
-# from the configuration of agent-guard.
+# A name in double braces, such as `{{secret_word}}`, stands for the words in
+# src/words.rs or for a pattern in patterns.toml. `secret-filter-tools rules` prints this
+# file with all of them in place. gitleaks can load that: it ignores `class`. The
+# comparison in CI relies on it, so patterns are written in the syntax of Go, without
+# lookaround. Parts of this file come from the configurations of agent-guard and Werft.
 title = "secret-filter"
 
 [extend]
@@ -142,6 +142,35 @@ keywords = ["://"]
     # The public key in the address that a program sends its errors to: https://<key>@o1.ingest.sentry.io/2
     '''^[0-9a-f]{32}$''',
   ]
+
+# The rules from here to the next heading take a key also when it is shorter than the ones
+# above say, glued to an underscore, or cut off.
+[[rules]]
+id = "vendor-prefix"
+class = "key"
+description = "Token with the prefix of a known vendor"
+regex = '''{{start}}(gh[opusr]_[0-9A-Za-z_]{16,}|github_pat_[0-9A-Za-z_]{20,}|x(?:ox[abeoprs]|app)-[0-9A-Za-z-]{10,}|sk-[0-9A-Za-z_-]{16,}|[rs]k_(?:live|test)_[0-9A-Za-z]{10,})'''
+keywords = ["ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "xoxa-", "xoxb-", "xoxe-", "xoxo-", "xoxp-", "xoxr-", "xoxs-", "xapp-", "sk-", "k_live_", "k_test_"]
+
+  # A placeholder: a prefix, and nothing but `x` behind it.
+  [[rules.allowlists]]
+  regexes = ['''[_-](?:x{10,}|X{10,})$''']
+
+[[rules]]
+id = "vendor-length"
+class = "key"
+description = "Token with the prefix and the length of a known vendor, behind any mark"
+regex = '''{{start}}((?:A3T[0-9A-Z]|A[BKS]IA|ACCA)[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|npm_[0-9A-Za-z]{36}){{end}}'''
+keywords = ["a3t", "akia", "asia", "abia", "acca", "aiza", "npm_"]
+
+# Text in base64url starts with `ey` when it is JSON. With no `J` behind it the second
+# part has to start so as well.
+[[rules]]
+id = "web-token"
+class = "key"
+description = "JSON Web Token with any payload, also without its signature"
+regex = '''{{start}}(eyJ[0-9A-Za-z_-]{8,}\.[0-9A-Za-z_-]{8,}\.[0-9A-Za-z_-]*|ey[0-9A-Za-z]{17,}\.ey[0-9A-Za-z/\\_-]{17,}\.[0-9A-Za-z/\\_-]*=*)'''
+keywords = ["ey"]
 
 # ---- Assigned: a secret name, and its value right behind it ----
 

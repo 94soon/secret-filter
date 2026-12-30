@@ -33,8 +33,11 @@ none = [
   "url-login",
   "url-login-with-at",
   "url-token",
+  "vendor-length",
+  "vendor-prefix",
   "vendor-token",
   "vendor-token-in-name",
+  "web-token",
 ]
 
 [vendors]

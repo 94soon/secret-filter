@@ -10,6 +10,9 @@ The section of a version becomes the text of its release.
 ### Improved
 
 - A finding says whose key it is: `Found::vendor`, and `vendor` in TypeScript.
+- Three more rules for keys. `vendor-prefix` takes a token with the prefix of a known
+  vendor that is shorter than usual, `vendor-length` one that stands behind an
+  underscore, and `web-token` a JSON Web Token with any payload.
 
 ## 0.10.0
 

@@ -211,6 +211,59 @@ fn a_prefix_names_the_vendor_of_a_key_or_a_literal_only() {
 }
 
 #[test]
+fn a_key_of_a_vendor_is_found_when_it_is_short_and_behind_an_underscore() {
+    let random = fake("long-token", seed());
+    let random = random.value();
+    let access = fake("aws-access-token", seed());
+    let access = &access.value()[4..];
+    let mut keys = Vec::new();
+    for (prefixes, len) in [
+        (&["ghp_", "gho_", "ghu_", "ghs_", "ghr_", "sk-"][..], 16),
+        (&["github_pat_"], 20),
+        (&["xoxa-", "xoxb-", "xoxe-", "xoxo-", "xoxp-", "xoxr-", "xoxs-", "xapp-"], 10),
+        (&["rk_live_", "rk_test_", "sk_live_", "sk_test_"], 10),
+    ] {
+        for prefix in prefixes {
+            keys.push(("vendor-prefix", format!("{prefix}{}", &random[..len])));
+        }
+    }
+    for prefix in ["A3TX", "AKIA", "ASIA", "ABIA", "ACCA"] {
+        keys.push(("vendor-length", format!("{prefix}{access}")));
+    }
+    for name in ["gcp-api-key", "npm-access-token"] {
+        keys.push(("vendor-length", fake(name, seed()).value().to_owned()));
+    }
+    for (rule, key) in keys {
+        let place = |text: &str| {
+            let found = find(text, &FindOptions::default());
+            let item = found.iter().find(|item| item.rule == rule)?;
+            Some((item.class, item.start, item.end))
+        };
+        for before in ["", "E_", "값"] {
+            let expected = Some((Class::Key, before.len(), before.len() + key.len()));
+            assert_eq!(place(&format!("{before}{key} ")), expected, "{before}{}", &key[..5]);
+        }
+        assert_eq!(place(&format!("a{key}")), None, "{}", &key[..5]);
+    }
+}
+
+#[test]
+fn a_web_token_is_found_with_any_payload_and_without_its_signature() {
+    let random = fake("long-token", seed());
+    let (long, short) = (&random.value()[..17], &random.value()[..8]);
+    for text in [
+        format!("E_eyJ{short}.{short}."),
+        format!("E_eyJ{short}.{short}.{short}"),
+        format!("E_ey{long}.ey{long}.{short}=="),
+        format!(r"E_ey{long}.ey{long}/\.{short}"),
+    ] {
+        let found = find(&text, &FindOptions::default());
+        let item = found.iter().find(|item| item.rule == "web-token").unwrap();
+        assert_eq!((item.class, item.start, item.end), (Class::Key, 2, text.len()));
+    }
+}
+
+#[test]
 fn a_configuration_whose_copies_need_too_much_memory_is_refused() {
     let rule = |id: &str| format!("[[rules]]\nid = '{id}'\nregex = 'a'\n");
     let targets = |count: usize| {

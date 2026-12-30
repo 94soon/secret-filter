@@ -1,0 +1,25 @@
+# Patterns that several rules share. `{{name}}` stands for one of them in the rule files
+# and here. The words for secrets have such names too, see fill.rs.
+
+# A place where a value or a name can start and end. `\b` is not that: `_` is a word
+# character, so it sees no edge in `E_<value>`.
+start = '(?:^|[^0-9A-Za-z])'
+end = '(?:[^0-9A-Za-z]|$)'
+
+# ASCII without spaces, quotes and what stands around a value.
+value_character = '[!#-&(-;=?-\[\]-_a-~]'
+
+# Words and what joins them: `the.session-token`, `Set by the server.`
+word = '(?:[A-Z]?[a-z]{1,15}|[A-Z]{1,15})'
+words = '{{word}}(?:[^0-9A-Za-z]+{{word}})*[^0-9A-Za-z]*'
+
+# Also `clientSecretOf`. Few random characters read as such syllables.
+code_word = '(?:{{word}}|[A-Z]?[a-z]{2,15}(?:[A-Z][a-z]{1,15}){1,6})'
+
+# Where a value goes, as code and templates write it: `${input.token}`, `{{ token }}`,
+# `$TOKEN`, `<your-token>`. The reference has to be all there is, so that no value hides
+# behind one, nor as the default of one (`${TOKEN:-value}`). `${await` is one that goes on
+# after a space.
+code_name = '[A-Za-z_$][0-9A-Za-z_$]*'
+code_path = '{{code_name}}(?:\??\.{{code_name}})*(?:\((?:{{code_name}}(?:\.{{code_name}})*)?\))?'
+reference = '(?:\$\{(?:{{code_path}}\}|await$)|\{\{ ?{{code_path}} ?\}\}|\${{code_name}}|<[A-Za-z][A-Za-z _-]{0,30}>)[^0-9A-Za-z]*'

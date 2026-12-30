@@ -59,15 +59,15 @@ rules = { key = ["url-token"], guess = ["generic-named-value", "generic-nearby-v
 
 [[case]]
 text = "키는 «sk-{{ fake long-token }}»를 씁니다"
-rules = { key = ["sk-token"] }
+rules = { key = ["sk-token", "vendor-prefix"] }
 
 [[case]]
 text = "키는 «sk_live_{{ fake long-token }}»를 씁니다"
-rules = { key = ["vendor-token"] }
+rules = { key = ["vendor-prefix", "vendor-token"] }
 
 [[case]]
 text = "backup_{{ fake short-openai-key }}."
-rules = { key = ["vendor-token-in-name"] }
+rules = { key = ["vendor-prefix", "vendor-token-in-name"] }
 
 [[case]]
 text = "log: -----BEGIN PRIVATE KEY-----\n«{{ fake long-token }}{{ fake long-token }}\n{{ fake long-token }}»..."
