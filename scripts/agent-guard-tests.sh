@@ -34,7 +34,9 @@ cargo test -p guard --no-run "$@" >&2 || not_tested "it does not build with this
 passes=yes
 cargo test -p guard --no-fail-fast "$@" > "$work/log" 2>&1 || passes=no
 # Only these lines: what a failed test prints can hold a value that looks secret.
-grep -E '^ +(Running|Doc-tests) |^test result: |^Set FAKE_SEED=[0-9]+ |^thread .* panicked at [^ ]+:$' "$work/log" >&2 || true
+# Each failed test repeats the seed.
+grep -E '^ +(Running|Doc-tests) |^test result: |^Set FAKE_SEED=[0-9]+ |^thread .* panicked at [^ ]+:$' "$work/log" |
+  awk '!seen[$0]++' >&2
 sed -n 's/^test \(.*\) \.\.\. FAILED$/\1/p' "$work/log" | sort > "$work/broken"
 
 # A program that crashed has no result, and the tests it did not reach have no name.
