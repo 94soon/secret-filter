@@ -6,8 +6,9 @@
 start = '(?:^|[^0-9A-Za-z])'
 end = '(?:[^0-9A-Za-z]|$)'
 
-# ASCII without spaces, quotes and what stands around a value.
-value_character = '[!#-&(-;=?-\[\]-_a-~]'
+# ASCII without spaces, quotes and what stands around a value. A `^` is more often part of
+# a version (`^4.0.0`) or a pattern (`[^&]`) than of a value.
+value_character = '[!#-&(-;=?-\[\]_a-~]'
 
 # Words and what joins them: `the.session-token`, `Set by the server.`
 word = '(?:[A-Z]?[a-z]{1,15}|[A-Z]{1,15})'
@@ -42,7 +43,7 @@ value_start = '''(?:\*\*)?[ \t]*(?:\|[ \t]*)?(?:\[[^\]\n]{1,40}\][ \t]*)?(?:\*\*
 name = '[\w.-]*{{secret_word}}(?:[_-][a-z0-9]+)*'
 
 # The way from there to a word in the same line or the two below it.
-lines_between = '[^\n]{0,160}?(?:\n[^\n]{0,80}?){0,2}(?:^|[^\w@#$%^&*!+/.=-])'
+lines_between = '[^\n]{0,160}?(?:\n[^\n]{0,80}?){0,2}[^\w@#$%^&*!+/.=-]'
 
 # A word that looks like a value: letters and digits, a mark inside or at an end, capitals
 # in turns, or a long number.

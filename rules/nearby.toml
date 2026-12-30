@@ -108,10 +108,6 @@ description = "Value of Authorization or Cookie, anywhere on a line"
 regex = '''(?i)(?:authorization|cookie){{name_end}}{{value_start}}((?:(?:basic|digest|token|negotiate|apikey)[ \t]+)?(?:[\w-]+="[^"\n]*",?[ \t]*)*(?:[\w.-]+=[^\s;"'`]*;[ \t]*)*{{value_character}}{6,}(?:[ \t]+[\w.-]+=[^\s;"'`]+;?)*)'''
 keywords = ["authorization", "cookie"]
 
-  # What follows Bearer has rules of its own, which leave the word.
-  [[rules.allowlists]]
-  regexes = ['''^(?i:bearer)$''']
-
 [[rules]]
 id = "value-after-words"
 class = "assigned"
@@ -227,7 +223,7 @@ keywords = ["{{keywords}}"]
   [[rules.allowlists]]
   regexes = [
     '''^(?:\*+|#+|&+)$''',
-    '''(?i)^(?:back|for)wards?-[a-z]+$''',
+    '''(?i)^backwards-[a-z]+$''',
     # words with an exclamation mark
     '''(?i)^(?:again|careful|done|empty|gone|good|great|here|important|missing|needed|never|nice|only|required|thanks|there|this|unset|well|works?|wrong)!$''',
     # an ordinary word in brackets or quotes

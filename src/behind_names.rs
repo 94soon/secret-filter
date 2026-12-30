@@ -89,8 +89,7 @@ pub(crate) fn longer_name(text: &[u8], word: Range<usize>) -> Option<Name> {
         let next = || character(text, at + len).map(|(next, _)| next);
         match c {
             ':' | '：' | '=' => {
-                let before = &text[word.start.saturating_sub(20)..at];
-                let is_object = ENDS_WITH_OBJECT.is_match(before);
+                let is_object = ENDS_WITH_OBJECT.is_match(&text[word.start..at]);
                 let name = Name { end: at + len, is_token: starts_with_token };
                 return (!is_object).then_some(name);
             }

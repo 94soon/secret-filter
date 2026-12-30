@@ -244,6 +244,17 @@ fn a_key_of_a_vendor_is_found_when_it_is_short_and_behind_an_underscore() {
             assert_eq!(place(&format!("{before}{key} ")), expected, "{before}{}", &key[..5]);
         }
         assert_eq!(place(&format!("a{key}")), None, "{}", &key[..5]);
+        if rule == "vendor-length" {
+            assert_eq!(place(&format!("{key}0")), None, "{}", &key[..5]);
+        }
+    }
+    // Nothing but `x` behind the prefix is a placeholder.
+    let is_found = |text: &str| {
+        find(text, &FindOptions::default()).iter().any(|item| item.rule == "vendor-prefix")
+    };
+    for x in ["x", "X"] {
+        let placeholder = format!("xoxb-{}", x.repeat(10));
+        assert!(!is_found(&placeholder) && is_found(&format!("{placeholder}{}", &random[..3])));
     }
 }
 

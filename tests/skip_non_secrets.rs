@@ -73,6 +73,19 @@ fn a_sentence_behind_a_name_is_left_out() {
     assert_keeps("client_secret=should be rotated monthly");
 }
 
+/// Each shape of a word that can be the value of a name before it.
+#[test]
+fn a_word_that_looks_like_a_value_keeps_the_sentence() {
+    let sentence = "client secret: must be rotated";
+    let letters = value("word").repeat(2);
+    for word in [&letters[..16], "gHJ", "gHjK", "g7", "7g", "12345", "g!h"] {
+        assert_ne!(find_secrets(&format!("{sentence} with {word}")), [], "{word}");
+    }
+    for word in [&letters[..15], "GHJ", "gHj", "1234", "g!"] {
+        assert_skips(&format!("{sentence} with {word}"));
+    }
+}
+
 /// The name of a sentence can belong to a word further on in its line.
 #[test]
 fn the_values_in_a_sentence_are_found() {
@@ -109,6 +122,10 @@ fn a_path_behind_a_name_is_left_out() {
     }
     assert_skips_alone("api_token: /first/second/third");
     assert_skips_alone("api_token: `POST /v1/{id}/:user/tokens`");
+    assert_skips_alone("api_token: `POST /v1/api-tokens/user-names`");
+    assert_skips("private_key: ~/.ssh/id_ed25519");
+    assert_keeps("API_TOKEN=\"/first/second/third\"");
+    assert_keeps("API_TOKEN=\\\"/first/second/third\\\"");
     // It begins with no folder of a system, so it can be a password with slashes.
     assert_keeps("API_TOKEN=/first/second/third");
     // Words behind it can belong to a password.
@@ -205,6 +222,42 @@ fn what_nearby_adds_stays() {
     let options = FindOptions { nearby: true, skip_non_secrets: Some(""), ..Default::default() };
     let found = find("api_token: /first/second/third", &options);
     assert_eq!(found.iter().map(|item| &*item.rule).collect::<Vec<_>>(), ["named-value"]);
+}
+
+/// With a number in it, a path is left out only when its folders are words.
+#[test]
+fn a_path_with_mixed_letters_stays() {
+    for path in ["/run/Token-1/keys", "/run/kbdctl-1/keys", "\"/run/secrets/api-token\""] {
+        assert_skips(&format!("api_token: {path}"));
+    }
+    assert_skips("private_key: \"~/.ssh/id_ed25519\"");
+    for folder in ["xQZ-1", "QZx-1", "QxZa-1", "xQ-1", "a-1-xQ"] {
+        assert_keeps(&format!("api_token: /run/{folder}/keys"));
+    }
+}
+
+#[test]
+fn the_shape_of_a_commit_id_is_exact() {
+    let id = commit();
+    let long = id.repeat(2);
+    assert_skips(&format!("the token fix commit: {}.", &long[..64]));
+    assert_keeps(&format!("the token fix commit: {}.", &long[..63]));
+    assert_keeps(&format!("the token fix commit: g{id}."));
+    assert_keeps(&format!("the token fix commit: 12, token: {id}."));
+}
+
+/// Words that only contain those of a sentence or of a status.
+#[test]
+fn a_longer_word_begins_no_sentence() {
+    for word in ["willpower", "goodwill"] {
+        assert_keeps(&format!("client secret: {word} be rotated monthly"));
+    }
+    assert_keeps("terror: api_key: invalid");
+    assert_skips("error: api_key: Invalid");
+    assert_skips("error: api_key: invalid value given by the server");
+    assert_skips("error: api_key: invalid for an hour");
+    assert_skips("`setClientSecret`: 12A-3456의인수조건을 따른다.");
+    assert_skips("api_token: /run/secrets/api-token;\n");
 }
 
 /// The text of a `go.sum` with a checksum that a rule finds, and a token.

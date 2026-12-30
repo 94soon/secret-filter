@@ -1170,6 +1170,25 @@ mod tests {
         assert!(long < short + 30.0, "nested: {short} {long}");
     }
 
+    /// Each value goes on to the end of the line, as in `token:a&token:b&`.
+    #[test]
+    fn values_in_each_other_are_read_only_so_many_times() {
+        let read = |count: usize| {
+            let values: Vec<_> = (0..count).map(|number| 8 * number..8 * count).collect();
+            let readable = readable(values.iter());
+            values
+                .iter()
+                .zip(readable)
+                .filter(|(_, reads)| *reads)
+                .map(|(value, _)| value.len())
+                .sum()
+        };
+        let all = |count: usize| 8 * count * (count + 1) / 2;
+        assert_eq!(read(12), all(12));
+        let bytes: usize = read(4_000);
+        assert!(bytes < 8 * 4_000 * 20, "{bytes} of {}", all(4_000));
+    }
+
     /// Lines with a few values, each of them in several places.
     #[test]
     fn what_a_rule_finds_stays_covered() {

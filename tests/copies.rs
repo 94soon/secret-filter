@@ -95,12 +95,18 @@ fn a_value_of_words_is_found_only_where_it_is_no_part_of_a_name() {
         ("quietharbor", "quietharbors", "quietharbors"),
         // Too short and ordinary.
         ("quiet", "quiet", "quiet"),
+        ("harbors", "harbors", "harbors"),
+        ("harborer", "harborer", "*"),
+        ("harbor!", "harbor!", "harbor!"),
+        ("harbors!", "harbors!", "*"),
         ("ab7", "ab7", "ab7"),
         // With a digit it is no word.
         ("harbor7", "a xharbor7_", "a x*_"),
         ("oak7", "a oak7.", "a *."),
         ("oak7", "a -poak7", "a -p*"),
         ("oak7", "oak72 xoak7", "oak72 xoak7"),
+        ("oaks7", "xoaks7", "xoaks7"),
+        ("acorn7", "xacorn7", "x*"),
         ("quiet-harbor-7", "x-quiet-harbor-7x", "x-*x"),
     ] {
         assert_eq!(mask_copies(&[value], copies), expected);

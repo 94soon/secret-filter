@@ -300,6 +300,7 @@ impl<'t> Checksums<'t> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::clock;
 
     #[test]
     fn only_the_checksum_of_each_lock_file_counts() {
@@ -309,8 +310,12 @@ mod tests {
             ("a/go.sum", "example.com/a v1.0.0 SUM", format!("h1:{}=", base64(43))),
             ("package-lock.json", "  \"integrity\": \"SUM\",", format!("sha1-{}=", base64(27))),
             ("package-lock.json", "{\"integrity\":\"SUM\"}", format!("sha512-{}==", base64(86))),
+            ("package-lock.json", "\"integrity\":\"SUM\"", format!("sha256-{}=", base64(43))),
+            ("package-lock.json", "\"integrity\":\"SUM\"", format!("sha384-{}", base64(64))),
             ("yarn.lock", "  integrity SUM", format!("sha256-{}=", base64(43))),
             ("yarn.lock", "  integrity SUM\r", format!("sha384-{}", base64(64))),
+            ("yarn.lock", "  integrity SUM", format!("sha1-{}=", base64(27))),
+            ("yarn.lock", "  integrity SUM", format!("sha512-{}==", base64(86))),
             ("yarn.lock", "  checksum: 10c0/SUM", hex(128)),
             ("yarn.lock", "  checksum: SUM", hex(64)),
             ("Cargo.lock", "checksum = \"SUM\"", hex(64)),
@@ -327,7 +332,26 @@ mod tests {
             assert!(is_checksum(line, &sum), "{path}: {line}");
             assert!(!is_checksum(line, &format!("{sum}a")), "{path}: {line}");
             assert!(!is_checksum("token=SUM", &sum), "{path}");
+            if !line.contains('{') {
+                assert!(!is_checksum(&format!("x {line}"), &sum), "{path}: x {line}");
+            }
+            if !line.contains(['{', ':']) {
+                assert!(!is_checksum(&format!("{line} x"), &sum), "{path}: {line} x");
+            }
         }
         assert!(Checksums::of("a/go.sum.txt", b"").is_none());
+    }
+
+    #[test]
+    fn a_lock_file_of_one_line_is_read_once() {
+        let field = format!("\"integrity\":\"sha512-{}==\",", "a1".repeat(43));
+        let first = field.find("sha512").unwrap();
+        let text = field.repeat(1_000);
+        clock::WORK.set(0);
+        let mut checksums = Checksums::of("package-lock.json", text.as_bytes()).unwrap();
+        for at in (first..text.len()).step_by(field.len()) {
+            assert!(checksums.hold(&(at..at + field.len() - first - 2)));
+        }
+        assert_eq!(clock::WORK.get(), text.len());
     }
 }

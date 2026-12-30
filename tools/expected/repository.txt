@@ -19,7 +19,7 @@
 2 src/behind_names.rs generic-named-value: words that a pattern lists, and a call in code
 1 src/copies.rs assigned-value: code in a comment that shows why words are no value
 1 src/find.rs assigned-value: the name of a variable in the code that computes a range
-1 src/find.rs generic-named-value: letters in a comment that stand for values
+2 src/find.rs generic-named-value: letters in comments that stand for values
 1 src/non_secrets.rs generic-named-value: the parameter in an example of a function
 1 src/search.rs assigned-value: a quote that a test opens and does not close
 2 tests/copies.rs assigned-value: marks for the place of a fake
@@ -27,7 +27,15 @@
 4 tests/filter.rs assigned-value: the code between two strings, the first of which ends with a name
 10 tests/nearby.rs assigned-value: marks for the place of a fake, and words that are left
 17 tests/nearby.rs generic-named-value: the same places
-9 tests/skip_non_secrets.rs assigned-value: paths and words that are no secrets
-21 tests/skip_non_secrets.rs generic-named-value: the same places, and sentences
+1 tests/nearby_conditions.rs assigned-member: the path of a member in code
+28 tests/nearby_conditions.rs assigned-value: marks for the place of a fake, and words, versions and patterns that are left
+12 tests/nearby_conditions.rs generic-named-value: the same places
+1 tests/nearby_conditions.rs url-login: a mark for the place of a fake, in an address
+5 tests/nearby_shapes.rs assigned-value: marks for the place of a fake
+1 tests/nearby_shapes.rs generic-named-value: the same place
+1 tests/nearby_shapes.rs url-login: the same, in an address
+10 tests/skip_non_secrets.rs assigned-value: paths and words that are no secrets
+31 tests/skip_non_secrets.rs generic-named-value: the same places, and sentences
+1 tests/time.rs generic-named-value: a sentence with plain words behind a name
 1 tools/src/proof.rs generic-named-value: the type of a constant
 1 wasm/index.test.ts assigned-value: a path that is no secret
