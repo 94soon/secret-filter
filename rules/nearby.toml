@@ -139,6 +139,19 @@ entropy = 3.5
 
   [[rules.allowlists]]
   regexes = ['''^{{words}}$''']
+
+# Only names that mean nothing else. The words for `key` and `token` alone are common in
+# sentences.
+[[rules]]
+id = "value-after-korean-or-japanese-name"
+class = "assigned"
+description = "Random value right behind a Korean or Japanese name of a secret"
+regex = '''(?i)(?:비밀번호|패스워드|パスワード|api[ _-]?(?:키|キー)|액세스[ _-]?(?:토큰|키)|アクセス[ _・-]?(?:トークン|キー))["'`*]{0,3}[ \t]*[:：=][ \t]*["'`*]{0,3}({{value_character}}{12,})'''
+keywords = ["비밀번호", "패스워드", "パスワード", "api", "액세스", "アクセス"]
+
+  # fewer than three of these: capitals, small letters, digits and marks
+  [[rules.allowlists]]
+  regexes = ['''^(?:[A-Za-z]+|[A-Z0-9]+|[a-z0-9]+|[^A-Z0-9]+|[^a-z0-9]+|[^A-Za-z]+)$''']
 # An end of line, empty lines and the line that opens a block of code can stand between.
 [[rules]]
 id = "next-line-value"
@@ -306,7 +319,7 @@ keywords = ["{{keywords}}"]
 # also with a number at their end (`sha256-hashed`), what code is named and calls
 # (`hashToken(input.token)`), a date, an address.
 [[allowlists]]
-targetRules = ["inline-value", "inline-header", "value-after-words", "generic-described-value"]
+targetRules = ["inline-value", "inline-header", "value-after-words", "value-after-korean-or-japanese-name", "generic-described-value"]
 regexes = [
   '''^[^0-9A-Za-z]*{{code_word}}[^0-9A-Za-z]*$''',
   '''^[^0-9A-Za-z]*{{code_word}}[0-9]{0,4}(?:[^0-9A-Za-z]+(?:{{code_word}}[0-9]{0,4}|[0-9]))+[^0-9A-Za-z]*$''',

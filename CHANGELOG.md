@@ -14,6 +14,8 @@ The section of a version becomes the text of its release.
   behind other words, in brackets and in the headers of a request. It also takes a JSON
   Web Token with any payload. It is off by default.
 - `nearby` finds the value of a signature behind a name such as `WEBHOOK_SIGN`.
+- `nearby` finds a value right behind the Korean or Japanese name of a password, an API key
+  or an access token, such as `비밀번호:`.
 - `FindOptions::skip_non_secrets` leaves out sentences, paths and commit ids behind the
   name of a secret, and the checksums in a lock file. It is off by default.
 - `FindOptions::copies` finds each other place of a found value too, also where no name

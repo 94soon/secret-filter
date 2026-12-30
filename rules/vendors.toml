@@ -49,6 +49,7 @@ none = [
   "url-token",
   "url-user",
   "value-after-closed-name",
+  "value-after-korean-or-japanese-name",
   "value-after-longer-name",
   "value-after-name",
   "value-after-words",

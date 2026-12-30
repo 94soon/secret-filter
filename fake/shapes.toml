@@ -134,6 +134,9 @@ value = '[a-z][0-9][A-Za-z0-9]{10,13}'
 text = '`API_KEY=` is {{ value }}'
 value = '[b-df-hj-np-tv-z]{6,12}!'
 
+[value-after-korean-or-japanese-name]
+text = '비밀번호: {{ value }}'
+value = '[A-Z][a-z][0-9][A-Za-z0-9]{10,13}'
 [value-after-longer-name]
 text = 'Password, the one for the new server: {{ value }}'
 value = '(?:[b-df-hjknp-swxz][0-9]){8,16}'

@@ -766,6 +766,62 @@ fn the_value_of_a_signature_is_found_behind_its_name() {
 }
 
 #[test]
+fn a_value_is_found_behind_its_korean_or_japanese_name() {
+    let strong = value("strong-password") + "x7K";
+    for name in [
+        "비밀번호",
+        "패스워드",
+        "パスワード",
+        "API 키",
+        "api키",
+        "APIキー",
+        "액세스 토큰",
+        "액세스키",
+        "アクセストークン",
+        "アクセス・キー",
+    ] {
+        for between in [": ", ":", "：", " = ", "**: ", ": `"] {
+            let text = format!("새 {name}{between}VALUE");
+            let rule = "value-after-korean-or-japanese-name";
+            assert_finds(rule, Class::Assigned, &text, &strong);
+        }
+    }
+    for text in [
+        "비밀번호는 VALUE",
+        "암호: VALUE",
+        "키: VALUE",
+        "토큰: VALUE",
+        "キー: VALUE",
+        "비밀번호 VALUE",
+    ] {
+        let text = text.replace("VALUE", &strong);
+        assert_leaves("value-after-korean-or-japanese-name", &text);
+    }
+    // Two kinds of characters are too few: small letters, capitals, digits, marks.
+    let small = value("word").repeat(3);
+    let (capitals, digits) = (small.to_uppercase(), "2718".repeat(4));
+    for value in [
+        format!("{small}{digits}"),
+        format!("{capitals}{digits}"),
+        format!("{capitals}{small}"),
+        format!("{small}!"),
+        format!("{capitals}!"),
+        format!("{digits}!"),
+    ] {
+        assert_leaves("value-after-korean-or-japanese-name", &format!("비밀번호: {value}"));
+    }
+    for value in [
+        &strong[..11],
+        "영문과 숫자 12자 이상",
+        "ConfigMap-or-Secret",
+        "packages/Core/src/keys2.ts",
+        "https://example.com/Keys/2",
+        "${{ secrets.API_KEY2 }}",
+    ] {
+        assert_leaves("value-after-korean-or-japanese-name", &format!("비밀번호: {value}"));
+    }
+}
+#[test]
 fn a_long_value_is_random_also_where_its_characters_take_few_turns() {
     for shape in ["hex-of-few-turns", "three-parts"] {
         for text in ["Password, the one for the new server: VALUE", "API keys: see below. VALUE"] {
