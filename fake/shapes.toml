@@ -191,6 +191,9 @@ value = 'ghp_[0-9A-Za-z]{16,24}'
 [web-token]
 value = 'eyJ[0-9A-Za-z]{12}\.[0-9A-Za-z]{12}\.'
 
+[web-token-in-base64]
+value = 'eyJ[0-9A-Za-z]{12}\.[0-9A-Za-z]{12}\.[0-9A-Za-z]{12}/[0-9A-Za-z]{12}\+[0-9A-Za-z]{12}='
+
 # Its pattern also takes a payload that is no JSON.
 [json-web-token]
 value = 'eyJ[0-9A-Za-z]{17}\.eyJ[0-9A-Za-z]{40,60}\.[0-9A-Za-z_-]{42}[0-9A-Za-z]'
@@ -299,9 +302,11 @@ value = '[0-9]{14}[a-f]{10}[0-9]{8}'
 [three-parts]
 value = '(?:[A-Z][a-z]{3}){2}[A-Z][a-z][_-](?:[A-Z][a-z]{3}){2}[A-Z][a-z][_-](?:[A-Z][a-z]{3}){2}[A-Z][a-z]'
 
-# As made by hand or by a counter.
+# As made by hand or by a counter. With the name of a user in front of it, it has more than
+# the entropy of 2 that `curl-auth-user` asks for.
 [uuid-of-two-digits]
 value = '[01]{8}-[01]{4}-4[01]{3}-8[01]{3}-[01]{12}'
+entropy = 1.54
 
 [long-token]
 value = '(?:[b-df-hjknp-swxz][0-9]){16}'

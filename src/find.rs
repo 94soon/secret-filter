@@ -425,20 +425,21 @@ impl Search<'_> {
                 .filter(|hit| is_longer && rule_of(hit).is_some_and(is_of_a_vendor))
                 .map(|hit| hit.range.clone())
                 .collect();
-            let judge = |hit: &Hit| {
-                let Some(rule) = rule_of(hit) else { return Some(false) };
-                let is_judged = match &*rule.id {
-                    "url-user" => behind_names::is_before_a_host(&self.input[hit.range.end..]),
-                    "generic-described-value" => is_longer && !guessed.contains(&hit.range),
-                    id => !is_guess(rule) && !behind_names::JUDGE_THEIR_VALUE_ALONE.contains(&id),
-                };
-                // Not from the others: each line of a list such as go.sum can have a value
-                // with a name.
-                is_judged.then_some(rule.id == "url-user")
+            let is_judged = |hit: &&Hit| match rule_of(hit) {
+                Some(rule) if rule.id == "generic-described-value" => {
+                    is_longer && !guessed.contains(&hit.range)
+                }
+                Some(rule) => {
+                    !is_guess(rule) && !behind_names::JUDGE_THEIR_VALUE_ALONE.contains(&&*rule.id)
+                }
+                None => true,
             };
             let mut judged: Vec<_> =
-                hits.iter().filter_map(|hit| Some((hit.range.clone(), judge(hit)?))).collect();
-            judged.sort_by_key(|(range, _)| range.start);
+                hits.iter().filter(is_judged).map(|hit| hit.range.clone()).collect();
+            // Of several that start together the shortest is the value, and the others have
+            // text behind it that no rule looked at alone.
+            judged.sort_by_key(|range| (range.start, range.end));
+            judged.dedup_by_key(|range| range.start);
             let (mut line, mut comment_line) = (LastLine::default(), LastLine::default());
             for range in
                 behind_names::values(self.input, &names, &judged, is_longer, &self.deadline)?

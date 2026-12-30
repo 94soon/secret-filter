@@ -65,6 +65,7 @@ none = [
   "vendor-token",
   "vendor-token-in-name",
   "web-token",
+  "web-token-in-base64",
 ]
 
 [vendors]

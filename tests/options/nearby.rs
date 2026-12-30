@@ -62,10 +62,25 @@ fn a_web_token_is_found_with_any_payload_and_without_its_signature() {
         format!("eyJ{short}.{short}.{short}"),
         format!("ey{long}.ey{long}.{short}=="),
         format!(r"ey{long}.ey{long}/\.{short}"),
-        // The signature in the other alphabet of Base64.
-        format!("eyJ{short}.{short}.{short}/{short}+{short}="),
     ] {
         assert_finds("web-token", Class::Key, "E_VALUE", &token);
+    }
+    let token = format!("eyJ{short}.{short}.{short}/{short}+{short}=");
+    assert_finds("web-token-in-base64", Class::Key, "E_VALUE", &token);
+}
+
+#[test]
+fn a_web_token_is_found_with_text_or_another_token_joined_to_it() {
+    let (token, other) = (value("web-token"), fake("web-token", seed() + 1));
+    for joined in ["/false", "/null", "=null", "+false", "/a/b", ".", "?a=1", ","] {
+        assert_finds("web-token", Class::Key, &format!("GET /verify/VALUE{joined}"), &token);
+    }
+    for mark in ["/", "+", "=", "/a/", ","] {
+        let text = format!("{token}{mark}{}", other.value());
+        let found = find(&text);
+        for token in [&token, other.value()] {
+            assert!(cover(&found, &text, token), "{text}\n{found:#?}");
+        }
     }
 }
 
@@ -503,6 +518,40 @@ fn a_value_is_found_with_what_is_joined_to_it() {
     // The host of an address is no part of it.
     let text = format!("API keys: https://{long}@git.example.com/docs/v2/Api");
     assert_leaves("value-after-name", &text);
+}
+
+#[test]
+fn a_value_beside_a_key_is_found_whatever_else_begins_with_the_key() {
+    let (token, password) = (value("web-token-in-base64"), value("password"));
+    let text = format!("API keys: {token}.{password}");
+    let mut found = find(&text);
+    found.retain(|item| item.class != Class::Guess);
+    assert!(cover(&found, &text, &password), "{text}\n{found:#?}");
+
+    // The caller has a rule of its own that reads on, and can drop what it finds.
+    let own = "[[rules]]\nid = 'own'\nregex = '''[a-z]{3}_[0-9A-Za-z_-]{40,}'''";
+    let filter = Filter::with_config(own).unwrap();
+    let (key, other) = (value("vendor-length"), value("hex-key"));
+    let text = format!("API keys: {key}-{other}");
+    let options = FindOptions { nearby: true, ..Default::default() };
+    let mut found = filter.find(&text, &options).unwrap();
+    assert!(found.iter().any(|item| item.rule == "own"), "{text}\n{found:#?}");
+    found.retain(|item| item.rule != "own" && item.class != Class::Guess);
+    assert!(cover(&found, &text, &other), "{text}\n{found:#?}");
+}
+
+#[test]
+fn an_address_behind_a_name_is_found_to_its_end() {
+    let password = value("password");
+    for user in [&value("hex-key")[..32], &value("uuid-of-two-digits")] {
+        for name in ["Password 2, for all of us:", "API keys:"] {
+            for rest in ["/r?pw=", "/", ":5432/"] {
+                let text = format!("{name} https://{user}@git.example.com{rest}{password}");
+                let found = find(&text);
+                assert!(cover(&found, &text, &password), "{text}\n{found:#?}");
+            }
+        }
+    }
 }
 
 #[test]

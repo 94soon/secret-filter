@@ -72,8 +72,16 @@ keywords = ["ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "xoxa-", "xox
 id = "web-token"
 class = "key"
 description = "JSON Web Token with any payload, also without its signature"
-regex = '''{{start}}(eyJ[0-9A-Za-z_-]{8,}\.[0-9A-Za-z_-]{8,}\.[0-9A-Za-z/+=_-]*|ey[0-9A-Za-z]{17,}\.ey[0-9A-Za-z/\\_-]{17,}\.[0-9A-Za-z/\\_-]*=*)'''
+regex = '''{{start}}(eyJ[0-9A-Za-z_-]{8,}\.[0-9A-Za-z_-]{8,}\.[0-9A-Za-z_-]*|ey[0-9A-Za-z]{17,}\.ey[0-9A-Za-z/\\_-]{17,}\.[0-9A-Za-z/\\_-]*=*)'''
 keywords = ["ey"]
+
+# A rule of its own, since a `/`, `+` or `=` can also join the token to other text.
+[[rules]]
+id = "web-token-in-base64"
+class = "key"
+description = "JSON Web Token with its signature in the other alphabet of Base64"
+regex = '''{{start}}(eyJ[0-9A-Za-z_-]{8,}\.[0-9A-Za-z_-]{8,}\.[0-9A-Za-z_-]*[/+=][0-9A-Za-z/+=_-]*)'''
+keywords = ["eyj"]
 
 # ---- Assigned: a secret name or a header, and its value ----
 

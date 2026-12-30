@@ -22,8 +22,13 @@ pub(crate) const RULES: [&str; 2] = ["value-after-name", "value-after-longer-nam
 
 /// Rules that say nothing about what is joined to their value or comes after it. The two
 /// rules here find such a value once more, with the rest of its run, and go on from it.
-pub(crate) const JUDGE_THEIR_VALUE_ALONE: [&str; 3] =
-    ["assigned-option", "signature-value", "value-after-korean-or-japanese-name"];
+pub(crate) const JUDGE_THEIR_VALUE_ALONE: [&str; 5] = [
+    "assigned-option",
+    "signature-value",
+    "url-user",
+    "value-after-korean-or-japanese-name",
+    "web-token-in-base64",
+];
 
 const REACH: usize = 1000;
 const LONGER_NAME_REACH: usize = 100;
@@ -72,17 +77,6 @@ static PLAIN: LazyLock<Regex> = LazyLock::new(|| {
         "^(?:[a-z]{0,20}[0-9]{0,4}(?:(?:[A-Z][a-z]{1,15}|[A-Z]{2,6}[a-z]{2,15})[0-9]{0,4}){0,7}(?:[A-Z]{1,6}[0-9]{0,4})?|[A-Z]{1,20}[0-9]{0,4}|[0-9]{1,8})$",
     )
 });
-
-/// What stands behind the user of an address: a password, if there is one, and a host with
-/// a dot in it.
-static HOST: LazyLock<Regex> =
-    LazyLock::new(|| regex(r#"^(?::[^\t-\r /?#@"'`<>]*)?@[0-9A-Za-z-]+\.[0-9A-Za-z]"#));
-
-/// Whether the user of an address ends here. Without a host, what follows its `@` can be a
-/// part of the same value.
-pub(crate) fn is_before_a_host(text: &[u8]) -> bool {
-    HOST.is_match(&text[..text.len().min(READ)])
-}
 
 /// The name of a secret, or of something that has one.
 pub(crate) struct Name {
@@ -147,12 +141,11 @@ fn character(text: &[u8], at: usize) -> Option<(char, usize)> {
 }
 
 /// Finds the values in reach of `names`, which are in the order of their place. What is at
-/// one of the places in `found`, sorted by their start, is judged already. Each comes with
-/// whether the reach of a longer name goes on from it.
+/// one of the places in `found`, sorted by their start, is judged already.
 pub(crate) fn values(
     text: &[u8],
     names: &[Name],
-    found: &[(Range<usize>, bool)],
+    found: &[Range<usize>],
     is_longer: bool,
     deadline: &Deadline,
 ) -> Result<Vec<Range<usize>>, FindError> {
@@ -185,18 +178,11 @@ pub(crate) fn values(
             last = Some((name.end, name.is_token));
         }
         while start < run.end {
-            while found.next_if(|(place, _)| place.end <= start).is_some() {}
-            if let Some((over, goes_on)) = found.peek().filter(|(place, _)| place.start <= start) {
-                last = last.map(|(from, counts)| {
-                    let goes_on = is_longer && *goes_on && in_reach(text, from, start, limit);
-                    (if goes_on { run.end } else { from }, counts)
-                });
-                start = over.end;
-                continue;
-            }
-            let end = found.peek().map_or(run.end, |(place, _)| place.start.min(run.end));
+            while found.next_if(|place| place.end <= start).is_some() {}
+            let over = found.peek();
+            let end = over.map_or(run.end, |place| place.start.clamp(start, run.end));
             let value = without_marks(text, start..end);
-            start = end;
+            start = if end == run.end { end } else { over.map_or(run.end, |place| place.end) };
             if value.len() < SHORTEST || !is_random(&text[value.clone()]) {
                 continue;
             }
