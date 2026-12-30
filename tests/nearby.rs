@@ -821,6 +821,7 @@ fn a_value_is_found_behind_its_korean_or_japanese_name() {
         assert_leaves("value-after-korean-or-japanese-name", &format!("비밀번호: {value}"));
     }
 }
+
 #[test]
 fn a_long_value_is_random_also_where_its_characters_take_few_turns() {
     for shape in ["hex-of-few-turns", "three-parts"] {

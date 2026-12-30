@@ -7,9 +7,15 @@ The section of a version becomes the text of its release.
 
 ## Unreleased
 
+### Breaking
+
+- `Found` has the new field `vendor`, which says whose key a finding is. A Rust program that
+  builds a `Found` itself has to set it. In TypeScript it is optional.
+- A placeholder in Korean or Japanese that asks to fill in the value, such as
+  `API_KEY=여기에_키를_입력하세요`, has no finding any more, as one in English has none.
+
 ### Improved
 
-- A finding says whose key it is: `Found::vendor`, and `vendor` in TypeScript.
 - `FindOptions::nearby` looks further around the name of a secret: in the lines below it,
   behind other words, in brackets and in the headers of a request. It also takes a JSON
   Web Token with any payload. It is off by default.

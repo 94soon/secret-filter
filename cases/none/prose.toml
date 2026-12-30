@@ -53,3 +53,16 @@ text = "42\n1337\n94016\n"
 
 [[case]]
 text = "bearer authentication is off, basic authentication is on"
+
+# Words that ask to fill in the value.
+[[case]]
+text = '''
+API_KEY=여기에
+API_KEY=여기에_발급받은_API_키
+API_KEY="발급받은 API 키를 넣으세요"
+DB_PASSWORD=비밀번호를_입력하세요
+SECRET_KEY=임의의-긴-문자열로-바꾸십시오.
+password: "사용할 비밀번호로 변경해 주세요"
+API_KEY=ここにキーを入力
+password: "パスワードを入力してください"
+'''

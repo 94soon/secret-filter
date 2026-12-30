@@ -762,3 +762,17 @@ fn mask_merges_what_overlaps() {
     });
     assert_eq!(masked, "<2 Key 0..8><8 Guess 8..9>9");
 }
+
+#[test]
+fn a_korean_password_is_no_placeholder() {
+    // Syllables such as those of a word: 가, 까, 나.
+    let syllable = |c: char| char::from_u32('가' as u32 + (c as u32 - 'a' as u32) * 28).unwrap();
+    let word: String = fake("word", seed()).value().chars().map(syllable).collect();
+    let token = fake("token", seed()).value().to_owned();
+    for value in [format!("여기에-{word}"), format!("{word}하세요"), format!("입력하세요{token}")]
+    {
+        let text = format!("DB_PASSWORD={value}");
+        let found = find(&text, &FindOptions::default());
+        assert!(found.iter().any(|item| item.end == text.len()), "{text}");
+    }
+}

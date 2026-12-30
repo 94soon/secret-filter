@@ -36,6 +36,7 @@ value = '[A-Za-z0-9]{12,15}'
 [assigned-option]
 text = "deploy --api-key '{{ value }}'"
 value = '[A-Za-z0-9]{24,40}'
+
 [assigned-short-name]
 text = 'api: {{ value }}'
 value = '[A-Za-z0-9]{32,40}'
@@ -122,6 +123,7 @@ value = '''-{5}BEGIN (?:RSA |EC )?PRIVATE KEY-{5}\n(?:[A-Za-z0-9+/]{64}\n){3,6}[
 [signature-value]
 text = 'WEBHOOK_SIGN={{ value }}'
 value = '[A-Za-z0-9]{24,40}'
+
 [quoted-header]
 text = "curl -H 'X-Api-Key: {{ value }}'"
 value = '[a-z]{5,9} [a-z][0-9][A-Za-z0-9]{10,13}'
@@ -137,6 +139,7 @@ value = '[b-df-hj-np-tv-z]{6,12}!'
 [value-after-korean-or-japanese-name]
 text = '비밀번호: {{ value }}'
 value = '[A-Z][a-z][0-9][A-Za-z0-9]{10,13}'
+
 [value-after-longer-name]
 text = 'Password, the one for the new server: {{ value }}'
 value = '(?:[b-df-hjknp-swxz][0-9]){8,16}'
@@ -295,6 +298,7 @@ value = '[0-9]{14}[a-f]{10}[0-9]{8}'
 
 [three-parts]
 value = '(?:[A-Z][a-z]{3}){2}[A-Z][a-z][_-](?:[A-Z][a-z]{3}){2}[A-Z][a-z][_-](?:[A-Z][a-z]{3}){2}[A-Z][a-z]'
+
 # As made by hand or by a counter.
 [uuid-of-two-digits]
 value = '[01]{8}-[01]{4}-4[01]{3}-8[01]{3}-[01]{12}'

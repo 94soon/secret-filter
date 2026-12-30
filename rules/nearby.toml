@@ -152,6 +152,7 @@ keywords = ["비밀번호", "패스워드", "パスワード", "api", "액세스
   # fewer than three of these: capitals, small letters, digits and marks
   [[rules.allowlists]]
   regexes = ['''^(?:[A-Za-z]+|[A-Z0-9]+|[a-z0-9]+|[^A-Z0-9]+|[^a-z0-9]+|[^A-Za-z]+)$''']
+
 # An end of line, empty lines and the line that opens a block of code can stand between.
 [[rules]]
 id = "next-line-value"

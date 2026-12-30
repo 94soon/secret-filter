@@ -260,6 +260,7 @@ keywords = ["{{keywords}}"]
     # words and numbers with marks between them, such as a name with its version or a path
     '''^[^0-9A-Za-z]*(?:[A-Za-z]+|[0-9]+)(?:[^0-9A-Za-z]+(?:[A-Za-z]+|[0-9]+))+[^0-9A-Za-z]*$''',
   ]
+
 # The length of a commit id or a SHA-256 makes up for a name that is less clear.
 [[rules]]
 id = "assigned-hex"
@@ -474,6 +475,10 @@ regexes = [
   '''(?i)^<(?:[a-z]+[-_])*(?:token|key|secret|password|credential|value|id|name)>$''',
   '''^<[^\s<>0-9_-]+(?:[ \t_-]+[^\s<>0-9_-]+)+>$''',
   '''^[A-Za-z_-]{0,12}(?:…|\.\.\.)$''',
+  # The same in Korean and Japanese: words that ask to fill in a value, and no digit or
+  # small letter.
+  '''^(?:API|ID|[가-힣ぁ-んァ-ヶー一-龠 _-])*(?:(?:입력|기입|변경|교체|설정)(?:하세요|해 ?주세요|하십시오)|(?:넣으|채우|바꾸|적으)(?:세요|십시오)|(?:入力|記入|変更|設定|置き換え)(?:して)?(?:ください|下さい))[.!]?$''',
+  '''^(?:여기에|ここに)(?:(?:API|ID|[가-힣ぁ-んァ-ヶー一-龠 _-])*(?:키|토큰|값|비밀번호|입력|キー|トークン|値|パスワード|入力))?$''',
   # references to a value kept elsewhere
   '''^\$[A-Z][A-Z_]*(?:/[A-Za-z_/]*)?$''',
   '''^(?:\$\{[A-Za-z_][\w.]*(?::?[-=?+]|:?\?[^{}]*)?\})+$''',
