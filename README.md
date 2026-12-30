@@ -464,6 +464,11 @@ secret-filter of the pull request. When a change breaks one of them on purpose, 
 its name and the reason in `tools/expected/agent-guard-broken-tests.txt`. A release
 that cannot be downloaded or built fails with other words, and no reason helps there.
 
+This check also holds back a release, because *Release* waits for the job `CI` on the
+merge. When a release of agent-guard is broken by itself and cannot wait for a newer
+one, open a pull request that takes `agent-guard` out of the `needs` of that job, and
+one `success` out of the line that counts them.
+
 To release, merge the pull request of the branch `release-pr`. The workflow
 *Release PR* keeps it open while there are unreleased entries, and renews it with
 each merge. It sets the version and does nothing else; to change the text of an
