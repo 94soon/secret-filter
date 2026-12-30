@@ -11,7 +11,7 @@ use crate::Filter;
 use crate::clock::{self, Deadline};
 use crate::config::{Class, Origin, Str, Target};
 use crate::decode::{self, Segments};
-use crate::filter::{Allowlist, Rule, exclude};
+use crate::filter::{Allowlist, Rule, exclude, vendor_of};
 
 /// The largest input of [`Filter::find`], in bytes.
 pub const MAX_INPUT_BYTES: usize = 32 << 20;
@@ -92,6 +92,10 @@ pub struct Found {
     /// look at all results of [`Filter::find`] to decide by origin.
     /// [`Filter::mask`] hands over only the most certain of those that overlap.
     pub origin: Origin,
+    /// Whose key it is, such as `GitHub`: the vendor of the rule, or the one whose
+    /// prefix the value has when it is a [`Class::Key`]. `None` when nothing says it, as
+    /// for a private key or a password.
+    pub vendor: Option<Str>,
     /// The first byte of the secret. For a value found by decoding, the first
     /// byte of the whole encoded value, or of its first character when those are
     /// percent-encoded one by one. Neither `start` nor `end` is inside a UTF-8
@@ -174,6 +178,8 @@ struct Hit {
     pass: usize,
     /// The place of the secret in that text.
     place: Range<usize>,
+    /// The vendor by the prefix of the secret.
+    vendor: Option<&'static str>,
     /// The index of the literal, and of the others at the same place.
     literals: Vec<usize>,
 }
@@ -335,7 +341,9 @@ impl Search<'_> {
                     let match_start = range.start;
                     let (pass, place) = (self.passes.len(), found.range());
                     let literals = vec![found.pattern().as_usize()];
-                    self.push(hits, Hit { rule: None, range, match_start, pass, place, literals })?;
+                    let vendor = vendor_of(&text[place.clone()]);
+                    let hit = Hit { rule: None, range, match_start, pass, place, vendor, literals };
+                    self.push(hits, hit)?;
                 }
             }
         }
@@ -433,6 +441,7 @@ impl Search<'_> {
                     match_start: 0,
                     pass: 0,
                     place: 0..0,
+                    vendor: None,
                     literals: Vec::new(),
                 });
             }
@@ -526,6 +535,7 @@ impl Search<'_> {
                 rule: Some(index),
                 pass: self.passes.len(),
                 range: self.in_input(place.clone()),
+                vendor: vendor_of(&text[place.clone()]).filter(|_| rule.class == Class::Key),
                 place,
                 match_start: in_input.start,
                 literals: Vec::new(),
@@ -617,21 +627,22 @@ impl Search<'_> {
         Ok(hits
             .into_iter()
             .map(|hit| {
-                let (rule, name, class, origin) = match hit.rule {
-                    None => (
-                        "literal".into(),
-                        "A value the caller asked for".into(),
-                        Class::Key,
-                        Origin::Literal,
-                    ),
-                    Some(index) => {
-                        let rule = &self.filter.rules[index];
-                        (rule.id.clone(), rule.description.clone(), rule.class, rule.origin)
-                    }
-                };
                 let Range { start, end } = hit.range;
-                let line = line(start) + 1;
-                Found { rule, name, class, origin, start, end, line, literals: hit.literals }
+                let rule = hit.rule.map(|index| &self.filter.rules[index]);
+                let vendor = rule.and_then(|rule| rule.vendor.clone());
+                Found {
+                    rule: rule.map_or("literal".into(), |rule| rule.id.clone()),
+                    name: rule.map_or("A value the caller asked for".into(), |rule| {
+                        rule.description.clone()
+                    }),
+                    class: rule.map_or(Class::Key, |rule| rule.class),
+                    origin: rule.map_or(Origin::Literal, |rule| rule.origin),
+                    vendor: vendor.or(hit.vendor.map(Str::from)),
+                    start,
+                    end,
+                    line: line(start) + 1,
+                    literals: hit.literals,
+                }
             })
             .collect())
     }

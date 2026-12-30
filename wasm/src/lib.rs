@@ -38,6 +38,8 @@ struct Item {
     name: String,
     class: String,
     origin: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    vendor: Option<String>,
     start: usize,
     end: usize,
     line: usize,
@@ -328,6 +330,7 @@ fn to_item(item: &Found, start: usize, end: usize) -> Item {
             Origin::Literal => "literal",
         }
         .to_owned(),
+        vendor: item.vendor.as_deref().map(str::to_owned),
         start,
         end,
         line: item.line,
@@ -375,6 +378,7 @@ fn to_utf8(text: &str, items: Vec<Item>) -> Option<Vec<Found>> {
                 name: item.name.into(),
                 class,
                 origin,
+                vendor: item.vendor.map(Into::into),
                 start,
                 end,
                 line: item.line,

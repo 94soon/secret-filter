@@ -184,6 +184,33 @@ fn a_finding_says_where_its_rule_comes_from() {
 }
 
 #[test]
+fn a_finding_says_whose_key_it_is() {
+    let vendor = |name: &str, rule: &str| {
+        let made = fake(name, seed());
+        let options = FindOptions { path: made.path.as_deref(), ..Default::default() };
+        let found = find(&made.text, &options);
+        found.into_iter().find(|item| item.rule == rule).unwrap().vendor
+    };
+    // By the rule. The value has no prefix.
+    let password = vendor("hashicorp-tf-password", "hashicorp-tf-password");
+    assert_eq!(password.as_deref(), Some("HashiCorp"));
+    // By the prefix of the value, since the rule finds the keys of many vendors.
+    assert_eq!(vendor("short-openai-key", "vendor-token").as_deref(), Some("OpenAI"));
+    assert_eq!(vendor("private-key", "private-key"), None);
+}
+
+#[test]
+fn a_prefix_names_the_vendor_of_a_key_or_a_literal_only() {
+    let key = fake("github-pat", seed());
+    let text = format!("password: {}", key.value());
+    let options = FindOptions { literals: &[key.value()], ..Default::default() };
+    let found = find(&text, &options);
+    let vendor = |rule: &str| found.iter().find(|item| item.rule == rule).unwrap().vendor.clone();
+    assert_eq!(vendor("assigned-line"), None);
+    assert_eq!(vendor("literal").as_deref(), Some("GitHub"));
+}
+
+#[test]
 fn a_configuration_whose_copies_need_too_much_memory_is_refused() {
     let rule = |id: &str| format!("[[rules]]\nid = '{id}'\nregex = 'a'\n");
     let targets = |count: usize| {
@@ -669,6 +696,7 @@ fn mask_merges_what_overlaps() {
         name: "".into(),
         class,
         origin: Origin::SecretFilter,
+        vendor: None,
         start,
         end,
         line: 1,

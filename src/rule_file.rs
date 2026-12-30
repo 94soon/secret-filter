@@ -208,6 +208,7 @@ impl<'t> Reader {
             description: Str::default(),
             class: Class::Key,
             origin: Origin::RuleFile,
+            vendor: None,
             regex: None,
             path: None,
             entropy: 0.0,

@@ -7,6 +7,10 @@ The section of a version becomes the text of its release.
 
 ## Unreleased
 
+### Improved
+
+- A finding says whose key it is: `Found::vendor`, and `vendor` in TypeScript.
+
 ## 0.10.0
 
 ### Improved

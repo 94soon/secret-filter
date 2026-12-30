@@ -66,9 +66,10 @@ GitHub Packages has it too, but every download there needs a token.
 ## What a finding says
 
 A finding holds the id and the name of the rule, a class, the origin of the rule,
-the range and the line.
-It never holds the secret, so it can be logged. The class says how sure the rule
-is:
+the vendor whose key it is, the range and the line.
+It never holds the secret, so it can be logged. The vendor is a name such as `GitHub`,
+and is missing where nothing says it, as for a password. The class says how sure the
+rule is:
 
 | Class | What it means | Example |
 |---|---|---|

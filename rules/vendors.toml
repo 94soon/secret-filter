@@ -1,0 +1,264 @@
+# Whose key each built-in rule finds. The build fails when a rule is missing here or is
+# here twice.
+
+# Rules for a shape or a place that belongs to no vendor, or to several. A key among
+# what they find still gets the vendor of its prefix, from the list at the end.
+none = [
+  "age-secret-key",
+  "assigned-block",
+  "assigned-fallback",
+  "assigned-hex",
+  "assigned-line",
+  "assigned-member",
+  "assigned-short-name",
+  "assigned-value",
+  "bearer-token",
+  "curl-auth-header",
+  "curl-auth-user",
+  "generic-api-key",
+  "generic-joined-idempotency-key",
+  "generic-joined-reference-id",
+  "generic-named-value",
+  "generic-nearby-value",
+  "json-web-token",
+  "jwt",
+  "jwt-base64",
+  "kubernetes-secret-yaml",
+  "pkcs12-file",
+  "private-key",
+  "private-key-start",
+  "reference-hex",
+  "session-cookie",
+  "sk-token",
+  "url-login",
+  "url-login-with-at",
+  "url-token",
+  "vendor-token",
+  "vendor-token-in-name",
+]
+
+[vendors]
+"1Password" = ["1password-secret-key", "1password-service-account-token"]
+"42" = ["intra42-client-secret"]
+Adafruit = ["adafruit-api-key"]
+Adobe = ["adobe-client-id", "adobe-client-secret"]
+Airtable = ["airtable-api-key", "airtable-personnal-access-token"]
+Algolia = ["algolia-api-key"]
+"Alibaba Cloud" = ["alibaba-access-key-id", "alibaba-secret-key"]
+Anthropic = ["anthropic-admin-api-key", "anthropic-api-key"]
+Asana = ["asana-client-id", "asana-client-secret"]
+Atlassian = ["atlassian-api-token"]
+Authress = ["authress-service-client-access-key"]
+AWS = [
+  "aws-access-token",
+  "aws-amazon-bedrock-api-key-long-lived",
+  "aws-amazon-bedrock-api-key-short-lived",
+]
+Azure = ["azure-ad-client-secret"]
+Beamer = ["beamer-api-token"]
+Bitbucket = ["bitbucket-client-id", "bitbucket-client-secret"]
+Bittrex = ["bittrex-access-key", "bittrex-secret-key"]
+"Cisco Meraki" = ["cisco-meraki-api-key"]
+ClickHouse = ["clickhouse-cloud-api-secret-key"]
+Clojars = ["clojars-api-token"]
+Cloudflare = ["cloudflare-api-key", "cloudflare-global-api-key", "cloudflare-origin-ca-key"]
+Codecov = ["codecov-access-token"]
+Cohere = ["cohere-api-token"]
+Coinbase = ["coinbase-access-token"]
+Confluent = ["confluent-access-token", "confluent-secret-key"]
+Contentful = ["contentful-delivery-api-token"]
+Databricks = ["databricks-api-token"]
+Datadog = ["datadog-access-token"]
+"Defined Networking" = ["defined-networking-api-token"]
+DigitalOcean = ["digitalocean-access-token", "digitalocean-pat", "digitalocean-refresh-token"]
+Discord = ["discord-api-token", "discord-client-id", "discord-client-secret"]
+Doppler = ["doppler-api-token"]
+Drone = ["droneci-access-token"]
+Dropbox = [
+  "dropbox-api-token",
+  "dropbox-long-lived-api-token",
+  "dropbox-short-lived-api-token",
+]
+Duffel = ["duffel-api-token"]
+Dynatrace = ["dynatrace-api-token"]
+EasyPost = ["easypost-api-token", "easypost-test-api-token"]
+Etsy = ["etsy-access-token"]
+Facebook = ["facebook-access-token", "facebook-page-access-token", "facebook-secret"]
+Fastly = ["fastly-api-token"]
+Finicity = ["finicity-api-token", "finicity-client-secret"]
+Finnhub = ["finnhub-access-token"]
+Flickr = ["flickr-access-token"]
+Flutterwave = ["flutterwave-encryption-key", "flutterwave-public-key", "flutterwave-secret-key"]
+"Fly.io" = ["flyio-access-token"]
+"Frame.io" = ["frameio-api-token"]
+Freemius = ["freemius-secret-key"]
+FreshBooks = ["freshbooks-access-token"]
+GitHub = [
+  "github-app-token",
+  "github-fine-grained-pat",
+  "github-oauth",
+  "github-pat",
+  "github-refresh-token",
+]
+GitLab = [
+  "gitlab-cicd-job-token",
+  "gitlab-deploy-token",
+  "gitlab-feature-flag-client-token",
+  "gitlab-feed-token",
+  "gitlab-incoming-mail-token",
+  "gitlab-kubernetes-agent-token",
+  "gitlab-oauth-app-secret",
+  "gitlab-pat",
+  "gitlab-pat-routable",
+  "gitlab-ptt",
+  "gitlab-rrt",
+  "gitlab-runner-authentication-token",
+  "gitlab-runner-authentication-token-routable",
+  "gitlab-scim-token",
+  "gitlab-session-cookie",
+]
+Gitter = ["gitter-access-token"]
+GoCardless = ["gocardless-api-token"]
+Google = ["gcp-api-key"]
+Grafana = ["grafana-api-key", "grafana-cloud-api-token", "grafana-service-account-token"]
+Harness = ["harness-api-key"]
+HashiCorp = ["hashicorp-tf-api-token", "hashicorp-tf-password"]
+"HashiCorp Vault" = ["vault-batch-token", "vault-service-token"]
+Heroku = ["heroku-api-key", "heroku-api-key-v2"]
+HubSpot = ["hubspot-api-key"]
+"Hugging Face" = ["huggingface-access-token", "huggingface-organization-api-token"]
+Infracost = ["infracost-api-token"]
+Intercom = ["intercom-api-key"]
+JFrog = [
+  "artifactory-api-key",
+  "artifactory-reference-token",
+  "jfrog-api-key",
+  "jfrog-identity-token",
+]
+Kraken = ["kraken-access-token"]
+KuCoin = ["kucoin-access-token", "kucoin-secret-key"]
+LaunchDarkly = ["launchdarkly-access-token"]
+Linear = ["linear-api-key", "linear-client-secret"]
+LinkedIn = ["linkedin-client-id", "linkedin-client-secret"]
+Lob = ["lob-api-key", "lob-pub-api-key"]
+Looker = ["looker-client-id", "looker-client-secret"]
+Mailchimp = ["mailchimp-api-key"]
+Mailgun = ["mailgun-private-api-token", "mailgun-pub-key", "mailgun-signing-key"]
+Mapbox = ["mapbox-api-token"]
+Mattermost = ["mattermost-access-token"]
+MaxMind = ["maxmind-license-key"]
+MessageBird = ["messagebird-api-token", "messagebird-client-id"]
+"Microsoft Teams" = ["microsoft-teams-webhook"]
+Netlify = ["netlify-access-token"]
+"New Relic" = [
+  "new-relic-browser-api-token",
+  "new-relic-insert-key",
+  "new-relic-user-api-id",
+  "new-relic-user-api-key",
+]
+"New York Times" = ["nytimes-access-token"]
+Notion = ["notion-api-token"]
+npm = ["npm-access-token"]
+NuGet = ["nuget-config-password"]
+"Octopus Deploy" = ["octopus-deploy-api-key"]
+Okta = ["okta-access-token"]
+OpenAI = ["openai-api-key"]
+OpenShift = ["openshift-user-token"]
+Perplexity = ["perplexity-api-key"]
+Plaid = ["plaid-api-token", "plaid-client-id", "plaid-secret-key"]
+PlanetScale = ["planetscale-api-token", "planetscale-oauth-token", "planetscale-password"]
+Postman = ["postman-api-token"]
+Prefect = ["prefect-api-token"]
+"Private AI" = ["privateai-api-token"]
+Pulumi = ["pulumi-api-token"]
+PyPI = ["pypi-upload-token"]
+RapidAPI = ["rapidapi-access-token"]
+ReadMe = ["readme-api-token"]
+RubyGems = ["rubygems-api-token"]
+Scalingo = ["scalingo-api-token"]
+Sendbird = ["sendbird-access-id", "sendbird-access-token"]
+SendGrid = ["sendgrid-api-token"]
+Sendinblue = ["sendinblue-api-token"]
+Sentry = ["sentry-access-token", "sentry-org-token", "sentry-user-token"]
+SettleMint = [
+  "settlemint-application-access-token",
+  "settlemint-personal-access-token",
+  "settlemint-service-access-token",
+]
+Shippo = ["shippo-api-token"]
+Shopify = [
+  "shopify-access-token",
+  "shopify-custom-access-token",
+  "shopify-private-app-access-token",
+  "shopify-shared-secret",
+]
+Sidekiq = ["sidekiq-secret", "sidekiq-sensitive-url"]
+Slack = [
+  "slack-app-token",
+  "slack-bot-token",
+  "slack-config-access-token",
+  "slack-config-refresh-token",
+  "slack-legacy-bot-token",
+  "slack-legacy-token",
+  "slack-legacy-workspace-token",
+  "slack-user-token",
+  "slack-webhook-url",
+]
+Snyk = ["snyk-api-token"]
+Sonar = ["sonar-api-token"]
+Sourcegraph = ["sourcegraph-access-token"]
+Square = ["square-access-token"]
+Squarespace = ["squarespace-access-token"]
+Stripe = ["stripe-access-token"]
+"Sumo Logic" = ["sumologic-access-id", "sumologic-access-token"]
+Telegram = ["telegram-bot-api-token"]
+"Travis CI" = ["travisci-access-token"]
+Twilio = ["twilio-api-key"]
+Twitch = ["twitch-api-token"]
+Twitter = [
+  "twitter-access-secret",
+  "twitter-access-token",
+  "twitter-api-key",
+  "twitter-api-secret",
+  "twitter-bearer-token",
+]
+Typeform = ["typeform-api-token"]
+Yandex = ["yandex-access-token", "yandex-api-key", "yandex-aws-access-token"]
+Zendesk = ["zendesk-secret-key"]
+
+# How the keys of a vendor begin. No prefix is the start of another one.
+[prefixes]
+A3T = "AWS"
+ABIA = "AWS"
+ACCA = "AWS"
+AIza = "Google"
+AKIA = "AWS"
+ASIA = "AWS"
+"SG." = "SendGrid"
+dapi = "Databricks"
+dop_v1_ = "DigitalOcean"
+gho_ = "GitHub"
+ghp_ = "GitHub"
+ghr_ = "GitHub"
+ghs_ = "GitHub"
+ghu_ = "GitHub"
+github_pat_ = "GitHub"
+glpat- = "GitLab"
+glsa_ = "Grafana"
+hf_ = "Hugging Face"
+"hvs." = "HashiCorp Vault"
+npm_ = "npm"
+ntn_ = "Notion"
+rk_live_ = "Stripe"
+rk_prod_ = "Stripe"
+rk_test_ = "Stripe"
+sk-admin- = "OpenAI"
+sk-ant- = "Anthropic"
+sk-or-v1- = "OpenRouter"
+sk-proj- = "OpenAI"
+sk-svcacct- = "OpenAI"
+sk_live_ = "Stripe"
+sk_prod_ = "Stripe"
+sk_test_ = "Stripe"
+xapp- = "Slack"
+xox = "Slack"

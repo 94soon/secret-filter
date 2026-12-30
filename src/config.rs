@@ -81,6 +81,8 @@ pub(crate) struct Rule {
     pub description: Str,
     pub class: Class,
     pub origin: Origin,
+    /// Whose key it finds, for a built-in rule of one vendor.
+    pub vendor: Option<Str>,
     pub regex: Option<Str>,
     pub path: Option<Str>,
     pub entropy: f64,
@@ -466,6 +468,7 @@ impl Rule {
             description: file.description.into(),
             class: file.class.unwrap_or(Class::Key),
             origin,
+            vendor: None,
             entropy: file.entropy,
             secret_group: file.secret_group,
             whole_match: false,

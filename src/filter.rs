@@ -61,6 +61,7 @@ pub(crate) struct Rule {
     pub description: Str,
     pub class: Class,
     pub origin: Origin,
+    pub vendor: Option<Str>,
     pub regex: Option<Pattern>,
     pub path: Option<Pattern>,
     pub entropy: f64,
@@ -371,6 +372,7 @@ impl Filter {
                 description: rule.description.clone(),
                 class: rule.class,
                 origin: rule.origin,
+                vendor: rule.vendor.clone(),
                 regex: rule.regex.as_ref().map(pattern),
                 path: rule.path.as_ref().map(pattern),
                 entropy: rule.entropy,
@@ -440,6 +442,12 @@ pub(crate) fn exclude(
         }
     }
     Ok(false)
+}
+
+/// The vendor whose keys begin as `value` does.
+pub(crate) fn vendor_of(value: &[u8]) -> Option<&'static str> {
+    let prefixes = builtin::VENDOR_PREFIXES.iter();
+    prefixes.copied().find(|(prefix, _)| value.starts_with(prefix.as_bytes())).map(|(_, name)| name)
 }
 
 impl Allowlist {

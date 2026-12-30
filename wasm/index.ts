@@ -40,6 +40,12 @@ export interface Found {
    * {@link Filter.mask} hands over only the most certain of those that overlap.
    */
   origin: Origin;
+  /**
+   * Whose key it is, such as `GitHub`: the vendor of the rule, or the one whose
+   * prefix the value has when its class is `key`. Missing when nothing says it, as
+   * for a private key or a password.
+   */
+  vendor?: string;
   /** The range in the string, as {@link String.slice} takes it. */
   start: number;
   end: number;

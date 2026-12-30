@@ -34,6 +34,11 @@ describe("find", () => {
     });
   });
 
+  test("names the vendor of a key", () => {
+    expect(filter.find(fake("short-openai-key").text)[0]).toMatchObject({ vendor: "OpenAI" });
+    expect(filter.find(url)[0]).not.toHaveProperty("vendor");
+  });
+
   test("passes the options on", () => {
     expect(filter.find("the hunter", { literals: ["hunter"] })[0]).toMatchObject({
       rule: "literal",
