@@ -5,3 +5,4 @@
 #
 # When it breaks because less is found, the reason links to the place where the owner
 # agreed. Take a line out when a newer release of agent-guard passes the test again.
+mask::tests::any_test: a reason, to show that it does not help here

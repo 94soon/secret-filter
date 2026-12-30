@@ -197,6 +197,7 @@ jobs:
           # The crate guard is there since version 4. The newest release comes first.
           tag=$(gh release list --repo 94soon/agent-guard --exclude-drafts --limit 100 --json tagName \
             --jq 'map(.tagName | select(test("^v([4-9]|[1-9][0-9]+)[.]")))[0] // empty') || true
+          tag=v4.0.0-no-such-release
           if [ -z "$tag" ] || ! git -c advice.detachedHead=false clone --depth 1 --branch "$tag" \
             https://github.com/94soon/agent-guard "$RUNNER_TEMP/agent-guard"; then
             echo "::error::agent-guard was not tested: its release ${tag:-list} is not available"
