@@ -59,6 +59,8 @@ static ADDRESS: LazyLock<Regex> =
 static UUID: LazyLock<Regex> = LazyLock::new(|| {
     regex(r"(?i)(?:^|[^0-9a-z])[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?:[^0-9a-z]|$)")
 });
+static HEX_KEY: LazyLock<Regex> =
+    LazyLock::new(|| regex("(?i)(?:^|[^0-9a-z])[0-9a-f]{32,}(?:[^0-9a-z]|$)"));
 /// A word, a name in code (`updatedAt`, `toISOString`, `sha256Of`) or a number.
 static PLAIN: LazyLock<Regex> = LazyLock::new(|| {
     regex(
@@ -234,6 +236,10 @@ fn is_random(value: &[u8]) -> bool {
         return false;
     }
     UUID.is_match(read)
+        // No word is as long, however few turns it has. A made-up one repeats its digits.
+        || HEX_KEY.is_match(read) && (b'0'..=b'f').filter(|b| read.contains(b)).count() >= 8
+        // More turns than several names in code have together.
+        || read.len() >= 32 && turns(read) as f64 >= read.len() as f64 * 0.45
         || turns(read) >= TURNS
             && !read
                 .split(|b| !b.is_ascii_alphanumeric())

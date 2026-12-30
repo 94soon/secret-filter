@@ -764,3 +764,21 @@ fn the_value_of_a_signature_is_found_behind_its_name() {
         assert_leaves("signature-value", &format!("WEBHOOK_SIGN={value}"));
     }
 }
+
+#[test]
+fn a_long_value_is_random_also_where_its_characters_take_few_turns() {
+    for shape in ["hex-of-few-turns", "three-parts"] {
+        for text in ["Password, the one for the new server: VALUE", "API keys: see below. VALUE"] {
+            let rule = if text.starts_with("API") {
+                "value-after-name"
+            } else {
+                "value-after-longer-name"
+            };
+            assert_finds(rule, Class::Assigned, text, &value(shape));
+        }
+    }
+    for value in ["0000000000000000000000000000000a", "getUserById-createSessionToken-listAllItems"]
+    {
+        assert_leaves("value-after-name", &format!("API keys: see below. {value}"));
+    }
+}

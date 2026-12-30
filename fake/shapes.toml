@@ -286,6 +286,12 @@ entropy = 3.5
 value = '[0-9bcdf]{8}-[0-9bcdf]{4}-4[0-9bcdf]{3}-[89b][0-9bcdf]{3}-[0-9bcdf]{12}'
 entropy = 3.5
 
+# Values that read like one long number with letters, or like names in code.
+[hex-of-few-turns]
+value = '[0-9]{14}[a-f]{10}[0-9]{8}'
+
+[three-parts]
+value = '(?:[A-Z][a-z]{3}){2}[A-Z][a-z][_-](?:[A-Z][a-z]{3}){2}[A-Z][a-z][_-](?:[A-Z][a-z]{3}){2}[A-Z][a-z]'
 # As made by hand or by a counter.
 [uuid-of-two-digits]
 value = '[01]{8}-[01]{4}-4[01]{3}-8[01]{3}-[01]{12}'
