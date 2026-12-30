@@ -112,7 +112,8 @@ These options are off unless the caller sets them.
 ### Look further around a name
 
 `nearby` looks further around the name of a secret: in the lines below it, behind other
-words, in brackets and in the headers of a request. It finds more secrets, and more
+words, in brackets and in the headers of a request. It also knows the Korean and Japanese
+names of a password, an API key and an access token. It finds more secrets, and more
 values that are none. Use it for text that is masked, and leave it off where a finding
 stops somebody's work.
 

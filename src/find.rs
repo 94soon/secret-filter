@@ -596,9 +596,8 @@ impl Search<'_> {
         let (mut line, mut input_line) = (LastLine::default(), LastLine::default());
         // The last answer of `end_behind_ampersands`. Many matches can be in one long value.
         let mut joined = 0..0;
-        // The values of keys have a shape of their own, so what follows is another word.
-        let behind_name =
-            rule.origin == Origin::SecretFilter && rule.class != Class::Key && !rule.nearby;
+        // What follows the value of a key is another word.
+        let behind_name = rule.is_for_named_value();
         // The last match without the word with a `&` at its end.
         let mut shorter = None;
         loop {
@@ -807,16 +806,13 @@ impl Search<'_> {
                 clock::count_work(hit.range.len());
             }
             let is_no_value = is_readable
-                && match rule.origin {
-                    Origin::Gitleaks if rule.id == "generic-api-key" => {
-                        non_secrets::is_commit(text, &hit.range)
-                    }
-                    Origin::SecretFilter if rule.class != Class::Key && !rule.nearby => {
-                        rule.id == "generic-named-value"
-                            && non_secrets::is_parameter(text, &hit.range)
-                            || non_secrets::says_no_value(text, &hit.range, &mut values)
-                    }
-                    _ => false,
+                && if rule.is_for_named_value() {
+                    rule.id == "generic-named-value" && non_secrets::is_parameter(text, &hit.range)
+                        || non_secrets::says_no_value(text, &hit.range, &mut values)
+                } else {
+                    rule.origin == Origin::Gitleaks
+                        && rule.id == "generic-api-key"
+                        && non_secrets::is_commit(text, &hit.range)
                 };
             for word in values.take_beside() {
                 let (range, place) = (word.clone(), word);
@@ -841,11 +837,7 @@ impl Search<'_> {
         // a value comes first.
         let mut values: Vec<_> = hits.iter().map(|hit| hit.range.clone()).zip(0..).collect();
         values.sort_by_key(|(_, hit)| rule(&hits[*hit]).map_or(Class::Key, |rule| rule.class));
-        let goes_on = |(_, hit): &&Value| {
-            rule(&hits[*hit]).is_some_and(|rule| {
-                rule.origin == Origin::SecretFilter && rule.class != Class::Key && !rule.nearby
-            })
-        };
+        let goes_on = |(_, hit): &&Value| rule(&hits[*hit]).is_some_and(Rule::is_for_named_value);
         let parts = self.parts(&values.iter().filter(goes_on).cloned().collect::<Vec<_>>())?;
         // The search for the literals has found all their places.
         let is_literal = |(place, hit): &Value| {

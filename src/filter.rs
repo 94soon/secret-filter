@@ -75,6 +75,14 @@ pub(crate) struct Rule {
     has_keywords: bool,
 }
 
+impl Rule {
+    /// Whether it is one of `rules/own.toml` for the value right behind a name. The value of
+    /// a key has a shape of its own instead.
+    pub fn is_for_named_value(&self) -> bool {
+        self.origin == Origin::SecretFilter && self.class != Class::Key && !self.nearby
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct Required {
     pub rule: usize,
