@@ -4,7 +4,7 @@
 text = "check(token=&key, secret={&buffer12},credential=&sha256);"
 
 [[case]]
-text = "  token: &str,"
+text = "  token: &TokenStream,"
 
 [[case]]
 text = "token = null&mask; secret = a&b;"

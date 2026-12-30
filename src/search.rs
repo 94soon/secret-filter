@@ -640,6 +640,11 @@ impl Matches<'_, '_> {
         Ok(found)
     }
 
+    /// Lets the next match begin inside of the last one, but behind its start.
+    pub fn go_back_to(&mut self, at: usize) {
+        self.at = at;
+    }
+
     /// Finds the first match at or after `self.at`.
     fn find(&mut self, deadline: &Deadline) -> Result<Option<Range<usize>>, FindError> {
         let Matches { searcher, text, mut at, .. } = *self;

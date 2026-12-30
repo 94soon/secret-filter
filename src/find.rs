@@ -470,11 +470,12 @@ impl Search<'_> {
                 }
             }
             // The values of keys have a shape of their own, so what follows is another word.
+            let behind_name = rule.origin == Origin::SecretFilter && rule.class != Class::Key;
+            if behind_name && matched.start < secret.start && is_name(text, &secret) {
+                matches.go_back_to(secret.start);
+            }
             let mut end = secret.end;
-            if rule.origin == Origin::SecretFilter
-                && rule.class != Class::Key
-                && text.get(end) == Some(&b'&')
-            {
+            if behind_name && text.get(end) == Some(&b'&') {
                 if joined_end <= end {
                     joined_end = end_behind_ampersands(text, end);
                 }
@@ -691,6 +692,15 @@ fn unescaped(text: &[u8], mut range: Range<usize>) -> Range<usize> {
         range.end -= 1;
     }
     range
+}
+
+/// Whether a value can be the name of another one: a word with a colon at its end or
+/// behind its closing quote.
+fn is_name(text: &[u8], value: &Range<usize>) -> bool {
+    match memchr(b':', &text[value.clone()]) {
+        Some(at) => at + 1 == value.len(),
+        None => matches!(text[value.end..], [b'"' | b'\'' | b'`', b':', ..]),
+    }
 }
 
 /// The end of an unquoted value whose first `&` is at `end`. What stands behind a `&`

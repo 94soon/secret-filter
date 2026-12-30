@@ -285,6 +285,21 @@ fn an_unquoted_value_is_found_with_a_sign_at_any_place() {
 }
 
 #[test]
+fn a_value_is_found_behind_the_last_of_several_names() {
+    let word = fake("word", seed());
+    for names in [["password", "token"], ["password", "\"token\""], ["log: secret", "api_key"]] {
+        for (before, after) in [("", ", retry"), ("'", "'"), ("(", ")"), ("", "\n")] {
+            let text = format!("error: {}: {before}{}{after}", names.join(": "), word.value());
+            let start = text.find(word.value()).unwrap();
+            let end = start + word.value().len();
+            let found = find(&text, &FindOptions::default());
+            let whole = |item: &Found| (start - 1..=start).contains(&item.start) && end <= item.end;
+            assert!(found.iter().any(whole), "{names:?} {before:?}: {found:?}");
+        }
+    }
+}
+
+#[test]
 fn a_reference_in_an_address_is_no_password() {
     let url = fake("url-login", seed());
     let find_with = |password: &str| -> Vec<String> {
