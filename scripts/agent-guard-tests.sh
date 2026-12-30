@@ -19,9 +19,7 @@ not_tested() {
 }
 
 source="patch.'https://github.com/94soon/secret-filter.git'"
-set -- --manifest-path "$folder/Cargo.toml" \
-  --config "$source.secret-filter.path='$here'" \
-  --config "$source.secret-filter-fake.path='$here/fake'"
+set -- --manifest-path "$folder/Cargo.toml"
 
 # Cargo only warns when it does not use a patch.
 cargo metadata --format-version 1 "$@" > "$work/metadata" || not_tested "Cargo cannot read it"
