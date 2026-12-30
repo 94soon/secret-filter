@@ -458,6 +458,12 @@ fails unless the pull request adds an entry under `### Breaking`. Such an entry
 stays there until it is released, also when its change is taken back; its text may
 say so. CI also fails when a pull request sets a version itself.
 
+CI also runs the tests of the crate `guard` in the newest release of
+[agent-guard](https://github.com/94soon/agent-guard), prereleases included, with the
+secret-filter of the pull request. When a change breaks one of them on purpose, write
+its name and the reason in `tools/expected/agent-guard-broken-tests.txt`. A release
+that cannot be downloaded or built fails with other words, and no reason helps there.
+
 To release, merge the pull request of the branch `release-pr`. The workflow
 *Release PR* keeps it open while there are unreleased entries, and renews it with
 each merge. It sets the version and does nothing else; to change the text of an
@@ -490,6 +496,7 @@ sh scripts/compare.sh /tmp/texts gitleaks
 sh scripts/bench.sh /tmp/texts gitleaks 100
 sh scripts/public-texts.sh /tmp/public # public texts for the search for known values (needs curl)
 target/release/secret-filter-tools accidents /tmp/public
+sh scripts/agent-guard-tests.sh ../agent-guard # its tests with this checkout (needs jq)
 ```
 
 Build the tools first with `cargo build --release -p secret-filter-tools`. They
