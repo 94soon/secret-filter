@@ -127,6 +127,18 @@ keywords = ["authorization", "cookie", "{{spoken_keywords}}"]
   [[rules.allowlists]]
   regexes = ['''^{{words}}$''', '''^(?i:bearer) ''', '''^(?:(?i:basic) )?{{reference}}$''']
 
+# `WEBHOOK_SIGN=value`, `requestSign: value`. The word has another one in front of it: alone
+# it is a field of many addresses, and a verb.
+[[rules]]
+id = "signature-value"
+class = "assigned"
+description = "Random value behind a name that ends with the word sign"
+regex = '''(?:[0-9A-Za-z][_-](?i:sign)|[a-z]Sign)["'`]?[ \t]*[:=][ \t]*["'`]?([\w+/=-]{16,})'''
+keywords = ["sign"]
+entropy = 3.5
+
+  [[rules.allowlists]]
+  regexes = ['''^{{words}}$''']
 # An end of line, empty lines and the line that opens a block of code can stand between.
 [[rules]]
 id = "next-line-value"

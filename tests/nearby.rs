@@ -740,3 +740,25 @@ fn text_joined_to_a_reference_is_a_value() {
     }
     assert_leaves("value-behind-a-reference", "API_KEY=${A}\nAPI_KEY=null");
 }
+
+#[test]
+fn the_value_of_a_signature_is_found_behind_its_name() {
+    let random = value("generic-api-key");
+    for text in [
+        "WEBHOOK_SIGN=VALUE",
+        "12:WEBHOOK_SIGN=VALUE",
+        "webhook-sign: 'VALUE'",
+        "\"webhookSign\": \"VALUE\"",
+        "x_Sign = VALUE",
+    ] {
+        assert_finds("signature-value", Class::Assigned, text, &random);
+    }
+    for text in
+        ["?sign=VALUE", "to sign: VALUE", "DESIGN=VALUE", "SIGN_IN_URL=VALUE", "SIGNS=VALUE"]
+    {
+        assert_leaves("signature-value", &text.replace("VALUE", &random));
+    }
+    for value in ["+1", &random[..15], "00000000000000000001", "sign-in-with-the-other-account"] {
+        assert_leaves("signature-value", &format!("WEBHOOK_SIGN={value}"));
+    }
+}

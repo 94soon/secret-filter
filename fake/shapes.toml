@@ -116,6 +116,9 @@ value = '[b-df-hj-np-tv-z]{7} [b-df-hj-np-tv-z]{5} [b-df-hj-np-tv-z]{7} [b-df-hj
 [private-key-block]
 value = '''-{5}BEGIN (?:RSA |EC )?PRIVATE KEY-{5}\n(?:[A-Za-z0-9+/]{64}\n){3,6}[A-Za-z0-9+/]{30}=='''
 
+[signature-value]
+text = 'WEBHOOK_SIGN={{ value }}'
+value = '[A-Za-z0-9]{24,40}'
 [quoted-header]
 text = "curl -H 'X-Api-Key: {{ value }}'"
 value = '[a-z]{5,9} [a-z][0-9][A-Za-z0-9]{10,13}'

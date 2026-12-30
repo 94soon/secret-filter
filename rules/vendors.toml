@@ -41,6 +41,7 @@ none = [
   "quoted-header",
   "reference-hex",
   "session-cookie",
+  "signature-value",
   "sk-token",
   "url-login",
   "url-login-with-at",
