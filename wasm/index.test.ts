@@ -52,6 +52,9 @@ describe("find", () => {
     const rules = (nearby: boolean) => filter.find(below, { nearby }).map(({ rule }) => rule);
     expect(rules(false)).not.toContain("next-line-value");
     expect(rules(true)).toContain("next-line-value");
+    const setting = "API_TOKEN=/run/secrets/api-token";
+    expect(filter.find(setting)).toHaveLength(1);
+    expect(filter.find(setting, { skipNonSecrets: "" })).toEqual([]);
     expect(filter.find("", { path: "server.p12" })).toMatchObject([
       { rule: "pkcs12-file", origin: "gitleaks", start: 0, end: 0 },
     ]);

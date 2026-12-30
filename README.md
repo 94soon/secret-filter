@@ -103,9 +103,11 @@ text sets `useDefault`. `Filter::excludes_path` tells whether a file or a folder
 is excluded as a whole, for a program that walks through folders. In TypeScript
 these are `new Filter([base, user])` and `filter.excludesPath(path)`.
 
-## Options for text that people read
+## Options of a search
 
 These options are off unless the caller sets them.
+
+### Look further around a name
 
 `nearby` looks further around the name of a secret: in the lines below it, behind other
 words, in brackets and in the headers of a request. It finds more secrets, and more
@@ -119,6 +121,27 @@ let found = filter.find("password:\n  hunter2-staging", &options)?;
 
 The rules behind it are in [`rules/nearby.toml`](rules/nearby.toml). A configuration
 can remove one of them with `extend.disabledRules`, like every built-in rule.
+
+### Leave out what is no secret
+
+`skip_non_secrets` leaves out what a person sees to be no secret:
+
+- a sentence behind a name, as in `client secret: must be rotated monthly`, and what a line
+  of a log says of a secret, as in `error: api_key: not-found`
+- the path of a file, as in `API_TOKEN=/run/secrets/api-token`
+- a parameter of the function around it, and the id of a commit
+- a checksum in `Cargo.lock`, `go.sum`, `package-lock.json`, `uv.lock` or `yarn.lock`
+
+Its value is the path of the text, or an empty string when there is none. Only the
+checksums depend on it. An allowlist can exclude a whole file by
+`path`, but not by this one, so a token in a lock file is still found:
+
+```rust
+let options = FindOptions { skip_non_secrets: Some("app/Cargo.lock"), ..Default::default() };
+```
+
+A sentence, a path or the id of a commit stays when a word near it looks like a value. A
+literal stays in any case.
 
 ## Known values
 

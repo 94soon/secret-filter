@@ -39,6 +39,7 @@ mod filter;
 mod find;
 mod mask;
 mod names;
+mod non_secrets;
 mod rule_file;
 mod search;
 mod syntax;

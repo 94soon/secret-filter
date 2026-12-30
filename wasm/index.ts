@@ -99,6 +99,19 @@ export interface FindOptions {
    */
   nearby?: boolean;
   /**
+   * Leaves out what a person sees to be no secret: a sentence behind the name of one,
+   * the path of a file, the id of a commit, and the checksums in a lock file.
+   *
+   * The value is the path of the text, or an empty one when it has none. It only tells
+   * whether the text is a lock file, such as `Cargo.lock`. Unlike with `path`, no
+   * allowlist can exclude the whole text by it.
+   *
+   * Sentences, paths and commit ids are left out only where no other word near them
+   * looks like a value, and never when the class of the finding is `key`. What `nearby`
+   * adds and the `literals` always stay.
+   */
+  skipNonSecrets?: string;
+  /**
    * How long the search may take, in milliseconds. The default is 10,000. A call
    * ends within about 0.4 seconds after this limit. Rules that need much of it show
    * in {@link Filter.timeRules}.
@@ -415,9 +428,9 @@ export class Filter {
   }
 
   private writeOptions(wasm: Wasm, options: FindOptions): [at: number, len: number] {
-    const { path, literals, honorAllowComments, nearby, timeLimitMs } = options;
-    const limit = timeLimitMs === undefined ? undefined : Math.min(Math.max(Math.round(timeLimitMs), 0), 0xffffffff);
-    return this.write(wasm, toJson({ path, literals, honorAllowComments, nearby, timeLimitMs: limit }));
+    const { timeLimitMs: limit } = options;
+    const timeLimitMs = limit === undefined ? undefined : Math.min(Math.max(Math.round(limit), 0), 0xffffffff);
+    return this.write(wasm, toJson({ ...options, timeLimitMs }));
   }
 
   private result(wasm: Wasm, ok: number): string {

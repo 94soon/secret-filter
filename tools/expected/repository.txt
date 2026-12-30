@@ -5,6 +5,8 @@
 2 .github/workflows/release.yml assigned-line: the word "write" behind the permission for OpenID Connect
 2 .github/workflows/release.yml generic-named-value: the same places
 1 CHANGELOG.md generic-named-value: the words behind a colon in an entry about this very mistake
+1 README.md assigned-value: the path in an example of what is no secret
+2 README.md generic-named-value: the words in the same examples
 4 cases/exclusions.toml assigned-member: marks for the place of a fake, with the words that stand before it
 5 cases/exclusions.toml assigned-value: the same places
 5 cases/exclusions.toml generic-named-value: the same places
@@ -16,8 +18,13 @@
 1 rules/vendors.toml generic-nearby-value: the prefix of a vendor, with none of its key
 2 src/behind_names.rs generic-named-value: words that a pattern lists, and a call in code
 1 src/find.rs assigned-value: the name of a variable in the code that computes a range
+1 src/find.rs generic-named-value: letters in a comment that stand for values
+1 src/non_secrets.rs generic-named-value: the parameter in an example of a function
 1 src/search.rs assigned-value: a quote that a test opens and does not close
 4 tests/filter.rs assigned-value: the code between two strings, the first of which ends with a name
 10 tests/nearby.rs assigned-value: marks for the place of a fake, and words that are left
 17 tests/nearby.rs generic-named-value: the same places
+9 tests/skip_non_secrets.rs assigned-value: paths and words that are no secrets
+21 tests/skip_non_secrets.rs generic-named-value: the same places, and sentences
 1 tools/src/proof.rs generic-named-value: the type of a constant
+1 wasm/index.test.ts assigned-value: a path that is no secret

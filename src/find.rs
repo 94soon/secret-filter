@@ -1,4 +1,5 @@
 use std::cell::OnceCell;
+use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::fmt;
 use std::ops::Range;
@@ -13,6 +14,7 @@ use crate::clock::{self, Deadline};
 use crate::config::{Class, Origin, Str, Target};
 use crate::decode::{self, Segments};
 use crate::filter::{Allowlist, Rule, exclude, vendor_of};
+use crate::non_secrets::{self, Checksums};
 
 /// The largest input of [`Filter::find`], in bytes.
 pub const MAX_INPUT_BYTES: usize = 32 << 20;
@@ -54,6 +56,17 @@ pub struct FindOptions<'a> {
     /// This finds more secrets, and more values that are none. It suits text that is
     /// masked. Leave it off where a finding stops somebody's work.
     pub nearby: bool,
+    /// Leaves out what a person sees to be no secret: a sentence behind the name of one,
+    /// the path of a file, the id of a commit, and the checksums in a lock file.
+    ///
+    /// The value is the path of the text, or an empty one when it has none. It only tells
+    /// whether the text is a lock file, such as `Cargo.lock`. Unlike with
+    /// [`path`](Self::path), no allowlist can exclude the whole text by it.
+    ///
+    /// Sentences, paths and commit ids are left out only where no other word near them
+    /// looks like a value, and never when the finding is a [`Class::Key`]. What
+    /// [`nearby`](Self::nearby) adds and the [`literals`](Self::literals) always stay.
+    pub skip_non_secrets: Option<&'a str>,
     /// How long the search may take. The clock is read often, also while one rule
     /// searches, so a call ends within about 0.4 seconds after this limit. Rules that
     /// need much of it show in [`Filter::time_rules`].
@@ -68,6 +81,7 @@ impl Default for FindOptions<'_> {
             literals: &[],
             honor_allow_comments: false,
             nearby: false,
+            skip_non_secrets: None,
             time_limit: Duration::from_secs(10),
         }
     }
@@ -81,6 +95,7 @@ impl fmt::Debug for FindOptions<'_> {
             .field("literals", &format_args!("{} values", self.literals.len()))
             .field("honor_allow_comments", &self.honor_allow_comments)
             .field("nearby", &self.nearby)
+            .field("skip_non_secrets", &self.skip_non_secrets)
             .field("time_limit", &self.time_limit)
             .finish()
     }
@@ -710,17 +725,10 @@ impl Search<'_> {
         let line = |at: usize| self.position(at).0;
 
         self.drop_generic(&mut hits, line);
-        hits.sort_by(|a, b| {
-            let key = |hit: &Hit| (hit.range.start, hit.range.end, hit.rule);
-            key(a).cmp(&key(b)).then_with(|| a.literals.cmp(&b.literals))
-        });
-        hits.dedup_by(|hit, kept| {
-            let is_same = hit.rule == kept.rule && hit.range == kept.range;
-            if is_same && hit.literals.last() != kept.literals.last() {
-                kept.literals.append(&mut hit.literals);
-            }
-            is_same
-        });
+        sort(&mut hits);
+        if let Some(path) = self.options.skip_non_secrets {
+            self.skip_non_secrets(&mut hits, path)?;
+        }
         let names = hits.iter().filter_map(|hit| {
             let rule = &self.filter.rules[hit.rule?];
             Some(rule.id.len() + rule.description.len())
@@ -749,6 +757,50 @@ impl Search<'_> {
                 }
             })
             .collect())
+    }
+
+    /// Drops the hits that are no secrets. See [`FindOptions::skip_non_secrets`]. `hits` are
+    /// in their order, before and after.
+    fn skip_non_secrets(&self, hits: &mut Vec<Hit>, path: &str) -> Result<(), FindError> {
+        let text = self.input;
+        let mut checksums = Checksums::of(path, text);
+        let mut values = non_secrets::Values::default();
+        let mut readable = readable(hits).into_iter();
+        let mut kept = Vec::with_capacity(hits.len());
+        for hit in hits.drain(..) {
+            self.deadline.check()?;
+            let is_readable = readable.next().expect("one for each hit");
+            let Some(index) = hit.rule else {
+                kept.push(hit);
+                continue;
+            };
+            let rule = &self.filter.rules[index];
+            if is_readable {
+                clock::count_work(hit.range.len());
+            }
+            let is_no_value = is_readable
+                && match rule.origin {
+                    Origin::Gitleaks if rule.id == "generic-api-key" => {
+                        non_secrets::is_commit(text, &hit.range)
+                    }
+                    Origin::SecretFilter if rule.class != Class::Key && !rule.nearby => {
+                        rule.id == "generic-named-value"
+                            && non_secrets::is_parameter(text, &hit.range)
+                            || non_secrets::says_no_value(text, &hit.range, &mut values)
+                    }
+                    _ => false,
+                };
+            for word in values.take_beside() {
+                let (range, place) = (word.clone(), word);
+                self.push(&mut kept, Hit { range, place, literals: Vec::new(), ..hit })?;
+            }
+            if !is_no_value && !checksums.as_mut().is_some_and(|sums| sums.hold(&hit.range)) {
+                self.push(&mut kept, hit)?;
+            }
+        }
+        *hits = kept;
+        sort(hits);
+        Ok(())
     }
 
     /// Drops what a generic rule found when what a specific rule found on the same line
@@ -797,6 +849,57 @@ impl Search<'_> {
             before == 0 || places[before - 1].end < hit.place.end
         });
     }
+}
+
+/// Puts the hits in the order of their place, each once.
+fn sort(hits: &mut Vec<Hit>) {
+    hits.sort_by(|a, b| {
+        let key = |hit: &Hit| (hit.range.start, hit.range.end, hit.rule);
+        key(a).cmp(&key(b)).then_with(|| a.literals.cmp(&b.literals))
+    });
+    hits.dedup_by(|hit, kept| {
+        let is_same = hit.rule == kept.rule && hit.range == kept.range;
+        if is_same && hit.literals.last() != kept.literals.last() {
+            kept.literals.append(&mut hit.literals);
+        }
+        is_same
+    });
+}
+
+/// How many values over the start of a long one leave it unread.
+const MOST_OVER: usize = 16;
+const LONG_VALUE: usize = 100;
+
+/// Tells for each hit whether its value may be read once more. `hits` are in their order.
+///
+/// Thousands of values can lie in each other, each up to the end of a long line, as in
+/// `token:a&token:b&`. To read every one would take the square of its length. So a long
+/// value does not count where `MOST_OVER` others go on over its start.
+fn readable(hits: &[Hit]) -> Vec<bool> {
+    let place = |at: usize| (hits[at].range.start, Reverse(hits[at].range.end));
+    let mut order: Vec<usize> = (0..hits.len()).collect();
+    order.sort_by_key(|at| place(*at));
+    let mut readable = vec![true; hits.len()];
+    // The ends of the long values that count and go on.
+    let mut over: Vec<usize> = Vec::with_capacity(MOST_OVER);
+    let mut last = None;
+    for at in order {
+        let Range { start, end } = hits[at].range;
+        // Two rules can find one value.
+        if let Some(last) = last.filter(|last| place(*last) == place(at)) {
+            readable[at] = readable[last];
+            continue;
+        }
+        last = Some(at);
+        if end - start > LONG_VALUE {
+            over.retain(|end| *end > start);
+            readable[at] = over.len() < MOST_OVER;
+            if readable[at] {
+                over.push(end);
+            }
+        }
+    }
+    readable
 }
 
 fn trim_newlines(text: &[u8], mut range: Range<usize>) -> Range<usize> {
@@ -942,7 +1045,11 @@ mod tests {
         let both = |seed| fake("generic-api-key", seed).text + " " + &fake("github-pat", seed).text;
         let work = |text: &str| {
             clock::WORK.set(0);
-            let options = FindOptions { honor_allow_comments: true, ..Default::default() };
+            let options = FindOptions {
+                honor_allow_comments: true,
+                skip_non_secrets: Some("package-lock.json"),
+                ..Default::default()
+            };
             filter.find(text, &options).unwrap();
             clock::WORK.get() as f64 / text.len() as f64
         };
