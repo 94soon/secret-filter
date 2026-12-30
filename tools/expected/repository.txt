@@ -22,7 +22,7 @@
 2 src/find.rs generic-named-value: letters in comments that stand for values
 1 src/non_secrets.rs generic-named-value: the parameter in an example of a function
 1 src/search.rs assigned-value: a quote that a test opens and does not close
-5 tests/filter.rs assigned-value: the code between two strings, the first of which ends with a name, and a mark for the place of a fake
+7 tests/filter.rs assigned-value: the code between two strings, the first of which ends with a name, and marks for the place of a fake
 2 tests/options/copies.rs assigned-value: marks for the place of a fake
 1 tests/options/copies.rs generic-named-value: a sentence with plain words behind it
 1 tests/options/examples.rs assigned-member: a sentence of the documentation with a name and a colon

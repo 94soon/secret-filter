@@ -254,6 +254,12 @@ fn a_key_of_a_vendor_is_found_when_it_is_short_and_behind_an_underscore() {
     for x in ["x", "X"] {
         let placeholder = format!("xoxb-{}", x.repeat(10));
         assert!(!is_found(&placeholder) && is_found(&format!("{placeholder}{}", &random[..3])));
+        for prefix in ["xoxb-", "sk-", "ghp_", "github_pat_"] {
+            for mark in ["-", "_"] {
+                let key = format!("{prefix}{}{mark}{}", &random[..20], x.repeat(12));
+                assert!(!find(&key, &nearby).is_empty(), "{prefix}{mark}");
+            }
+        }
     }
     // The name of a bot has the same shape, so only `nearby` takes it.
     let name = "xoxb-my-bot-token";
@@ -766,13 +772,40 @@ fn mask_merges_what_overlaps() {
 }
 
 #[test]
+fn a_value_is_found_with_all_its_pieces_in_any_language() {
+    let password = fake("password", seed()).value().to_owned();
+    for first in ["입력하세요", "여기에입력", "ここに入力", "変更してください"]
+    {
+        for text in [
+            format!("API_KEY={first}&{password}"),
+            format!("api_key: {first}&{password}"),
+            format!("API_KEY=\"{password}: {first}\""),
+        ] {
+            let found = find(&text, &FindOptions::default());
+            let start = text.find(&password).unwrap();
+            let is_whole = |item: &Found| item.start <= start && start + password.len() <= item.end;
+            assert!(found.iter().any(is_whole), "{text}\n{found:#?}");
+        }
+    }
+}
+
+#[test]
 fn a_korean_password_is_no_placeholder() {
     // Syllables such as those of a word: 가, 까, 나.
     let syllable = |c: char| char::from_u32('가' as u32 + (c as u32 - 'a' as u32) * 28).unwrap();
     let word: String = fake("word", seed()).value().chars().map(syllable).collect();
     let token = fake("token", seed()).value().to_owned();
-    for value in [format!("여기에-{word}"), format!("{word}하세요"), format!("입력하세요{token}")]
-    {
+    let kana = |c: char| char::from_u32('か' as u32 + (c as u32 - 'a' as u32)).unwrap();
+    let other: String = fake("word", seed()).value().chars().map(kana).collect();
+    for value in [
+        format!("여기에-{word}"),
+        format!("{word}하세요"),
+        format!("입력하세요{token}"),
+        format!("{word}에{word}을채우세요"),
+        format!("여기에{word}키"),
+        format!("{other}を入力してください"),
+        format!("ここに{other}キー"),
+    ] {
         let text = format!("DB_PASSWORD={value}");
         let found = find(&text, &FindOptions::default());
         assert!(found.iter().any(|item| item.end == text.len()), "{text}");

@@ -59,4 +59,6 @@ text = '''
 deploy --token "$DEPLOY_TOKEN" --password '<your-password>' --secret "${{ secrets.DEPLOY }}"
 build --secret 'id=npm_token,src=token-2.txt' --token "app:test_00000001:0"
 deploy --password 'the one from the vault' --token '${DEPLOY_TOKEN2}' --secret 'deployServiceAccount'
+deploy --token "$DEPLOY_TOKEN_2" --api-key "${DEPLOY_API_KEY_2}" --password '$DEPLOY_PASSWORD_2'
+deploy --token "<deploy-token-2>" --api-key '<yourDeployApiKey2>' --password "<PASSWORD of host 2>"
 '''
