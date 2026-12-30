@@ -17,10 +17,12 @@
 1 rules/patterns.toml generic-named-value: the pattern of words behind a name in a list
 1 rules/vendors.toml generic-nearby-value: the prefix of a vendor, with none of its key
 2 src/behind_names.rs generic-named-value: words that a pattern lists, and a call in code
+1 src/copies.rs assigned-value: code in a comment that shows why words are no value
 1 src/find.rs assigned-value: the name of a variable in the code that computes a range
 1 src/find.rs generic-named-value: letters in a comment that stand for values
 1 src/non_secrets.rs generic-named-value: the parameter in an example of a function
 1 src/search.rs assigned-value: a quote that a test opens and does not close
+2 tests/copies.rs assigned-value: marks for the place of a fake
 4 tests/filter.rs assigned-value: the code between two strings, the first of which ends with a name
 10 tests/nearby.rs assigned-value: marks for the place of a fake, and words that are left
 17 tests/nearby.rs generic-named-value: the same places

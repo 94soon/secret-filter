@@ -12,6 +12,7 @@ use crate::Filter;
 use crate::behind_names;
 use crate::clock::{self, Deadline};
 use crate::config::{Class, Origin, Str, Target};
+use crate::copies::{self, Parts, Value};
 use crate::decode::{self, Segments};
 use crate::filter::{Allowlist, Rule, exclude, vendor_of};
 use crate::non_secrets::{self, Checksums};
@@ -67,6 +68,13 @@ pub struct FindOptions<'a> {
     /// looks like a value, and never when the finding is a [`Class::Key`]. What
     /// [`nearby`](Self::nearby) adds and the [`literals`](Self::literals) always stay.
     pub skip_non_secrets: Option<&'a str>,
+    /// Whether to find each other place of a found value too, such as the one in the next
+    /// line of a log that has no name before it.
+    ///
+    /// The finding there has the rule, the class and the origin of the most certain one of
+    /// the value. A short or ordinary word is not looked for, unless the words behind it are
+    /// the same too, and one that is only a part of a longer name does not count.
+    pub copies: bool,
     /// How long the search may take. The clock is read often, also while one rule
     /// searches, so a call ends within about 0.4 seconds after this limit. Rules that
     /// need much of it show in [`Filter::time_rules`].
@@ -82,6 +90,7 @@ impl Default for FindOptions<'_> {
             honor_allow_comments: false,
             nearby: false,
             skip_non_secrets: None,
+            copies: false,
             time_limit: Duration::from_secs(10),
         }
     }
@@ -96,6 +105,7 @@ impl fmt::Debug for FindOptions<'_> {
             .field("honor_allow_comments", &self.honor_allow_comments)
             .field("nearby", &self.nearby)
             .field("skip_non_secrets", &self.skip_non_secrets)
+            .field("copies", &self.copies)
             .field("time_limit", &self.time_limit)
             .finish()
     }
@@ -289,7 +299,7 @@ impl Filter {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn time_rules(&self, input: impl AsRef<[u8]>, options: &FindOptions) -> Vec<RuleTime> {
-        let options = FindOptions { literals: &[], ..*options };
+        let options = FindOptions { literals: &[], copies: false, ..*options };
         let reported = self
             .rules
             .iter()
@@ -315,6 +325,16 @@ impl Filter {
         if input.len() > MAX_INPUT_BYTES {
             return Err(FindError::InputTooLarge);
         }
+        self.search_any(input, options, only)
+    }
+
+    /// The same for a text of any size.
+    fn search_any(
+        &self,
+        input: &[u8],
+        options: &FindOptions,
+        only: Option<usize>,
+    ) -> Result<Vec<Found>, FindError> {
         if options.literals.contains(&"") {
             return Err(FindError::EmptyLiteral);
         }
@@ -729,6 +749,9 @@ impl Search<'_> {
         if let Some(path) = self.options.skip_non_secrets {
             self.skip_non_secrets(&mut hits, path)?;
         }
+        if self.options.copies {
+            self.add_copies(&mut hits)?;
+        }
         let names = hits.iter().filter_map(|hit| {
             let rule = &self.filter.rules[hit.rule?];
             Some(rule.id.len() + rule.description.len())
@@ -765,7 +788,7 @@ impl Search<'_> {
         let text = self.input;
         let mut checksums = Checksums::of(path, text);
         let mut values = non_secrets::Values::default();
-        let mut readable = readable(hits).into_iter();
+        let mut readable = readable(hits.iter().map(|hit| &hit.range)).into_iter();
         let mut kept = Vec::with_capacity(hits.len());
         for hit in hits.drain(..) {
             self.deadline.check()?;
@@ -801,6 +824,67 @@ impl Search<'_> {
         *hits = kept;
         sort(hits);
         Ok(())
+    }
+
+    /// Adds the other places of what was found. See [`FindOptions::copies`]. `hits` are in
+    /// their order, before and after.
+    fn add_copies(&self, hits: &mut Vec<Hit>) -> Result<(), FindError> {
+        let text = self.input;
+        let rule = |hit: &Hit| hit.rule.map(|index| &self.filter.rules[index]);
+        // The places of the values, each with the index of its hit. The most certain one of
+        // a value comes first.
+        let mut values: Vec<_> = hits.iter().map(|hit| hit.range.clone()).zip(0..).collect();
+        values.sort_by_key(|(_, hit)| rule(&hits[*hit]).map_or(Class::Key, |rule| rule.class));
+        let goes_on = |(_, hit): &&Value| {
+            rule(&hits[*hit]).is_some_and(|rule| {
+                rule.origin == Origin::SecretFilter && rule.class != Class::Key && !rule.nearby
+            })
+        };
+        let parts = self.parts(&values.iter().filter(goes_on).cloned().collect::<Vec<_>>())?;
+        // The search for the literals has found all their places.
+        let is_literal = |(place, hit): &Value| {
+            let mut literals = hits[*hit].literals.iter();
+            literals.any(|i| self.options.literals[*i].as_bytes() == &text[place.clone()])
+        };
+        let mut values = only_readable(values);
+        values.retain(|value| !is_literal(value));
+        values.extend(only_readable(parts));
+
+        let mut covered: Vec<Range<usize>> = Vec::new();
+        for Hit { range, .. } in hits.iter() {
+            match covered.last_mut() {
+                Some(last) if range.start < last.end => last.end = last.end.max(range.end),
+                _ => covered.push(range.clone()),
+            }
+        }
+        let is_new = |place: &Range<usize>| {
+            let next = covered.partition_point(|range| range.end < place.end);
+            covered.get(next).is_none_or(|range| place.start < range.start)
+        };
+        for (place, hit) in copies::find(text, &values, is_new, &self.deadline)? {
+            let Hit { rule, vendor, ref literals, .. } = hits[hit];
+            let (range, match_start, literals) = (place.clone(), place.start, literals.clone());
+            self.push(hits, Hit { rule, range, match_start, pass: 0, place, vendor, literals })?;
+        }
+        sort(hits);
+        Ok(())
+    }
+
+    /// The parts of the values before a `&` that are found as values alone too, each with
+    /// the index of its hit.
+    fn parts(&self, values: &[Value]) -> Result<Vec<Value>, FindError> {
+        let Some(parts) = Parts::of(self.input, values) else { return Ok(Vec::new()) };
+        let options = FindOptions {
+            literals: &[],
+            copies: false,
+            time_limit: self.deadline.left(),
+            ..*self.options
+        };
+        let alone = self.filter.search_any(&parts.text, &options, None)?;
+        let mut alone: Vec<_> =
+            alone.iter().filter_map(|item| parts.part_at(item.start..item.end)).collect();
+        alone.dedup();
+        Ok(alone)
     }
 
     /// Drops what a generic rule found when what a specific rule found on the same line
@@ -870,21 +954,22 @@ fn sort(hits: &mut Vec<Hit>) {
 const MOST_OVER: usize = 16;
 const LONG_VALUE: usize = 100;
 
-/// Tells for each hit whether its value may be read once more. `hits` are in their order.
+/// Tells for each value whether it may be read once more.
 ///
 /// Thousands of values can lie in each other, each up to the end of a long line, as in
 /// `token:a&token:b&`. To read every one would take the square of its length. So a long
 /// value does not count where `MOST_OVER` others go on over its start.
-fn readable(hits: &[Hit]) -> Vec<bool> {
-    let place = |at: usize| (hits[at].range.start, Reverse(hits[at].range.end));
-    let mut order: Vec<usize> = (0..hits.len()).collect();
+fn readable<'v>(values: impl Iterator<Item = &'v Range<usize>>) -> Vec<bool> {
+    let values: Vec<_> = values.collect();
+    let place = |at: usize| (values[at].start, Reverse(values[at].end));
+    let mut order: Vec<usize> = (0..values.len()).collect();
     order.sort_by_key(|at| place(*at));
-    let mut readable = vec![true; hits.len()];
+    let mut readable = vec![true; values.len()];
     // The ends of the long values that count and go on.
     let mut over: Vec<usize> = Vec::with_capacity(MOST_OVER);
     let mut last = None;
     for at in order {
-        let Range { start, end } = hits[at].range;
+        let Range { start, end } = *values[at];
         // Two rules can find one value.
         if let Some(last) = last.filter(|last| place(*last) == place(at)) {
             readable[at] = readable[last];
@@ -900,6 +985,11 @@ fn readable(hits: &[Hit]) -> Vec<bool> {
         }
     }
     readable
+}
+
+fn only_readable(values: Vec<Value>) -> Vec<Value> {
+    let readable = readable(values.iter().map(|(place, _)| place));
+    values.into_iter().zip(readable).filter_map(|(value, reads)| reads.then_some(value)).collect()
 }
 
 fn trim_newlines(text: &[u8], mut range: Range<usize>) -> Range<usize> {

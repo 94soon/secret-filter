@@ -55,6 +55,11 @@ describe("find", () => {
     const setting = "API_TOKEN=/run/secrets/api-token";
     expect(filter.find(setting)).toHaveLength(1);
     expect(filter.find(setting, { skipNonSecrets: "" })).toEqual([]);
+    const { value } = fake("strong-password");
+    const repeated = `password: ${value}\n\nused ${value} again`;
+    const places = (copies: boolean) => new Set(filter.find(repeated, { copies }).map(({ start }) => start));
+    expect(places(false)).toEqual(new Set([10]));
+    expect(places(true)).toEqual(new Set([10, repeated.lastIndexOf(value)]));
     expect(filter.find("", { path: "server.p12" })).toMatchObject([
       { rule: "pkcs12-file", origin: "gitleaks", start: 0, end: 0 },
     ]);

@@ -112,6 +112,15 @@ export interface FindOptions {
    */
   skipNonSecrets?: string;
   /**
+   * Whether to find each other place of a found value too, such as the one in the next
+   * line of a log that has no name before it.
+   *
+   * The finding there has the rule, the class and the origin of the most certain one of
+   * the value. A short or ordinary word is not looked for, unless the words behind it are
+   * the same too, and one that is only a part of a longer name does not count.
+   */
+  copies?: boolean;
+  /**
    * How long the search may take, in milliseconds. The default is 10,000. A call
    * ends within about 0.4 seconds after this limit. Rules that need much of it show
    * in {@link Filter.timeRules}.

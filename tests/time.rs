@@ -269,14 +269,23 @@ fn a_megabyte_takes_seconds_at_most() {
         every_keyword,
     ] {
         let text = piece.repeat(1_000_000 / piece.len() + 1);
-        let start = Instant::now();
-        let result = filter.find(&text, &FindOptions::default());
-        let took = start.elapsed();
-        let name: String = piece.chars().take(30).collect();
-        println!("{took:>12.1?}  {name:?} {:?}", result.as_ref().map(Vec::len));
-        assert!(matches!(result, Ok(_) | Err(FindError::TooManyFindings)), "{name:?}: {result:?}");
-        // Far above what is needed, which is 0.4 seconds in a release build.
-        let limit = Duration::from_secs(if cfg!(debug_assertions) { 10 } else { 3 });
-        assert!(took < limit, "{name:?} took {took:?}");
+        let all = FindOptions {
+            nearby: true,
+            skip_non_secrets: Some("package-lock.json"),
+            copies: true,
+            ..Default::default()
+        };
+        for options in [FindOptions::default(), all] {
+            let start = Instant::now();
+            let result = filter.find(&text, &options);
+            let took = start.elapsed();
+            let name: String = piece.chars().take(30).collect();
+            println!("{took:>12.1?}  {name:?} {:?}", result.as_ref().map(Vec::len));
+            let is_done = matches!(result, Ok(_) | Err(FindError::TooManyFindings));
+            assert!(is_done, "{name:?}: {result:?}");
+            // Far above what is needed, which is 0.5 seconds in a release build.
+            let limit = Duration::from_secs(if cfg!(debug_assertions) { 10 } else { 3 });
+            assert!(took < limit, "{name:?} took {took:?}");
+        }
     }
 }

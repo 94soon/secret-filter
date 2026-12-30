@@ -29,6 +29,7 @@ struct Options {
     honor_allow_comments: bool,
     nearby: bool,
     skip_non_secrets: Option<String>,
+    copies: bool,
     time_limit_ms: Option<u32>,
 }
 
@@ -254,6 +255,7 @@ fn with_options<T>(json: &[u8], run: impl FnOnce(&FindOptions) -> T) -> T {
         honor_allow_comments: given.honor_allow_comments,
         nearby: given.nearby,
         skip_non_secrets: given.skip_non_secrets.as_deref(),
+        copies: given.copies,
         ..Default::default()
     };
     if let Some(limit) = given.time_limit_ms {

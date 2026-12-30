@@ -143,6 +143,12 @@ let options = FindOptions { skip_non_secrets: Some("app/Cargo.lock"), ..Default:
 A sentence, a path or the id of a commit stays when a word near it looks like a value. A
 literal stays in any case.
 
+### Find each place of a value
+
+A command often prints a secret a second time without the name that gave it away. `copies`
+finds the value there too. The new finding has the rule, the class and the origin of the
+most certain one of the value. A short or ordinary word is not looked for.
+
 ## Known values
 
 The rules find a password by its shape or by the name in front of it. A program that

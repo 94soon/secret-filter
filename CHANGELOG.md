@@ -14,6 +14,8 @@ The section of a version becomes the text of its release.
   behind other words, in brackets and in the headers of a request. It is off by default.
 - `FindOptions::skip_non_secrets` leaves out sentences, paths and commit ids behind the
   name of a secret, and the checksums in a lock file. It is off by default.
+- `FindOptions::copies` finds each other place of a found value too, also where no name
+  stands before it. It is off by default.
 - Three more rules for keys. `vendor-prefix` takes a token with the prefix of a known
   vendor that is shorter than usual, `vendor-length` one that stands behind an
   underscore, and `web-token` a JSON Web Token with any payload.

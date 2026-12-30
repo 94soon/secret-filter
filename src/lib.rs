@@ -34,6 +34,7 @@
 mod behind_names;
 mod clock;
 mod config;
+mod copies;
 mod decode;
 mod filter;
 mod find;
