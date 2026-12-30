@@ -40,6 +40,7 @@ done
 
 "$tools" bench "$3" "$work"/*-plain "$work"/*-words "$work"/*-keys \
   + secret-filter "$tools" scan \
+  + "secret-filter, all options" "$tools" scan all \
   + "gitleaks 8.30.1" "$2" stdin --no-banner --log-level error --exit-code 0 --redact |
   sed "s#$work/##"
 echo

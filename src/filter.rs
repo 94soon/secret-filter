@@ -123,10 +123,13 @@ impl Filter {
     /// configuration.
     ///
     /// The format is that of gitleaks 8.30.1, plus `class` for a rule:
-    /// `"key"` (the default), `"assigned"` or `"guess"`. A rule with the id of a
-    /// built-in rule changes that rule, and `extend.disabledRules` removes
-    /// built-in rules. The built-in rules are always there, whatever
+    /// `"key"` (the default), `"assigned"` or `"guess"`. `extend.disabledRules`
+    /// removes built-in rules. The others are always there, whatever
     /// `extend.useDefault` says.
+    ///
+    /// A rule with the id of a built-in rule changes that rule. What it does not set,
+    /// such as the minimum entropy, stays, and its keywords and allowlists are added to
+    /// the built-in ones. Give a rule of your own an id of its own.
     ///
     /// # Errors
     ///

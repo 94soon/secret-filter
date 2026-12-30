@@ -8,7 +8,7 @@ use std::process::ExitCode;
 use secret_filter::{Filter, FindOptions};
 use serde::{Deserialize, Serialize};
 
-use crate::{Result, files};
+use crate::{Result, all_options, files};
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 struct Place {
@@ -38,13 +38,18 @@ impl Place {
     }
 }
 
-/// Prints one JSON object per finding.
-pub fn write(filter: &Filter, folder: &str) -> Result<ExitCode> {
+/// Prints one JSON object per finding. `is_all` stands for [`all_options`].
+pub fn write(filter: &Filter, folder: &str, is_all: bool) -> Result<ExitCode> {
     let folder = Path::new(folder);
     for file in files(folder)? {
         let text = fs::read(folder.join(&file))?;
         let file = file.to_str().ok_or("a file name is not UTF-8")?;
-        for found in filter.find(&text, &FindOptions { path: Some(file), ..Default::default() })? {
+        let options = if is_all {
+            FindOptions { skip_non_secrets: Some(file), ..all_options() }
+        } else {
+            FindOptions { path: Some(file), ..Default::default() }
+        };
+        for found in filter.find(&text, &options)? {
             let place = Place {
                 file: file.to_owned(),
                 start: found.start,

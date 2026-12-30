@@ -94,7 +94,9 @@ its time limit (10 seconds unless you change it), and when there are more than
 100,000 findings.
 
 `Filter::with_config` adds rules in the configuration format of gitleaks, with
-`class` as the only addition.
+`class` as the only addition. A rule with the id of a built-in rule changes that rule.
+What it does not set, such as the minimum entropy, stays, and its keywords and
+allowlists are added to the built-in ones. Give a rule of your own an id of its own.
 
 `Filter::with_configs` lays up to three such texts over each other, the innermost
 first, with the result that gitleaks gives for files that extend each other by

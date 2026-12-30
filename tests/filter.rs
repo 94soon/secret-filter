@@ -565,14 +565,15 @@ fn the_first_piece_of_a_private_key_is_found_to_its_end() {
 fn a_value_keeps_the_origins_of_all_its_rules() {
     let builtin = Filter::builtin();
     let acme = with_rule("[[rules]]\nid = 'acme-generic-token'\nregex = 'acme: (\\S+)'");
-    for seed in (seed()..).take(200) {
+    for (nearby, seed) in [false, true].into_iter().cycle().zip(seed()..).take(200) {
         for made in ["short-json-web-token", "short-openai-key"].map(|name| fake(name, seed)) {
             let value = made.value();
             for (filter, before, origin) in
                 [(&builtin, "api_key = ", Origin::Gitleaks), (&acme, "acme: ", Origin::Config)]
             {
                 let text = format!("{before}{value}");
-                let found = filter.find(&text, &FindOptions::default()).unwrap();
+                let options = FindOptions { nearby, ..Default::default() };
+                let found = filter.find(&text, &options).unwrap();
                 for origin in [origin, Origin::SecretFilter] {
                     let whole = |item: &Found| {
                         (item.origin, item.start, item.end) == (origin, before.len(), text.len())

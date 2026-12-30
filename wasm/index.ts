@@ -126,6 +126,13 @@ export interface FindOptions {
    * in {@link Filter.timeRules}.
    */
   timeLimitMs?: number;
+  /**
+   * The clock for `timeLimitMs`, in milliseconds from any moment on. It must not go
+   * back. The default is `performance.now`, which also counts the time in which the
+   * process or the machine stands still. Pass a clock without that time when a search
+   * must not fail for it.
+   */
+  now?: () => number;
 }
 
 /**
@@ -206,6 +213,7 @@ const encoder = new TextEncoder();
 // A byte order mark is part of the text, so it has to stay.
 const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
 let module: WebAssembly.Module | undefined;
+const systemNow = () => performance.now();
 
 /**
  * Writes JSON with U+FFFD for a surrogate without its partner, as
@@ -233,6 +241,8 @@ export class Filter {
   private wasm?: Wasm;
   private filter = 0;
   private replacement: (item: Found) => string = () => "";
+  /** The clock of the call that runs. */
+  private now = systemNow;
   private readonly config: string;
 
   /**
@@ -404,7 +414,7 @@ export class Filter {
     if (this.wasm) return this.wasm;
     module ??= new WebAssembly.Module(readFileSync(new URL("./secret_filter.wasm", import.meta.url)));
     const { exports } = new WebAssembly.Instance(module, {
-      secret_filter: { now: () => performance.now(), replace: () => this.replace() },
+      secret_filter: { now: () => this.now(), replace: () => this.replace() },
     });
     const wasm = exports as unknown as Wasm;
     this.filter = wasm.filter_new(...this.write(wasm, this.config));
@@ -425,6 +435,8 @@ export class Filter {
         throw new SecretFilterError("CRASH", "the filter stopped unexpectedly");
       }
       throw error;
+    } finally {
+      this.now = systemNow;
     }
   }
 
@@ -437,6 +449,7 @@ export class Filter {
   }
 
   private writeOptions(wasm: Wasm, options: FindOptions): [at: number, len: number] {
+    if (options.now) this.now = options.now;
     const { timeLimitMs: limit } = options;
     const timeLimitMs = limit === undefined ? undefined : Math.min(Math.max(Math.round(limit), 0), 0xffffffff);
     return this.write(wasm, toJson({ ...options, timeLimitMs }));

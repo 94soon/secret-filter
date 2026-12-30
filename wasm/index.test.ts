@@ -65,6 +65,18 @@ describe("find", () => {
     ]);
   });
 
+  test("reads the clock of the caller", () => {
+    // The process stands still for a minute between two looks at the clock.
+    let time = 0;
+    const withPauses = () => (time += 60_000);
+    expect(codeOf(() => filter.find(url, { now: withPauses }))).toBe("TIME_LIMIT");
+    expect(filter.find(url, { now: () => 5, timeLimitMs: 0 })).toHaveLength(1);
+    expect(filter.timeRules(url, { now: withPauses })[0]).toMatchObject({ error: "TIME_LIMIT" });
+    // The next call has its own clock again.
+    expect(filter.find(url)).toHaveLength(1);
+    expect(codeOf(() => filter.find(url, { timeLimitMs: 0 }))).toBe("TIME_LIMIT");
+  });
+
   test("throws when the text was not checked", () => {
     expect(codeOf(() => filter.find(url, { timeLimitMs: 0 }))).toBe("TIME_LIMIT");
     expect(codeOf(() => filter.find(url, { literals: [""] }))).toBe("EMPTY_LITERAL");
