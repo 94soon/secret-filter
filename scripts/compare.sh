@@ -30,7 +30,8 @@ else
   printf '```diff\n%s\n```\n' "$(cat "$work/diff")"
 fi
 
-for config in "" "$repository/rules/own.toml"; do
+"$tools" rules > "$work/own.toml"
+for config in "" "$work/own.toml"; do
   echo "## gitleaks 8.30.1${config:+ with rules/own.toml}"
   "$2" dir . --no-banner --log-level error --exit-code 0 --report-format json \
     --report-path "$work/report" ${config:+--config "$config"}

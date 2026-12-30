@@ -25,9 +25,13 @@
 #[path = "../../src/config.rs"]
 #[allow(dead_code)]
 mod config;
+#[path = "../../rules/fill.rs"]
+mod fill;
 mod maker;
 #[path = "../../src/syntax.rs"]
 mod syntax;
+#[path = "../../src/words.rs"]
+mod words;
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -45,7 +49,7 @@ struct Classes {
 
 static RULES: LazyLock<Rules> = LazyLock::new(|| {
     let mut rules = Rules::default();
-    for file in [include_str!("../../rules/gitleaks.toml"), include_str!("../../rules/own.toml")] {
+    for file in [include_str!("../../rules/gitleaks.toml"), &own_rules()] {
         // The origin makes no difference to a fake.
         rules.extend(file, Origin::SecretFilter).expect("build.rs reads the same files");
     }
@@ -123,6 +127,12 @@ fn maker(name: &str) -> Option<&'static Maker> {
         let rule = RULES.rules.iter().find(|rule| rule.id == name);
         Maker::new(SHAPES.get(name), rule, &RULES.allowlists)
     }))
+}
+
+/// The text of `rules/own.toml` with the words for secrets in place. gitleaks can load
+/// it.
+pub fn own_rules() -> String {
+    fill::fill(include_str!("../../rules/own.toml"))
 }
 
 /// The names of all rules that secret-filter searches with.

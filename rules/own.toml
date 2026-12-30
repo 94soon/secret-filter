@@ -1,8 +1,10 @@
 # Rules of secret-filter, in the format of gitleaks plus `class`.
 #
-# gitleaks can load this file as it is: it ignores `class`. The comparison in CI
-# relies on that, so patterns are written in the syntax of Go, without
-# lookaround. Parts of this file come from the configuration of agent-guard.
+# `{{secret_word}}`, `{{qualifiers}}` and `{{keywords}}` stand for the words in
+# src/words.rs. `secret-filter-tools rules` prints this file with the words in place.
+# gitleaks can load that: it ignores `class`. The comparison in CI relies on it, so
+# patterns are written in the syntax of Go, without lookaround. Parts of this file come
+# from the configuration of agent-guard.
 title = "secret-filter"
 
 [extend]
@@ -169,8 +171,8 @@ keywords = ["cookie"]
 id = "assigned-value"
 class = "assigned"
 description = "Value assigned to a secret name"
-regex = '''(?i)[\w.-]*(?:passw(?:or)?d|passphrase|db[_-]?pass|secret|token|(?:secret|session|api|access|private|signing|encryption)[_-]?key|credential|bearer|webhook|[_-](?:pat|pwd))(?:[_-](?:ids?|val(?:ue)?|hash|b64|base64|hex|enc|encrypted|encoded|raw|str|string|pem|cert|json|prod|production|dev|development|staging|stage|test|local|old|new|current|primary|secondary|backup|main|default|[0-9]+))*\\?["'`]?[ \t]*:?=[ \t]*(?:(?-i:await|new|yield)[ \t]+[\w$.]+\(|(?-i:typeof)[ \t]+[\w$.]+|\([a-z_$][^()<>"'`=0-9\n]*\)[ \t]*=>|(?:[\[(<][^\[\](){}<>\n]{1,80}[\])>]+|"(?:\$\{[^{}"\n]*\}|<[^<>"\n]*>)")[ \t]*(?:([^\s"'`,;|&<>(){}\[\]\\]*[0-9][^\s"'`,;|&<>(){}\[\]\\]*)|([^\s"'`,;|&<>(){}\[\]\\]+&[^\s"'`=#,;|&<>(){}\[\]\\]*[0-9][^\s"'`=#,;|&<>(){}\[\]\\]*)(?:[\s"'`,;|&<>)}\]\\]|$))|(?:"[^"\n]{0,3}"|'[^'\n]{0,3}')([^\s"'`,;|&<>(){}\[\]\\]+)|\\?"((?:\\[^"]|[^"\\\n])+)|\\?'([^'\n]+)|`([!-(*+\-/-9<-_a-~][^`\n]*)|([\[(][^\[\](){}<>,:=|"'`\n]+[\])]+)|(<[^<>\n]*[0-9][^<>\n]*>)|([\[({<]+[^\s"'`,;|&<>(){}\[\]\\]*[0-9][^\s"'`,;|&<>(){}\[\]\\]*[\])}>]*)|([{<]+[^\s"'`,;|&<>(){}\[\]\\]+[}>]+)|(&[0-9a-z]+|[\[({<]+[^\s"'`,;|&<>(){}\[\]\\]*&[^\s"'`=#,;|&<>(){}\[\]\\]*[0-9][^\s"'`=#,;|&<>(){}\[\]\\]*|[^\s"'`=,;|&<>(){}\[\]\\][^\s"'`,;|&<>(){}\[\]\\]*)(?:[\s"'`,;|&<>)}\]\\]|$))'''
-keywords = ["passw", "passphrase", "dbpass", "db_pass", "db-pass", "secret", "token", "sessionkey", "session_key", "session-key", "apikey", "api_key", "api-key", "accesskey", "access_key", "access-key", "privatekey", "private_key", "private-key", "signingkey", "signing_key", "signing-key", "encryptionkey", "encryption_key", "encryption-key", "credential", "bearer", "webhook", "_pat", "-pat", "_pwd", "-pwd"]
+regex = '''(?i)[\w.-]*{{secret_word}}{{qualifiers}}\\?["'`]?[ \t]*:?=[ \t]*(?:(?-i:await|new|yield)[ \t]+[\w$.]+\(|(?-i:typeof)[ \t]+[\w$.]+|\([a-z_$][^()<>"'`=0-9\n]*\)[ \t]*=>|(?:[\[(<][^\[\](){}<>\n]{1,80}[\])>]+|"(?:\$\{[^{}"\n]*\}|<[^<>"\n]*>)")[ \t]*(?:([^\s"'`,;|&<>(){}\[\]\\]*[0-9][^\s"'`,;|&<>(){}\[\]\\]*)|([^\s"'`,;|&<>(){}\[\]\\]+&[^\s"'`=#,;|&<>(){}\[\]\\]*[0-9][^\s"'`=#,;|&<>(){}\[\]\\]*)(?:[\s"'`,;|&<>)}\]\\]|$))|(?:"[^"\n]{0,3}"|'[^'\n]{0,3}')([^\s"'`,;|&<>(){}\[\]\\]+)|\\?"((?:\\[^"]|[^"\\\n])+)|\\?'([^'\n]+)|`([!-(*+\-/-9<-_a-~][^`\n]*)|([\[(][^\[\](){}<>,:=|"'`\n]+[\])]+)|(<[^<>\n]*[0-9][^<>\n]*>)|([\[({<]+[^\s"'`,;|&<>(){}\[\]\\]*[0-9][^\s"'`,;|&<>(){}\[\]\\]*[\])}>]*)|([{<]+[^\s"'`,;|&<>(){}\[\]\\]+[}>]+)|(&[0-9a-z]+|[\[({<]+[^\s"'`,;|&<>(){}\[\]\\]*&[^\s"'`=#,;|&<>(){}\[\]\\]*[0-9][^\s"'`=#,;|&<>(){}\[\]\\]*|[^\s"'`=,;|&<>(){}\[\]\\][^\s"'`,;|&<>(){}\[\]\\]*)(?:[\s"'`,;|&<>)}\]\\]|$))'''
+keywords = ["{{keywords}}"]
 
   # The paths that a command searches for a quoted name. The quote closes there.
   [[rules.allowlists]]
@@ -180,21 +182,21 @@ keywords = ["passw", "passphrase", "dbpass", "db_pass", "db-pass", "secret", "to
 id = "assigned-member"
 class = "assigned"
 description = "Value of a quoted secret name"
-regex = '''(?i)["'`][\w.-]*(?:passw(?:or)?d|passphrase|db[_-]?pass|secret|token|(?:secret|session|api|access|private|signing|encryption)[_-]?key|credential|bearer|webhook|[_-](?:pat|pwd))(?:[_-](?:ids?|val(?:ue)?|hash|b64|base64|hex|enc|encrypted|encoded|raw|str|string|pem|cert|json|prod|production|dev|development|staging|stage|test|local|old|new|current|primary|secondary|backup|main|default|[0-9]+))*\\?["'`][ \t]*(?::|=>)[ \t]*(?:\\?"((?:\\[^"]|[^"\\\n])+)|\\?'([^'\n]+)|`([^`\n]+))'''
-keywords = ["passw", "passphrase", "dbpass", "db_pass", "db-pass", "secret", "token", "sessionkey", "session_key", "session-key", "apikey", "api_key", "api-key", "accesskey", "access_key", "access-key", "privatekey", "private_key", "private-key", "signingkey", "signing_key", "signing-key", "encryptionkey", "encryption_key", "encryption-key", "credential", "bearer", "webhook", "_pat", "-pat", "_pwd", "-pwd"]
+regex = '''(?i)["'`][\w.-]*{{secret_word}}{{qualifiers}}\\?["'`][ \t]*(?::|=>)[ \t]*(?:\\?"((?:\\[^"]|[^"\\\n])+)|\\?'([^'\n]+)|`([^`\n]+))'''
+keywords = ["{{keywords}}"]
 
 [[rules]]
 id = "assigned-line"
 class = "assigned"
 description = "Line that holds only a secret name and a value"
-regex = '''(?im)^[ \t]*(?:[-+*>][ \t]+)?[\w.-]*(?:passw(?:or)?d|passphrase|db[_-]?pass|secret|token|(?:secret|session|api|access|private|signing|encryption)[_-]?key|credential|bearer|webhook|[_-](?:pat|pwd))(?:[_-](?:ids?|val(?:ue)?|hash|b64|base64|hex|enc|encrypted|encoded|raw|str|string|pem|cert|json|prod|production|dev|development|staging|stage|test|local|old|new|current|primary|secondary|backup|main|default|[0-9]+))*:[ \t]*(?:(?:"((?:\\[^"]|[^"\\\n])+)"|'([^'\n]+)'|`([^`\n]+)`|([^\s"'`=:,;|&<>(){}\[\]\\][^\s"'`,;|&<>(){}\[\]\\]*))[,;]?|((?:&[0-9a-z]+|[^\s"'`=:,;|&<>(){}\[\]\\][^\s"'`,;|&<>(){}\[\]\\]*)(?:&[^\s"'`=,;|&<>(){}\[\]\\]+)*),?)[ \t]*\r?$'''
-keywords = ["passw", "passphrase", "dbpass", "db_pass", "db-pass", "secret", "token", "sessionkey", "session_key", "session-key", "apikey", "api_key", "api-key", "accesskey", "access_key", "access-key", "privatekey", "private_key", "private-key", "signingkey", "signing_key", "signing-key", "encryptionkey", "encryption_key", "encryption-key", "credential", "bearer", "webhook", "_pat", "-pat", "_pwd", "-pwd"]
+regex = '''(?im)^[ \t]*(?:[-+*>][ \t]+)?[\w.-]*{{secret_word}}{{qualifiers}}:[ \t]*(?:(?:"((?:\\[^"]|[^"\\\n])+)"|'([^'\n]+)'|`([^`\n]+)`|([^\s"'`=:,;|&<>(){}\[\]\\][^\s"'`,;|&<>(){}\[\]\\]*))[,;]?|((?:&[0-9a-z]+|[^\s"'`=:,;|&<>(){}\[\]\\][^\s"'`,;|&<>(){}\[\]\\]*)(?:&[^\s"'`=,;|&<>(){}\[\]\\]+)*),?)[ \t]*\r?$'''
+keywords = ["{{keywords}}"]
 
 [[rules]]
 id = "assigned-fallback"
 class = "assigned"
 description = "Value that code uses when a secret is not set"
-regex = '''(?i)[\w.-]*(?:passw(?:or)?d|passphrase|db[_-]?pass|secret|token|(?:secret|session|api|access|private|signing|encryption)[_-]?key|credential|bearer|webhook|[_-](?:pat|pwd))(?:[_-](?:ids?|val(?:ue)?|hash|b64|base64|hex|enc|encrypted|encoded|raw|str|string|pem|cert|json|prod|production|dev|development|staging|stage|test|local|old|new|current|primary|secondary|backup|main|default|[0-9]+))*["']?[ \t]*(?::=|=|:)[ \t]*[^\s=;][^\n;]{0,80}?(?:\?\?|\|\||\) or )[ \t]*(?:"([^"\n]+)"|'([^'\n]+)'|([a-z][\w-]*[0-9][\w-]*)(?:[\s,;)}\]]|$))'''
+regex = '''(?i)[\w.-]*{{secret_word}}{{qualifiers}}["']?[ \t]*(?::=|=|:)[ \t]*[^\s=;][^\n;]{0,80}?(?:\?\?|\|\||\) or )[ \t]*(?:"([^"\n]+)"|'([^'\n]+)'|([a-z][\w-]*[0-9][\w-]*)(?:[\s,;)}\]]|$))'''
 # The operators are rarer than the names, so the rule is prepared less often.
 keywords = ["??", "||", ") or "]
 
@@ -202,7 +204,7 @@ keywords = ["??", "||", ") or "]
 id = "assigned-block"
 class = "assigned"
 description = "Value of a secret name in a block of YAML, or with the escapes of a shell"
-regex = '''(?i)[\w.-]*(?:passw(?:or)?d|passphrase|db[_-]?pass|secret|token|(?:secret|session|api|access|private|signing|encryption)[_-]?key|credential|bearer|webhook|[_-](?:pat|pwd))(?:[_-](?:ids?|val(?:ue)?|hash|b64|base64|hex|enc|encrypted|encoded|raw|str|string|pem|cert|json|prod|production|dev|development|staging|stage|test|local|old|new|current|primary|secondary|backup|main|default|[0-9]+))*(?:["']?:[ \t]*[|>][+-]?[ \t]*\r?\n[ \t]+([^\s]*[0-9][^\s]*)[ \t]*\r?(?:\n|$)|=\$'((?:\\[^\n]|[^'\\\n])+)')'''
+regex = '''(?i)[\w.-]*{{secret_word}}{{qualifiers}}(?:["']?:[ \t]*[|>][+-]?[ \t]*\r?\n[ \t]+([^\s]*[0-9][^\s]*)[ \t]*\r?(?:\n|$)|=\$'((?:\\[^\n]|[^'\\\n])+)')'''
 keywords = [": |", ": >", ":|", ":>", "=$'"]
 
   [[rules.allowlists]]
@@ -227,8 +229,8 @@ keywords = [": |", ": >", ":|", ":>", "=$'"]
 id = "assigned-hex"
 class = "assigned"
 description = "Long hexadecimal value of a secret name in a path or with more words"
-regex = '''(?i)(?:(?:^|[^\w./:-])[\w./:-]*/[\w.-]*(?:passw(?:or)?d|passphrase|db[_-]?pass|secret|token|(?:secret|session|api|access|private|signing|encryption)[_-]?key|credential|bearer|webhook|[_-](?:pat|pwd)):[ \t]*|[\w.-]*(?:passw(?:or)?d|passphrase|db[_-]?pass|secret|token|(?:secret|session|api|access|private|signing|encryption)[_-]?key|credential|bearer|webhook|[_-](?:pat|pwd))(?:[_-][a-z0-9]+)+["'`]?[ \t]*=[ \t]*["'`]?)(?-i:([0-9a-f]{40}|[0-9a-f]{64}|[0-9A-F]{40}|[0-9A-F]{64}))(?:[^\w-]|$)'''
-keywords = ["passw", "passphrase", "dbpass", "db_pass", "db-pass", "secret", "token", "sessionkey", "session_key", "session-key", "apikey", "api_key", "api-key", "accesskey", "access_key", "access-key", "privatekey", "private_key", "private-key", "signingkey", "signing_key", "signing-key", "encryptionkey", "encryption_key", "encryption-key", "credential", "bearer", "webhook", "_pat", "-pat", "_pwd", "-pwd"]
+regex = '''(?i)(?:(?:^|[^\w./:-])[\w./:-]*/[\w.-]*{{secret_word}}:[ \t]*|[\w.-]*{{secret_word}}(?:[_-][a-z0-9]+)+["'`]?[ \t]*=[ \t]*["'`]?)(?-i:([0-9a-f]{40}|[0-9a-f]{64}|[0-9A-F]{40}|[0-9A-F]{64}))(?:[^\w-]|$)'''
+keywords = ["{{keywords}}"]
 
   [[rules.allowlists]]
   regexTarget = "match"
@@ -261,8 +263,8 @@ keywords = ["key:", "key=", "key =", "api:", "api=", "api ="]
 id = "reference-hex"
 class = "guess"
 description = "Long hexadecimal value of a secret name that ends like the name of a commit"
-regex = '''(?i)(?:refs/(?:heads|tags|remotes)/[\w./:-]*(?:passw(?:or)?d|passphrase|db[_-]?pass|secret|token|(?:secret|session|api|access|private|signing|encryption)[_-]?key|credential|bearer|webhook|[_-](?:pat|pwd)):[ \t]*|(?:passw(?:or)?d|passphrase|db[_-]?pass|secret|token|(?:secret|session|api|access|private|signing|encryption)[_-]?key|credential|bearer|webhook|[_-](?:pat|pwd))(?:[_-][a-z0-9]+)*[_-](?:commit[_-]?id|ref|head|tag|tree|version)["'`]?[ \t]*=[ \t]*["'`]?)(?-i:([0-9a-f]{40}|[0-9a-f]{64}|[0-9A-F]{40}|[0-9A-F]{64}))(?:[^\w-]|$)'''
-keywords = ["passw", "passphrase", "dbpass", "db_pass", "db-pass", "secret", "token", "sessionkey", "session_key", "session-key", "apikey", "api_key", "api-key", "accesskey", "access_key", "access-key", "privatekey", "private_key", "private-key", "signingkey", "signing_key", "signing-key", "encryptionkey", "encryption_key", "encryption-key", "credential", "bearer", "webhook", "_pat", "-pat", "_pwd", "-pwd"]
+regex = '''(?i)(?:refs/(?:heads|tags|remotes)/[\w./:-]*{{secret_word}}:[ \t]*|{{secret_word}}(?:[_-][a-z0-9]+)*[_-](?:commit[_-]?id|ref|head|tag|tree|version)["'`]?[ \t]*=[ \t]*["'`]?)(?-i:([0-9a-f]{40}|[0-9a-f]{64}|[0-9A-F]{40}|[0-9A-F]{64}))(?:[^\w-]|$)'''
+keywords = ["{{keywords}}"]
 
 # The first branch is for a name that stands in quotes together with its colon,
 # as in: the line "token:" is empty. The closing quote opens no value there. The
@@ -276,8 +278,8 @@ keywords = ["passw", "passphrase", "dbpass", "db_pass", "db-pass", "secret", "to
 id = "generic-named-value"
 class = "guess"
 description = "Value after a secret name and a colon"
-regex = '''(?i)(?:(?:(?m:^)|[\s(\[{>|,:=*])"[^\s"\n:=,.;)\]}][^"\n:=]{0,80}:[ \t]*"|"[\w.-]+:[ \t]*"|(?:(?m:^)|[\s(\[{>|,:=*])'[^\s'\n:=,.;)\]}][^'\n:=]{0,80}:[ \t]*'|'[\w.-]+:[ \t]*'|(?:(?m:^)|[\s(\[{>|,:=*])`[^\s`\n:=,.;)\]}][^`\n:=]{0,80}:[ \t]*`|`[\w.-]+:[ \t]*`|(?:(?m:^)|[\s(\[{>|,:=*])\\"[^\s"\\\n:=,.;)\]}][^"\\\n:=]{0,80}:[ \t]*\\"|\\"[\w.-]+:[ \t]*\\")(?:[\s*|)\]]|[,.;:!?](?:[^\x21-\x7e]|$)|[^\x00-\x7f]|$)|[\w.-]*(?:passw(?:or)?d|passphrase|db[_-]?pass|secret|token|(?:secret|session|api|access|private|signing|encryption)[_-]?key|credential|bearer|webhook|[_-](?:pat|pwd))(?:[_-](?:ids?|val(?:ue)?|hash|b64|base64|hex|enc|encrypted|encoded|raw|str|string|pem|cert|json|prod|production|dev|development|staging|stage|test|local|old|new|current|primary|secondary|backup|main|default|[0-9]+))*\\?["'`]?[ \t]*:[ \t]*(?:(?-i:[A-Z][A-Za-z]*<([a-z]{1,11}[0-9][\w+/=-]{5,})>)|(?-i:await|new|yield)[ \t]+[\w$.]+\(|(?-i:typeof)[ \t]+[\w$.]+|\([a-z_$][^()<>"'`=0-9\n]*\)[ \t]*=>|\\["'`][ \t]+([^"'`\n]*[0-9][^"'`\n]*)\\["'`]|\\?["'`][ \t]+([^"'`\n]*[0-9][^"'`\n]*)["'`]|\\?"([^\s"\\](?:\\[^"]|[^"\\\n])*)|\\?'([!-&(-~][^'\n]*)|`([!-(*+\-/-9<-_a-~][^`\n]*)|(<[^<>\n]*[0-9][^<>\n]*>)|([\[(<]+[^\s"'`:,;|&<>(){}\[\]\\]*[0-9][^\s"'`,;|&<>(){}\[\]\\]*[\])>]*)|([\[(<]+[^\s"'`:,;|&<>(){}\[\]\\]+[\])>]+)|(&[0-9a-z]+|[\[(<]+[^\s"'`:,;|&<>(){}\[\]\\]*&[^\s"'`=#,;|&<>(){}\[\]\\]*[0-9][^\s"'`=#,;|&<>(){}\[\]\\]*|[!#-%*+\-./0-9?@A-Z^_a-z~][^\s"'`,;|&<>(){}\[\]\\]*)(?:[\s"'`,;|&<>)}\]\\]|$))'''
-keywords = ["passw", "passphrase", "dbpass", "db_pass", "db-pass", "secret", "token", "sessionkey", "session_key", "session-key", "apikey", "api_key", "api-key", "accesskey", "access_key", "access-key", "privatekey", "private_key", "private-key", "signingkey", "signing_key", "signing-key", "encryptionkey", "encryption_key", "encryption-key", "credential", "bearer", "webhook", "_pat", "-pat", "_pwd", "-pwd"]
+regex = '''(?i)(?:(?:(?m:^)|[\s(\[{>|,:=*])"[^\s"\n:=,.;)\]}][^"\n:=]{0,80}:[ \t]*"|"[\w.-]+:[ \t]*"|(?:(?m:^)|[\s(\[{>|,:=*])'[^\s'\n:=,.;)\]}][^'\n:=]{0,80}:[ \t]*'|'[\w.-]+:[ \t]*'|(?:(?m:^)|[\s(\[{>|,:=*])`[^\s`\n:=,.;)\]}][^`\n:=]{0,80}:[ \t]*`|`[\w.-]+:[ \t]*`|(?:(?m:^)|[\s(\[{>|,:=*])\\"[^\s"\\\n:=,.;)\]}][^"\\\n:=]{0,80}:[ \t]*\\"|\\"[\w.-]+:[ \t]*\\")(?:[\s*|)\]]|[,.;:!?](?:[^\x21-\x7e]|$)|[^\x00-\x7f]|$)|[\w.-]*{{secret_word}}{{qualifiers}}\\?["'`]?[ \t]*:[ \t]*(?:(?-i:[A-Z][A-Za-z]*<([a-z]{1,11}[0-9][\w+/=-]{5,})>)|(?-i:await|new|yield)[ \t]+[\w$.]+\(|(?-i:typeof)[ \t]+[\w$.]+|\([a-z_$][^()<>"'`=0-9\n]*\)[ \t]*=>|\\["'`][ \t]+([^"'`\n]*[0-9][^"'`\n]*)\\["'`]|\\?["'`][ \t]+([^"'`\n]*[0-9][^"'`\n]*)["'`]|\\?"([^\s"\\](?:\\[^"]|[^"\\\n])*)|\\?'([!-&(-~][^'\n]*)|`([!-(*+\-/-9<-_a-~][^`\n]*)|(<[^<>\n]*[0-9][^<>\n]*>)|([\[(<]+[^\s"'`:,;|&<>(){}\[\]\\]*[0-9][^\s"'`,;|&<>(){}\[\]\\]*[\])>]*)|([\[(<]+[^\s"'`:,;|&<>(){}\[\]\\]+[\])>]+)|(&[0-9a-z]+|[\[(<]+[^\s"'`:,;|&<>(){}\[\]\\]*&[^\s"'`=#,;|&<>(){}\[\]\\]*[0-9][^\s"'`=#,;|&<>(){}\[\]\\]*|[!#-%*+\-./0-9?@A-Z^_a-z~][^\s"'`,;|&<>(){}\[\]\\]*)(?:[\s"'`,;|&<>)}\]\\]|$))'''
+keywords = ["{{keywords}}"]
 
   # The quoted name. Every other match starts with the name itself.
   [[rules.allowlists]]
@@ -288,9 +290,9 @@ keywords = ["passw", "passphrase", "dbpass", "db_pass", "db-pass", "secret", "to
 id = "generic-nearby-value"
 class = "guess"
 description = "Long random word on the line of a secret name, or alone on the next line"
-regex = '''(?i)[\w.-]*(?:passw(?:or)?d|passphrase|db[_-]?pass|secret|token|(?:secret|session|api|access|private|signing|encryption)[_-]?key|credential|bearer|webhook|[_-](?:pat|pwd))(?:[_-](?:ids?|val(?:ue)?|hash|b64|base64|hex|enc|encrypted|encoded|raw|str|string|pem|cert|json|prod|production|dev|development|staging|stage|test|local|old|new|current|primary|secondary|backup|main|default|[0-9]+))*\\?["'`]?[ \t]*[:=](?:(?:[^\n]{0,80}?[^\w+/.=-])?(\w[\w+=-]{15,})(?:[^\w+=-]|$)|[^\n]{0,80}\n[ \t]*(\w[\w+=-]{15,})[ \t]*\r?(?:\n|$))'''
+regex = '''(?i)[\w.-]*{{secret_word}}{{qualifiers}}\\?["'`]?[ \t]*[:=](?:(?:[^\n]{0,80}?[^\w+/.=-])?(\w[\w+=-]{15,})(?:[^\w+=-]|$)|[^\n]{0,80}\n[ \t]*(\w[\w+=-]{15,})[ \t]*\r?(?:\n|$))'''
 entropy = 3.5
-keywords = ["passw", "passphrase", "dbpass", "db_pass", "db-pass", "secret", "token", "sessionkey", "session_key", "session-key", "apikey", "api_key", "api-key", "accesskey", "access_key", "access-key", "privatekey", "private_key", "private-key", "signingkey", "signing_key", "signing-key", "encryptionkey", "encryption_key", "encryption-key", "credential", "bearer", "webhook", "_pat", "-pat", "_pwd", "-pwd"]
+keywords = ["{{keywords}}"]
 
   [[rules.allowlists]]
   regexes = [

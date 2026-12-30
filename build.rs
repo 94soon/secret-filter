@@ -13,8 +13,12 @@ use serde::Deserialize;
 #[path = "src/config.rs"]
 #[allow(dead_code)]
 mod config;
+#[path = "rules/fill.rs"]
+mod fill;
 #[path = "src/syntax.rs"]
 mod syntax;
+#[path = "src/words.rs"]
+mod words;
 
 use config::{Allowlist, Class, Origin, Rule, Rules, Str};
 
@@ -32,14 +36,15 @@ struct Classes {
 }
 
 fn main() {
-    for path in ["build.rs", "src/config.rs", "src/syntax.rs", GITLEAKS_RULES, CLASSES, OWN_RULES] {
+    let modules = ["build.rs", "rules/fill.rs", "src/config.rs", "src/syntax.rs", "src/words.rs"];
+    for path in modules.into_iter().chain([GITLEAKS_RULES, CLASSES, OWN_RULES]) {
         println!("cargo::rerun-if-changed={path}");
     }
 
     let mut rules = Rules::default();
     rules.extend(&read(GITLEAKS_RULES), Origin::Gitleaks).unwrap();
     classify(&mut rules.rules, &toml::from_str(&read(CLASSES)).unwrap());
-    rules.extend(&read(OWN_RULES), Origin::SecretFilter).unwrap();
+    rules.extend(&fill::fill(&read(OWN_RULES)), Origin::SecretFilter).unwrap();
     check_patterns(&rules);
 
     let table = format!(

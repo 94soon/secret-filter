@@ -42,6 +42,7 @@ mod rule_file;
 mod search;
 mod syntax;
 mod values;
+mod words;
 
 pub use config::{Class, ConfigError, Origin};
 pub use filter::{AllowedCommit, Filter};

@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use secret_filter::{Filter, FindOptions};
-use secret_filter_fake::{fake, rules, seed, shapes};
+use secret_filter_fake::{fake, own_rules, rules, seed, shapes};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -29,6 +29,7 @@ const USAGE: &str = "usage: secret-filter-tools COMMAND
   compare DIR REPORT REASONS      compare with a JSON report of `gitleaks dir`
   layers CHAINS CASES GITLEAKS    compare configurations that extend each other
   fakes                           print the fake for each rule and shape as JSON
+  rules                           print rules/own.toml with the words in place
   proof                           test each rule with fakes, once with the rule and
                                   once without it
   accidents DIR                   count the places where random values of secret
@@ -67,6 +68,10 @@ fn run(args: &[&str]) -> Result<ExitCode> {
             for name in rules().chain(shapes()) {
                 println!("{}", serde_json::to_string(&fake(name, seed()))?);
             }
+            Ok(ExitCode::SUCCESS)
+        }
+        ["rules"] => {
+            print!("{}", own_rules());
             Ok(ExitCode::SUCCESS)
         }
         ["proof"] => proof::run(seed()),
