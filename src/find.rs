@@ -441,15 +441,30 @@ impl Search<'_> {
         let regex = pattern.get(&rule.id)?;
         let mut matches = regex.matches(text);
         let (mut line, mut input_line) = (LastLine::default(), LastLine::default());
-        while let Some(found) = matches.next(&self.deadline)? {
+        // The last answer of `end_behind_ampersands`. Many matches can be in one long value.
+        let mut joined = 0..0;
+        // The values of keys have a shape of their own, so what follows is another word.
+        let behind_name = rule.origin == Origin::SecretFilter && rule.class != Class::Key;
+        // The last match without the word with a `&` at its end.
+        let mut shorter = None;
+        loop {
+            let is_shorter = shorter.is_some();
+            let next = match shorter.take() {
+                None => matches.next(&self.deadline)?,
+                shorter => shorter,
+            };
+            let Some(found) = next else { break };
             // Go sees characters, so that gitleaks has no empty match inside of one.
             if found.is_empty() && character_around(text, found.start).is_some() {
                 continue;
             }
-            if !self.is_new(&found) {
+            let is_new = self.is_new(&found);
+            let matched = trim_newlines(text, found);
+            let has_ampersand =
+                behind_name && !is_shorter && memchr(b'&', &text[matched.clone()]).is_some();
+            if !is_new && !has_ampersand {
                 continue;
             }
-            let matched = trim_newlines(text, found);
             let in_input = self.in_input(matched.clone());
             if self.options.honor_allow_comments
                 && input_line.ask(self.input, &in_input, 0, |line| {
@@ -467,7 +482,36 @@ impl Search<'_> {
                     secret = matched.start + group.start..matched.start + group.end;
                 }
             }
-            let value = &text[secret.clone()];
+            if is_shorter && secret == matched {
+                continue;
+            }
+            // A word with a `&` must not hide what is found without it: the note before it,
+            // and the value of a name that it ends with, which has an equals sign behind it.
+            if has_ampersand && is_word_with_ampersand(text, &matched, &secret) {
+                let in_name = |b: &&u8| b.is_ascii_alphanumeric() || b"_.-".contains(b);
+                let name = text[matched.clone()].iter().take_while(in_name).count();
+                matches.also_from(matched.start + name.max(1));
+                shorter = Some(matched.start..secret.start);
+            }
+            if !is_new {
+                continue;
+            }
+            if behind_name && matched.start < secret.start && is_name(text, &secret) {
+                matches.also_from(secret.start);
+            }
+            let mut end = secret.end;
+            if behind_name && text.get(end) == Some(&b'&') {
+                if !joined.contains(&end) {
+                    joined = end..end_behind_ampersands(text, end);
+                }
+                end = joined.end;
+            }
+            // The allowlists know the first piece, such as `null` in `null&mask`. One of
+            // up to three bytes says nothing: they leave out every value that is so short.
+            // Then they see more of it, but not all, since many matches can share the end.
+            let judged = if secret.len() < 4 { end.min(secret.start + 100) } else { secret.end };
+            let value = &text[secret.start..judged];
+            secret.end = end;
             if rule.entropy != 0.0 && entropy(value, &self.deadline)? <= rule.entropy {
                 continue;
             }
@@ -673,6 +717,43 @@ fn unescaped(text: &[u8], mut range: Range<usize>) -> Range<usize> {
         range.end -= 1;
     }
     range
+}
+
+/// Whether a value can be the name of another one: a word with a colon at its end or
+/// behind its closing quote.
+fn is_name(text: &[u8], value: &Range<usize>) -> bool {
+    match memchr(b':', &text[value.clone()]) {
+        Some(at) => at + 1 == value.len(),
+        None => matches!(text[value.end..], [b'"' | b'\'' | b'`', b':', ..]),
+    }
+}
+
+/// Whether a value is a word with a `&` that no quote opens. A note can stand before it.
+fn is_word_with_ampersand(text: &[u8], matched: &Range<usize>, value: &Range<usize>) -> bool {
+    let word = &text[value.clone()];
+    let before = text[matched.start..value.start].trim_ascii_end();
+    let is_quoted =
+        matches!(before, [.., b'"' | b'\'' | b'`']) && !matches!(before, [.., b'}' | b'>', b'"']);
+    memchr(b'&', word).is_some() && !word.iter().any(u8::is_ascii_whitespace) && !is_quoted
+}
+
+/// The end of an unquoted value whose first `&` is at `end`. What stands behind a `&`
+/// belongs to the value, unless it is empty, as in `value && command`, the next field of a
+/// form, as in `value&name=`, a name with an opening bracket, or a common HTML entity.
+fn end_behind_ampersands(text: &[u8], mut end: usize) -> usize {
+    while text.get(end) == Some(&b'&') {
+        let rest = &text[end + 1..];
+        let is_end = |b: &u8| b.is_ascii_whitespace() || b"\"'`,;|&<>(){}[]\\=".contains(b);
+        let len = rest.iter().position(is_end).unwrap_or(rest.len());
+        match (&rest[..len], rest.get(len)) {
+            (b"", _) | (_, Some(b'=' | b'(' | b'[' | b'{')) => break,
+            (b"amp" | b"lt" | b"gt" | b"quot" | b"apos" | b"nbsp" | [b'#', ..], Some(b';')) => {
+                break;
+            }
+            _ => end += 1 + len,
+        }
+    }
+    end
 }
 
 /// The line of the last match with the answers about it. A text can be a single line

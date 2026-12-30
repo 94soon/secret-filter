@@ -1,6 +1,15 @@
 # Names in source code.
 
 [[case]]
+text = "check(token=&key, secret={&buffer12},credential=&sha256);"
+
+[[case]]
+text = "  token: &TokenStream,"
+
+[[case]]
+text = "token = null&mask; secret = a&b;"
+
+[[case]]
 text = "  password: Password;"
 
 [[case]]

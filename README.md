@@ -366,7 +366,9 @@ answers they lead to. Your tests can read it too. In Rust it is the constant
   after decoding Base64, hexadecimal, percent and Unicode escapes.
 
 It differs from gitleaks in a few places. The allowlists with
-`regexTarget = "line"` see the whole line of a match. A rule about the path alone
+`regexTarget = "line"` see the whole line of a match. The rules of this package for a
+value behind a name read an unquoted value on behind a `&`, up to the next field of a
+form, and find the value behind the last of several names. A rule about the path alone
 also reports an empty file. While it walks through folders, gitleaks skips the
 paths of an allowlist even if its `condition = "AND"` asks for something in the
 text too, and `excludes_path` does not. A `gitleaks:allow` comment counts only if the caller

@@ -460,7 +460,7 @@ impl Searcher<'_> {
     /// The matches in their order, which do not overlap.
     pub fn matches<'s, 't>(&'s self, text: &'t [u8]) -> Matches<'s, 't> {
         let way = Way::Windows(Window { end: 0, next: 0 });
-        Matches { searcher: self, text, at: 0, last_end: None, way }
+        Matches { searcher: self, text, at: 0, later: Vec::new(), last_end: None, way }
     }
 
     pub fn has_groups(&self) -> bool {
@@ -611,6 +611,8 @@ pub(crate) struct Matches<'s, 't> {
     searcher: &'s Searcher<'s>,
     text: &'t [u8],
     at: usize,
+    /// More places to search from, none before `at`. See [`Matches::also_from`].
+    later: Vec<usize>,
     last_end: Option<usize>,
     way: Way,
 }
@@ -636,8 +638,20 @@ impl Matches<'_, '_> {
         if let Some(found) = &found {
             self.at = found.end;
             self.last_end = Some(found.end);
+            // From a place up to its start, a search finds the same match.
+            self.later.retain(|&at| at > found.start);
+            if let Some(first) = self.later.iter_mut().min().filter(|first| **first < found.end) {
+                std::mem::swap(first, &mut self.at);
+            }
         }
         Ok(found)
+    }
+
+    /// Looks for matches from here too, a place behind the start of the last match. The
+    /// search from the end of that match goes on as if there were no other one.
+    pub fn also_from(&mut self, at: usize) {
+        self.later.push(self.at.max(at));
+        self.at = self.at.min(at);
     }
 
     /// Finds the first match at or after `self.at`.
