@@ -392,11 +392,10 @@ fn without_marks(text: &[u8], mut value: Range<usize>) -> Range<usize> {
     value
 }
 
-/// A value with the marks around it and the characters beside them.
-pub(crate) fn with_neighbors(text: &[u8], value: &Range<usize>) -> Range<usize> {
+/// A value with the marks before it and the character before them.
+pub(crate) fn with_marks_before(text: &[u8], value: &Range<usize>) -> Range<usize> {
     let before = text[..value.start].iter().rev().take_while(|b| BEFORE.contains(b)).count();
-    let behind = text[value.end..].iter().take_while(|b| BEHIND.contains(b)).count();
-    value.start.saturating_sub(before + 1)..value.end + behind + 1
+    value.start.saturating_sub(before + 1)..value.end
 }
 
 fn is_random(value: &[u8]) -> bool {

@@ -453,7 +453,7 @@ impl Search<'_> {
             let is_first = |hit: &Hit| is_one_of(hit, &behind_names::RULES[..1]);
             let others = places(&|hit| !is_first(hit));
             let is_alone =
-                |hit: &Hit| !others.touch(&behind_names::with_neighbors(self.input, &hit.range));
+                |hit: &Hit| !others.touch(&behind_names::with_marks_before(text, &hit.range));
             let found = behind_names::Found {
                 all: places(&|_| true),
                 kept: places(&is_kept),
