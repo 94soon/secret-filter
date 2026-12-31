@@ -78,6 +78,14 @@ static PLAIN: LazyLock<Regex> = LazyLock::new(|| {
         "^(?:[a-z]{0,20}[0-9]{0,4}(?:(?:[A-Z][a-z]{1,15}|[A-Z]{2,6}[a-z]{2,15})[0-9]{0,4}){0,7}(?:[A-Z]{1,6}[0-9]{0,4})?|[A-Z]{1,20}[0-9]{0,4}|[0-9]{1,8})$",
     )
 });
+/// A list or a call of three names in code or more, or bytes as the header of a mail has them:
+/// `=?utf-8?Q?=C3=A9?=`.
+static NAMES_OR_BYTES: LazyLock<Regex> = LazyLock::new(|| {
+    let name = "[a-z]*(?:[A-Z][a-z]+)+";
+    regex(&format!(
+        r"^(?:{name}(?:(?:[(,]|::){name}){{2,}}|=\?[0-9A-Za-z-]+\?[Qq]\?(?:=[0-9A-F]{{2}})+\?=)$"
+    ))
+});
 
 /// The name of a secret, or of something that has one.
 pub(crate) struct Name {
@@ -379,14 +387,20 @@ fn is_random(value: &[u8]) -> bool {
     }
     UUID.is_match(read)
         // No word is as long, however few turns it has. A made-up one repeats its digits.
-        || HEX_KEY.is_match(read) && (b'0'..=b'f').filter(|b| read.contains(b)).count() >= 8
-        // More turns than several names in code have together.
-        || read.len() >= 32 && turns(read) as f64 >= read.len() as f64 * 0.45
+        || (HEX_KEY.is_match(read) && (b'0'..=b'f').filter(|b| read.contains(b)).count() >= 8
+            // More turns than several names in code have together.
+            || read.len() >= 32 && turns(read) as f64 >= read.len() as f64 * 0.45)
+            && !(value.len() <= READ && (counts_up(value) || NAMES_OR_BYTES.is_match(value)))
         || turns(read) >= TURNS
             && !read
                 .split(|b| !b.is_ascii_alphanumeric())
                 .filter(|part| !part.is_empty())
                 .all(is_plain)
+}
+
+/// Whether each digit is the next one, as in `78901234`.
+fn counts_up(value: &[u8]) -> bool {
+    value.windows(2).all(|two| two == b"90" || two[0].is_ascii_digit() && two[1] == two[0] + 1)
 }
 
 /// The words of a name in code are longer than a letter or two. So it takes fewer turns

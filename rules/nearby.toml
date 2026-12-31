@@ -30,9 +30,17 @@ description = "Token as the user of an address"
 regex = '''(?i)(?:{{start}}|\b)[a-z][a-z0-9+.-]{0,31}://(?:([^\s/?#:@"'`<>]{12,})(?::(?:[^\s/?#@"'`<>]{0,5}|x-oauth-basic))?|([^\s/?#:@"'`<>]{20,}):[^\s/?#@"'`<>]+)@'''
 keywords = ["://"]
 
-  # A name such as `git@` or `first.last@`, and the shell's `${image%%@*}`.
+  # A name such as `git@` or `first.last@`, and the shell's `${image%%@*}`. Also a placeholder
+  # in HTML, the address of a machine before a backslash, and `usernamepassword`.
   [[rules.allowlists]]
-  regexes = ['''^{{words}}$''', '''^{{reference}}$''', '''^\$\{[A-Za-z_][0-9A-Za-z_]*%+$''']
+  regexes = [
+    '''^{{words}}$''',
+    '''^{{reference}}$''',
+    '''^\$\{[A-Za-z_][0-9A-Za-z_]*%+$''',
+    '''^&lt;{{words}}&gt;$''',
+    '''^[0-9]{1,3}(?:\.[0-9]{1,3}){3}\\+$''',
+    '''(?i)^(?:user|name|login|pass|word)+$''',
+  ]
 
 [[rules]]
 id = "bracketed-value"

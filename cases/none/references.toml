@@ -15,6 +15,16 @@ text = "open http://localhost:3000&email=a@b or http://127.0.0.1:8080?to=a@b,c@d
 [[case]]
 text = "sed -E 's#https://([[:alnum:]_]+)@github.com#https://github.com#'"
 
+# What an example has as the user of an address
+[[case]]
+text = 'git clone http://&lt;user-name&gt;@git.example.com/team/app.git'
+
+[[case]]
+text = 'parse("http://192.168.100.7\\@git.example.com")'
+
+[[case]]
+text = "check('https://usernamepassword@example.com')"
+
 [[case]]
 text = "GITHUB_TOKEN=$GITHUB_TOKEN"
 

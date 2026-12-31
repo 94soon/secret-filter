@@ -1048,3 +1048,71 @@ fn a_long_value_is_random_also_where_its_characters_take_few_turns() {
         assert_leaves("value-after-name", &format!("API keys: see below. {value}"));
     }
 }
+
+/// Checks that `shape` stays by itself, and that a value joined to it is found, also far
+/// behind the beginning of what is joined.
+#[track_caller]
+fn assert_only_whole(shape: &str, joint: &str) {
+    assert_leaves("value-after-name", &format!("API keys: see below. {shape}"));
+    let long = vec![shape; 200 / shape.len() + 1].join(joint);
+    for value in ["long-token", "digits", "three-parts"].map(value) {
+        for before in [shape, &long] {
+            let text = format!("API keys: see below. {before}{joint}{value}");
+            assert!(cover(&find(&text), &text, &value), "{text}");
+        }
+    }
+}
+
+#[test]
+fn a_long_number_is_a_value_and_a_count_is_none() {
+    assert_finds("value-after-name", Class::Assigned, "API keys: see. VALUE", &value("digits"));
+    assert_only_whole(&"0123456789".repeat(4), "");
+    assert_only_whole(&"7890123456".repeat(4), ",");
+    // Only a value that is read to its end is none.
+    let count = "0123456789".repeat(21);
+    assert_leaves("value-after-name", &format!("API keys: see below. {}", &count[..200]));
+    assert_finds("value-after-name", Class::Assigned, "API keys: VALUE", &count[..201]);
+}
+
+#[test]
+fn a_value_has_commas_and_brackets_and_a_list_of_names_is_none() {
+    assert_only_whole("aCase,aLoop,aGoto,aStep,aType,aLine", ",");
+    assert_only_whole("Ok(ItemUse::Arg(PatType::Ref(TyRef::Any(ExprIf", "(");
+    let (random, parts) = (value("long-token"), value("three-parts"));
+    let two_names = format!("{0}{0},{0}{0}", &parts[..10]);
+    let pieces = format!("{},{}({}", &random[..12], &random[12..20], &random[20..]);
+    for value in [&two_names, &pieces] {
+        assert_finds("value-after-name", Class::Assigned, "API keys: see below. VALUE", value);
+    }
+}
+
+#[test]
+fn a_value_is_found_in_a_word_of_a_mail_header_and_its_bytes_are_none() {
+    let word = "=?utf-8?Q?=D0=9F=D1=80=D0=B8=D0=B2=D0=B5=D1=82?=";
+    assert_only_whole(word, "");
+    for value in ["long-token", "digits", "three-parts"].map(value) {
+        for form in ["=?utf-8?Q?VALUE?=", "=?utf-8?Q?=D0=9FVALUE?=", "=?utf-8?Q?VALUE"] {
+            let text = format!("API keys: see below. {form}").replace("VALUE", &value);
+            assert!(cover(&find(&text), &text, &value), "{text}");
+        }
+    }
+}
+
+#[test]
+fn a_token_is_found_beside_what_an_example_has_as_the_user_of_an_address() {
+    for user in [
+        "&lt;username&gt;",
+        "&lt;user-name&gt;",
+        r"192.168.100.7\\",
+        r"192.168.100.70\",
+        "usernamepassword",
+        "LoginUserName",
+    ] {
+        assert_leaves("url-user", &format!("https://{user}@git.example.com/a"));
+    }
+    let token = value("token");
+    for form in ["&lt;VALUE&gt;", r"192.168.100.7\VALUE", r"VALUE\\", "usernamepasswordVALUE"] {
+        let user = form.replace("VALUE", &token);
+        assert_finds("url-user", Class::Key, "https://VALUE@git.example.com/a", &user);
+    }
+}

@@ -299,6 +299,11 @@ entropy = 3.5
 [hex-of-few-turns]
 value = '[0-9]{14}[a-f]{10}[0-9]{8}'
 
+# With the entropy of eight different digits or more.
+[digits]
+value = '[0-9]{40}'
+entropy = 2.9
+
 [three-parts]
 value = '(?:[A-Z][a-z]{3}){2}[A-Z][a-z][_-](?:[A-Z][a-z]{3}){2}[A-Z][a-z][_-](?:[A-Z][a-z]{3}){2}[A-Z][a-z]'
 

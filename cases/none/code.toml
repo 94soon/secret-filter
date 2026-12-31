@@ -52,5 +52,28 @@ text = "let authToken = session.value"
 [[case]]
 text = "export const hasToken = count > 0 ? a : b"
 
+# Names in a call or a list, a ruler and a word of a mail header
+[[case]]
+text = '''
+if let Some(token) = next_token(&input) {
+    return Ok(ItemUse::Arg(PatType::Ref(TyRef::Any(ExprIf(inner))))));
+}
+'''
+
+[[case]]
+text = "syntax cluster aTokens add=aCase,aLoop,aGoto,aStep,aType,aLine"
+
+[[case]]
+text = '''
+use reader::token::digit;
+let line = "0123456789012345678901234567890123456789";
+'''
+
+[[case]]
+text = '''
+token = parser.next(text)
+assert str(token) == "=?utf-8?Q?=D0=9F=D1=80=D0=B8=D0=B2=D0=B5=D1=82?="
+'''
+
 [[case]]
 text = "src/session.rs:14:  refresh_token: Option<RefreshToken>,"
