@@ -182,13 +182,23 @@ pub(crate) struct Found {
     pub last: Places,
 }
 
+impl Found {
+    /// The part of a value that the exceptions are asked about. With findings in it there can
+    /// be many long values that begin together, so only what they all share is read.
+    pub(crate) fn asked(&self, value: &Range<usize>) -> Range<usize> {
+        let is_whole = value.len() <= READ || !self.all.touch(value);
+        value.start..if is_whole { value.end } else { value.start + READ }
+    }
+}
+
 /// Calls `report` with each value in reach of `names`, which are in the order of their
-/// place. It says whether the value is one.
+/// place. It says whether the value is one, by the part in [`Found::asked`].
 ///
 /// A finding can end what is joined to it or be a part of it, and no rule says which. So
-/// each piece of a run from its start or the end of a finding to the start of a finding or
-/// its end is looked at, also with findings inside. One more finding only adds pieces: it
-/// never hides a value of the run that would be found without it.
+/// each piece of a run is looked at that begins where the run, a finding or the first name in
+/// it lets a value begin, and ends with the run or before a finding, also with findings
+/// inside. One more finding hides none of these values, but one of [`Found::last`] can put
+/// what comes later out of reach.
 pub(crate) fn values(
     text: &[u8],
     names: &[Name],
@@ -204,6 +214,8 @@ pub(crate) fn values(
     let (mut starts, mut ends) = (Vec::new(), Vec::new());
     // Where the reach begins, and whether the name before it counts tokens.
     let mut last: Option<(usize, bool)> = None;
+    // Where it begins at the least, whatever values are behind the name.
+    let mut name_at = 0;
     let limit = if is_longer { LONGER_NAME_REACH } else { REACH };
     // The first name can end inside a run.
     let mut at = names.peek().map_or(text.len(), |name| name.end);
@@ -218,15 +230,27 @@ pub(crate) fn values(
         // A name can end inside the run: `token=value`.
         while let Some(name) = names.next_if(|name| name.end <= run.start) {
             last = Some((name.end, name.is_token));
+            name_at = name.end;
         }
         let mut start = match last {
             Some((from, _)) if in_reach(text, from, run.start, limit) => run.start,
             _ => run.end,
         };
-        while let Some(name) = names.next_if(|name| name.end < run.end) {
-            start = start.min(name.end);
-            last = Some((name.end, name.is_token));
+        // Where the first name in the run ends, as in `https://h.example/?token=value`. The
+        // run is in reach of the name before it for certain, or only by way of the values
+        // and numbers between them. Then this one counts by itself too.
+        let mut first = names.peek().map_or(run.end, |name| name.end.min(run.end));
+        if last.is_some_and(|(_, counts)| {
+            in_reach(text, name_at, run.start, limit)
+                && !(counts && text[name_at..run.start].iter().any(u8::is_ascii_digit))
+        }) {
+            first = run.end;
         }
+        while let Some(name) = names.next_if(|name| name.end < run.end) {
+            last = Some((name.end, name.is_token));
+            name_at = name.end;
+        }
+        start = start.min(first);
         if start == run.end {
             continue;
         }
@@ -235,61 +259,72 @@ pub(crate) fn values(
         }
         inside.retain(|place| place.end > start);
         starts.clear();
-        starts.push(start);
-        starts.extend(inside.iter().map(|place| place.end).filter(|end| *end < run.end));
+        starts.extend([start, first]);
+        starts.extend(inside.iter().map(|place| place.end));
+        starts.retain(|start| *start < run.end);
         starts.sort_unstable();
         starts.dedup();
         ends.clear();
         ends.extend(inside.iter().map(|place| place.start).filter(|end| *end > start));
         ends.push(run.end);
         ends.dedup();
+        // A value that ends before the last name in the run can be the last one.
+        let mut values = ends.iter().map(|end| without_marks(text, start..*end));
+        if let Some(value) = values.find(|value| value.len() >= SHORTEST) {
+            name_at = name_at.min(value.end);
+        }
         // To where the values so far go. What ends before is a part of one.
         let mut done = start;
         for &start in &starts {
-            count += 1;
-            if count % 1000 == 0 {
-                deadline.check()?;
-            }
+            let is_short = |end: &usize| without_marks(text, start..*end).len() <= READ;
             let mut left = ends.len();
             while left > 0 && ends[left - 1] > start {
+                count += 1;
+                if count % 1000 == 0 {
+                    deadline.check()?;
+                }
                 left -= 1;
                 let end = ends[left];
                 let value = without_marks(text, start..end);
                 if value.len() < SHORTEST || !is_longer && end <= done {
                     break;
                 }
+                // The longer pieces read the same.
+                let next = |left: usize| match value.len() > READ {
+                    true => ends[..left].partition_point(|end| *end <= start || is_short(end)),
+                    false => left,
+                };
                 if !is_random(&text[value.clone()]) {
-                    if value.len() > READ {
-                        // The longer pieces read the same.
-                        let is_short = |end: &usize| without_marks(text, start..*end).len() <= READ;
-                        left = ends[..left].partition_point(|end| *end <= start || is_short(end));
-                    }
+                    left = next(left);
                     continue;
                 }
                 let goes_on = is_longer && !found.last.touch(&value);
                 if is_longer {
                     let Some((from, counts)) = last else { break };
                     if !in_reach(text, from, value.start, limit)
-                        || counts && has_count(text.get(from..value.start).unwrap_or_default())
+                        || counts && has_count(&text[..value.start], from)
                     {
                         break;
                     }
-                    if is_of_an_object(text, &value) && !found.all.touch(&value) {
+                    if !found.all.touch(&value) && is_of_an_object(text, &value) {
                         continue;
                     }
                     if goes_on {
                         last = Some((value.end.max(from), counts));
                     }
                 }
-                if end > done && !found.kept.hold(&value) && !report(value)? {
+                // The reach can go on from a shorter one.
+                let to_go_on =
+                    || ends[..left].partition_point(|end| !found.last.touch(&(start..*end)));
+                if end > done && !found.kept.hold(&value) && !report(value.clone())? {
+                    left = if goes_on { next(left) } else { next(left).max(to_go_on()) };
                     continue;
                 }
                 done = done.max(end);
                 if goes_on {
                     break;
                 }
-                // The rest is a part of it, but the reach can go on from there.
-                left = ends[..left].partition_point(|end| !found.last.touch(&(start..*end)));
+                left = to_go_on();
             }
         }
     }
@@ -375,9 +410,9 @@ fn turns(value: &[u8]) -> usize {
 
 /// Whether a text says how many tokens there are: `1,234 in`, `~12k`. The number of an
 /// item in a list counts nothing.
-fn has_count(text: &[u8]) -> bool {
+fn has_count(text: &[u8], from: usize) -> bool {
     let is_word = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
-    let mut at = 0;
+    let mut at = from.min(text.len());
     while let Some(start) = text[at..].iter().position(u8::is_ascii_digit).map(|i| at + i) {
         let digits = text[start..].iter().take_while(|b| b.is_ascii_digit()).count();
         let len = text[start..].iter().take_while(|b| b"0123456789.,_".contains(b)).count();
@@ -404,4 +439,168 @@ fn is_of_an_object(text: &[u8], value: &Range<usize>) -> bool {
     let end = own.map_or(value.start, |i| value.start + i + 1);
     let start = value.start.saturating_sub(40).max(end.saturating_sub(100));
     OF_AN_OBJECT.is_match(&text[start..end])
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use secret_filter_fake::{fake, seed};
+
+    use super::*;
+
+    /// The simplest way: only what is between the findings, and each of them ends the reach.
+    fn between(
+        text: &[u8],
+        names: &[Name],
+        found: &[Range<usize>],
+        is_longer: bool,
+    ) -> Vec<Range<usize>> {
+        let mut found = found.to_vec();
+        found.sort_by_key(|place| place.start);
+        let mut found = found.iter().peekable();
+        let mut names = names.iter().peekable();
+        let limit = if is_longer { LONGER_NAME_REACH } else { REACH };
+        let (mut from, mut reach, mut counts) = (0, 0, false);
+        let (mut values, mut next) = (Vec::new(), 0);
+        while let Some(run) = next_run(text, next) {
+            next = run.end;
+            let mut at = if run.start < reach { run.start } else { run.end };
+            while let Some(name) = names.next_if(|name| name.end < run.end) {
+                (from, reach, counts) = (name.end, name.end + limit, name.is_token);
+                if run.start < reach {
+                    at = at.min(run.start.max(name.end));
+                }
+            }
+            while at < run.end {
+                while found.next_if(|place| place.end <= at).is_some() {}
+                let place = found.peek().filter(|place| place.start < run.end);
+                let value =
+                    without_marks(text, at..place.map_or(run.end, |place| place.start.max(at)));
+                at = place.map_or(run.end, |place| place.end);
+                if value.len() < SHORTEST || !is_random(&text[value.clone()]) {
+                    continue;
+                }
+                if is_longer {
+                    if value.start >= reach {
+                        break;
+                    }
+                    if counts && has_count(&text[..value.start], from) {
+                        reach = 0;
+                        break;
+                    }
+                    if is_of_an_object(text, &value) {
+                        continue;
+                    }
+                    (from, reach) = (value.end, value.end + limit);
+                }
+                values.push(value);
+            }
+        }
+        values
+    }
+
+    /// Findings of all kinds at any places of a text, which hold, cross and touch each other.
+    #[test]
+    fn each_value_between_findings_is_found_whatever_else_is_found() {
+        // Whether the simplest way knows a finding, whether it is kept, and whether it ends the
+        // reach.
+        const KINDS: [(bool, bool, bool); 5] = [
+            (false, false, false),
+            (true, false, false),
+            (false, true, false),
+            (true, true, false),
+            (true, true, true),
+        ];
+        let words = "https://|h.example/|path/|run_id=|id:|key=|&|@|-|_|.|(|)|,| | |\n|://\
+            | 1,234 in | and the next one is ";
+        let words: Vec<_> = words.split('|').collect();
+        let first = seed();
+        let mut state = u64::from(first);
+        let mut below = |count: usize| {
+            state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (state >> 33) as usize % count
+        };
+        let made: Vec<_> = (0..40)
+            .map(|i| fake(["long-token", "hex-key", "github-pat"][i % 3], first + i as u32))
+            .collect();
+        let mut counts = [0; 2];
+        for round in 0..20_000 {
+            let mut text = String::new();
+            let mut cuts = vec![0];
+            for _ in 0..2 + below(30) {
+                if below(5) < 2 {
+                    let value = made[below(made.len())].value();
+                    let times = if below(12) == 0 { 6 } else { 1 };
+                    text += &value[..value.len().min(3 + below(40))].repeat(times);
+                } else {
+                    text += words[below(words.len())];
+                }
+                cuts.push(text.len());
+            }
+            let text = text.as_bytes();
+            let mut place = || {
+                let mut at =
+                    || if below(3) == 0 { below(text.len() + 1) } else { cuts[below(cuts.len())] };
+                let (one, other) = (at(), at());
+                one.min(other)..one.max(other)
+            };
+            let mut names: Vec<_> = (0..3).map(|_| place().start).chain([0]).collect();
+            names.sort_unstable();
+            names.dedup();
+            let more = place();
+            let mut all: Vec<_> =
+                (0..8).map(|_| place()).filter(|place| !place.is_empty()).collect();
+            all.truncate(below(9));
+            let names: Vec<_> =
+                names.into_iter().map(|end| Name { end, is_token: below(5) == 0 }).collect();
+            let all: Vec<_> = all.into_iter().map(|place| (place, KINDS[below(5)])).collect();
+            let longest = 12 + below(60);
+            let of = |is_wanted: fn(&(bool, bool, bool)) -> bool| {
+                let places = all.iter().filter(move |(_, kind)| is_wanted(kind));
+                places.map(|(place, _)| place.clone()).collect::<Vec<_>>()
+            };
+            let (known, kept) = (of(|kind| kind.0), of(|kind| kind.1));
+            for is_longer in [false, true] {
+                let find = |more: Option<&Range<usize>>, longest: usize| {
+                    let found = Found {
+                        all: Places::new(of(|_| true).into_iter().chain(more.cloned())),
+                        kept: Places::new(kept.iter().cloned()),
+                        last: Places::new(of(|kind| kind.2).into_iter()),
+                    };
+                    let mut places = kept.clone();
+                    let deadline = Deadline::after(Duration::from_secs(60));
+                    let report = |value: Range<usize>| {
+                        let is_value = value.len() <= longest;
+                        places.extend(is_value.then_some(value));
+                        Ok(is_value)
+                    };
+                    values(text, &names, &found, is_longer, &deadline, report).unwrap();
+                    places
+                };
+                let covers = |values: &[Range<usize>], value: &Range<usize>| {
+                    value.clone().all(|at| values.iter().any(|place| place.contains(&at)))
+                };
+                let expected = between(text, &names, &known, is_longer);
+                counts[usize::from(is_longer)] += expected.len();
+                let values = find(None, usize::MAX);
+                let shown = format!("seed {first}, round {round}, {is_longer}: {all:?}");
+                for value in &expected {
+                    assert!(covers(&values, value), "{shown}, {value:?}");
+                }
+                // The longest pieces are refused, as an exception can do it.
+                let rest = find(None, longest);
+                for value in expected.iter().filter(|value| value.len() <= longest) {
+                    assert!(covers(&rest, value), "{shown}, up to {longest}, {value:?}");
+                }
+                if !more.is_empty() {
+                    let with_more = find(Some(&more), usize::MAX);
+                    for value in &values {
+                        assert!(covers(&with_more, value), "{shown}, with {more:?}, {value:?}");
+                    }
+                }
+            }
+        }
+        assert!(counts.iter().all(|count| *count > 5_000), "{counts:?}");
+    }
 }

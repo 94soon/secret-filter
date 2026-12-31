@@ -444,20 +444,18 @@ impl Search<'_> {
                 let hits = hits.iter().filter(is_counted).filter(|hit| is_wanted(hit));
                 Places::new(hits.map(|hit| hit.range.clone()))
             };
-            // The first of the two rules can find another finding with what is joined to it.
-            // That says no more than the other one.
-            let is_first = |hit: &Hit| is_one_of(hit, &behind_names::RULES[..1]);
-            let others = places(&|hit| ends(hit) && !is_first(hit));
             let found = behind_names::Found {
                 all: places(&|_| true),
                 kept: places(&is_kept),
-                last: places(&|hit| ends(hit) && !(is_first(hit) && others.touch(&hit.range))),
+                last: places(&ends),
             };
             let (mut line, mut comment_line) = (LastLine::default(), LastLine::default());
             let report = |range: Range<usize>| {
-                let value = &self.input[range.clone()];
+                let asked = found.asked(&range);
+                let value = &self.input[asked.clone()];
+                clock::count_work(value.len());
                 if self.has_allow_comment(&range, &mut comment_line)?
-                    || self.allowed(rule, self.input, &range, value, &mut line)?
+                    || self.allowed(rule, self.input, &asked, value, &mut line)?
                 {
                     return Ok(false);
                 }
@@ -1188,6 +1186,28 @@ mod tests {
         };
         let (short, long) = (work(&nested(50)), work(&nested(200)));
         assert!(long < short + 30.0, "nested: {short} {long}");
+    }
+
+    /// A value with many findings inside, where an exception fits each long piece.
+    #[test]
+    fn the_work_for_a_value_with_exceptions_grows_with_its_length() {
+        let options = FindOptions { nearby: true, ..Default::default() };
+        let first = seed();
+        let keys: Vec<_> = (0..50).map(|i| fake("github-pat", first + i)).collect();
+        for exception in ["stopwords = ['zzq']", "regexes = ['zzq']", "regexes = ['zzq,?$']"] {
+            let filter = Filter::with_config(&format!("[[allowlists]]\n{exception}")).unwrap();
+            for name in ["API keys:", "Password 2, for all of us:"] {
+                let work = |count: usize| {
+                    let keys = keys.iter().cycle().take(count);
+                    let joined: String = keys.map(|key| format!("{},zzq,", key.value())).collect();
+                    clock::WORK.set(0);
+                    filter.find(format!("{name} {joined}"), &options).unwrap();
+                    clock::WORK.get() as f64 / joined.len() as f64
+                };
+                let (short, long) = (work(100), work(800));
+                assert!(long < short + 5.0, "{exception}, {name} {short} {long}");
+            }
+        }
     }
 
     /// Each value goes on to the end of the line, as in `token:a&token:b&`.

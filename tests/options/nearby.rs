@@ -486,25 +486,57 @@ fn the_reach_of_a_name_has_an_end() {
 fn the_reach_goes_on_from_a_value_that_another_rule_finds() {
     let (first, last) = (format!("Q{}", value("long-token")), value("hex-key"));
     let key = fake("hex-key", seed() + 1).value().to_owned();
-    let (user, far) = (value("url-user"), "말".repeat(80));
+    let (user, far) = (&first[..14], "말".repeat(70));
     let bearer = value("twitter-bearer-token");
+    // Only a longer name, so that no value is in the longer reach of the other rule.
+    let name = "Password 2, for all of us:";
     for (rule, name, between) in [
-        ("assigned-option", "Password 2, for all:", format!("deploy --api-key '{first}'")),
-        ("signature-value", "Password 2, for all:", format!("set WEBHOOK_SIGN={first}")),
-        ("url-user", "Password 2, for all:", format!("https://{user}@git.example.com/a.git")),
-        ("url-token", "Password 2, for all:", format!("https://{key}@git.example.com/a.git")),
-        ("web-token-in-base64", "Password 2, for all:", value("web-token-in-base64")),
-        (
-            "value-after-korean-or-japanese-name",
-            "Password 2, for all:",
-            format!("비밀번호: {first}"),
-        ),
+        ("assigned-option", name, format!("deploy --api-key '{first}'")),
+        ("signature-value", name, format!("set WEBHOOK_SIGN={first}")),
+        ("url-user", name, format!("https://{user}@git.example.com/a.git")),
+        ("url-token", name, format!("https://{key}@git.example.com/a.git")),
+        ("web-token-in-base64", name, value("web-token-in-base64")),
+        ("value-after-korean-or-japanese-name", name, format!("비밀번호: {first}")),
         ("generic-described-value", "access_key_idtwitter =", format!("\"{bearer}\"")),
+        // The value beside the key is the one that the reach goes on from.
+        ("github-pat", name, format!("{},{first}", value("github-pat"))),
     ] {
         let text = format!("{name} {between} {far} {last}");
         let found = find(&text);
         assert!(found.iter().any(|item| item.rule == rule), "{text}\n{found:#?}");
         assert!(cover(&found, &text, &last), "{text}\n{found:#?}");
+    }
+}
+
+#[test]
+fn a_value_is_found_behind_a_name_in_an_address() {
+    let (first, last) = (value("hex-key"), value("long-token"));
+    let words = "and also there as the last one of them,";
+    let user = format!("it is in the file at https://{first}@git.example.com/a.git");
+    for before in [
+        "See".to_owned(),
+        format!("Password 2, for all of us: {user} {words}"),
+        format!("Token of the billing service: it has 1,234 calls, trace {first} at"),
+        format!("Tokens for the new job: 1,234 in and 5,678 out, trace {first} at"),
+    ] {
+        for name in ["token.prod=", "api_key.main=", "secret/x=", "credential.0="] {
+            for start in ["https://h.example/login?", "https://h.example/login?page=2&"] {
+                let text = format!("{before} {start}{name}{last} there");
+                let found = find(&text);
+                assert!(cover(&found, &text, &last), "{text}\n{found:#?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn an_address_in_reach_of_a_name_is_looked_at_as_a_whole() {
+    // It has plain parts, but behind its own name it does not begin with a word.
+    let address = "credential.https://a%20b%20c/.helper";
+    assert!(!find(address).is_empty());
+    for len in [10, 92] {
+        let text = format!("password=bar {} {address}", "말".repeat(len));
+        assert_eq!(find(&text), [], "{text}");
     }
 }
 
