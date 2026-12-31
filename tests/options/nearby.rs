@@ -3,7 +3,7 @@
 use std::sync::LazyLock;
 
 use secret_filter::{Class, Filter, FindOptions, Found};
-use secret_filter_fake::{fake, seed};
+use secret_filter_fake::{fake, rules, seed, shapes};
 
 static FILTER: LazyLock<Filter> = LazyLock::new(Filter::builtin);
 
@@ -95,6 +95,8 @@ fn a_token_is_found_as_the_user_of_an_address() {
         }
     }
     let text = format!("https://VALUE:{short}@git.example.com/a");
+    assert_finds("url-user", Class::Key, &text, &long);
+    let text = format!("https://{short}@https://{token}@https://VALUE@git.example.com/a");
     assert_finds("url-user", Class::Key, &text, &long);
     assert_leaves("url-user", "https://user%40host@git.example.com/a");
     for user in ["first.last", "${user.name}", "${image%%", "${image%", "$USER", "{{ user }}"] {
@@ -483,12 +485,15 @@ fn the_reach_of_a_name_has_an_end() {
 #[test]
 fn the_reach_goes_on_from_a_value_that_another_rule_finds() {
     let (first, last) = (format!("Q{}", value("long-token")), value("hex-key"));
+    let key = fake("hex-key", seed() + 1).value().to_owned();
     let (user, far) = (value("url-user"), "말".repeat(80));
     let bearer = value("twitter-bearer-token");
     for (rule, name, between) in [
         ("assigned-option", "Password 2, for all:", format!("deploy --api-key '{first}'")),
         ("signature-value", "Password 2, for all:", format!("set WEBHOOK_SIGN={first}")),
         ("url-user", "Password 2, for all:", format!("https://{user}@git.example.com/a.git")),
+        ("url-token", "Password 2, for all:", format!("https://{key}@git.example.com/a.git")),
+        ("web-token-in-base64", "Password 2, for all:", value("web-token-in-base64")),
         (
             "value-after-korean-or-japanese-name",
             "Password 2, for all:",
@@ -515,9 +520,54 @@ fn a_value_is_found_with_what_is_joined_to_it() {
         let value = &joined[joined.find(&long[..14]).unwrap()..];
         assert!(cover(&found, &text, value), "{text}\n{found:#?}");
     }
-    // The host of an address is no part of it.
-    let text = format!("API keys: https://{long}@git.example.com/docs/v2/Api");
-    assert_leaves("value-after-name", &text);
+}
+
+#[test]
+fn a_second_value_is_found_however_it_is_joined_to_that_of_any_rule() {
+    let own = "[[rules]]\nid = 'own'\nclass = 'guess'\nregex = '''://([^\\s/@]+)@'''";
+    let filter = Filter::with_config(own).unwrap();
+    // What the two rules for names find when no other rule finds anything.
+    let for_names = ["value-after-name", "value-after-longer-name"];
+    let others: Vec<_> = rules().filter(|id| !for_names.contains(id)).collect();
+    let alone = Filter::with_config(&format!("[extend]\ndisabledRules = {others:?}")).unwrap();
+    let options = FindOptions { nearby: true, ..Default::default() };
+    let (random, password) = (value("hex-key"), value("password"));
+    let names = ["API_KEY_STAGING:", "API keys:", "Password 2, for all of us:"];
+    let mut values = 0;
+    for kind in rules().chain(shapes()) {
+        let first = value(kind);
+        // Behind one in several pieces the reach of a longer name can end.
+        if first.contains(|c: char| c.is_whitespace() || "\"'`<>\\".contains(c)) {
+            continue;
+        }
+        for joined in [
+            format!("{first}{random}"),
+            format!("{first}-{random}"),
+            format!("{first}_{random}"),
+            format!("https://{first}@git.example.com/{random}"),
+            format!("{first}https://h.example/{random}"),
+            format!("{first}-https://h.example/{random}"),
+            format!("{first}_https://h.example/?q={random}"),
+            format!("https://{password}@https://{first}@git.example.com/a"),
+        ] {
+            for name in names {
+                let text = format!("{name} {joined} there");
+                let expected = alone.find(&text, &options).unwrap();
+                let mut found = filter.find(&text, &options).unwrap();
+                values += expected.len();
+                // A caller drops the guesses, but it can keep those of its own rules.
+                for kept in [&["generic-described-value", "own"][..], &["generic-described-value"]]
+                {
+                    found.retain(|item| item.class != Class::Guess || kept.contains(&&*item.rule));
+                    for item in &expected {
+                        let is_found = cover(&found, &text, &text[item.start..item.end]);
+                        assert!(is_found, "{kind}: {text}\n{found:#?}");
+                    }
+                }
+            }
+        }
+    }
+    assert!(values > 4000, "{values}");
 }
 
 #[test]

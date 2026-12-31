@@ -1,6 +1,6 @@
 use std::cell::OnceCell;
 use std::cmp::Reverse;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fmt;
 use std::ops::Range;
 use std::time::Duration;
@@ -9,7 +9,7 @@ use aho_corasick::{AhoCorasick, AhoCorasickKind};
 use memchr::{memchr, memchr_iter, memmem, memrchr};
 
 use crate::Filter;
-use crate::behind_names;
+use crate::behind_names::{self, Places};
 use crate::clock::{self, Deadline};
 use crate::config::{Class, Origin, Str, Target};
 use crate::copies::{self, Parts, Value};
@@ -417,57 +417,63 @@ impl Search<'_> {
                 }
             }
             let rule_of = |hit: &Hit| hit.rule.map(|index| &self.filter.rules[index]);
-            let is_guess = |rule: &Rule| rule.class == Class::Guess;
-            // A value that a rule for one vendor guesses too does not end the reach.
-            let is_of_a_vendor = |rule: &Rule| is_guess(rule) && !rule.id.contains("generic");
-            let guessed: HashSet<_> = hits
-                .iter()
-                .filter(|hit| is_longer && rule_of(hit).is_some_and(is_of_a_vendor))
-                .map(|hit| hit.range.clone())
-                .collect();
-            let is_judged = |hit: &&Hit| match rule_of(hit) {
-                Some(rule) if rule.id == "generic-described-value" => {
-                    is_longer && !guessed.contains(&hit.range)
-                }
-                Some(rule) => {
-                    !is_guess(rule) && !behind_names::JUDGE_THEIR_VALUE_ALONE.contains(&&*rule.id)
-                }
+            // The caller can drop what its own rules find, and use what they only guess.
+            let is_of_caller =
+                |hit: &Hit| rule_of(hit).is_some_and(|rule| rule.origin == Origin::Config);
+            // The rule for a described name comes with the longer names, not before them.
+            let is_counted = |hit: &&Hit| match rule_of(hit) {
+                Some(rule) if rule.id == "generic-described-value" => is_longer,
+                Some(rule) => rule.class != Class::Guess || is_of_caller(hit),
                 None => true,
             };
-            let mut judged: Vec<_> =
-                hits.iter().filter(is_judged).map(|hit| hit.range.clone()).collect();
-            // Of several that start together the shortest is the value, and the others have
-            // text behind it that no rule looked at alone.
-            judged.sort_by_key(|range| (range.start, range.end));
-            judged.dedup_by_key(|range| range.start);
+            // What a rule for one kind of value finds is more than a described value. So the
+            // guess of the rule for those does not count where the two are the same.
+            let specific = Places::new(hits.iter().filter_map(|hit| {
+                let rule = rule_of(hit)?;
+                let is_specific = rule.class != Class::Assigned && !rule.id.contains("generic");
+                (is_specific && rule.origin != Origin::SecretFilter).then(|| hit.range.clone())
+            }));
+            let is_kept = |hit: &Hit| {
+                let is_guess = rule_of(hit).is_some_and(|rule| rule.class == Class::Guess);
+                !is_of_caller(hit) && !(is_guess && specific.hold(&hit.range))
+            };
+            let is_one_of =
+                |hit: &Hit, ids: &[&str]| rule_of(hit).is_some_and(|rule| ids.contains(&&*rule.id));
+            let ends = |hit: &Hit| is_kept(hit) && !is_one_of(hit, &behind_names::REACH_GOES_ON);
+            let places = |is_wanted: &dyn Fn(&Hit) -> bool| {
+                let hits = hits.iter().filter(is_counted).filter(|hit| is_wanted(hit));
+                Places::new(hits.map(|hit| hit.range.clone()))
+            };
+            // The first of the two rules can find another finding with what is joined to it.
+            // That says no more than the other one.
+            let is_first = |hit: &Hit| is_one_of(hit, &behind_names::RULES[..1]);
+            let others = places(&|hit| ends(hit) && !is_first(hit));
+            let found = behind_names::Found {
+                all: places(&|_| true),
+                kept: places(&is_kept),
+                last: places(&|hit| ends(hit) && !(is_first(hit) && others.touch(&hit.range))),
+            };
             let (mut line, mut comment_line) = (LastLine::default(), LastLine::default());
-            for range in
-                behind_names::values(self.input, &names, &judged, is_longer, &self.deadline)?
-            {
+            let report = |range: Range<usize>| {
+                let value = &self.input[range.clone()];
                 if self.has_allow_comment(&range, &mut comment_line)?
-                    || self.allowed(
-                        rule,
-                        self.input,
-                        &range,
-                        &self.input[range.clone()],
-                        &mut line,
-                    )?
+                    || self.allowed(rule, self.input, &range, value, &mut line)?
                 {
-                    continue;
+                    return Ok(false);
                 }
-                let match_start = range.start;
-                let place = range.clone();
                 let hit = Hit {
                     rule: Some(index),
-                    range,
-                    match_start,
+                    match_start: range.start,
                     pass: 0,
-                    place,
+                    place: range.clone(),
+                    range,
                     vendor: None,
                     literals: Vec::new(),
                 };
                 self.push(hits, hit)?;
-            }
+                Ok(true)
+            };
+            behind_names::values(self.input, &names, &found, is_longer, &self.deadline, report)?;
         }
         Ok(())
     }

@@ -20,11 +20,12 @@ use crate::find::FindError;
 /// The ids of the two rules, in the order in which they search.
 pub(crate) const RULES: [&str; 2] = ["value-after-name", "value-after-longer-name"];
 
-/// Rules that say nothing about what is joined to their value or comes after it. The two
-/// rules here find such a value once more, with the rest of its run, and go on from it.
-pub(crate) const JUDGE_THEIR_VALUE_ALONE: [&str; 5] = [
+/// Rules that say nothing about what comes after their value: the reach of a longer name
+/// goes on behind it, as it does behind a value that no other rule finds.
+pub(crate) const REACH_GOES_ON: [&str; 6] = [
     "assigned-option",
     "signature-value",
+    "url-token",
     "url-user",
     "value-after-korean-or-japanese-name",
     "web-token-in-base64",
@@ -140,18 +141,67 @@ fn character(text: &[u8], at: usize) -> Option<(char, usize)> {
     )
 }
 
-/// Finds the values in reach of `names`, which are in the order of their place. What is at
-/// one of the places in `found`, sorted by their start, is judged already.
+/// Places in the order of their start, each with the furthest end so far.
+pub(crate) struct Places(Vec<(Range<usize>, usize)>);
+
+impl Places {
+    pub(crate) fn new(places: impl Iterator<Item = Range<usize>>) -> Self {
+        let mut places: Vec<_> = places.map(|place| (place, 0)).collect();
+        places.sort_unstable_by_key(|(place, _)| place.start);
+        let mut furthest = 0;
+        for (place, end) in &mut places {
+            furthest = furthest.max(place.end);
+            *end = furthest;
+        }
+        Self(places)
+    }
+
+    /// The furthest end of those that start before `at`.
+    fn end_before(&self, at: usize) -> usize {
+        let count = self.0.partition_point(|(place, _)| place.start < at);
+        count.checked_sub(1).map_or(0, |i| self.0[i].1)
+    }
+
+    /// Whether one of them has all of `value`.
+    pub(crate) fn hold(&self, value: &Range<usize>) -> bool {
+        self.end_before(value.start + 1) >= value.end
+    }
+
+    /// Whether one of them has a part of `value`.
+    pub(crate) fn touch(&self, value: &Range<usize>) -> bool {
+        self.end_before(value.end) > value.start
+    }
+}
+
+/// The places of the other findings.
+pub(crate) struct Found {
+    pub all: Places,
+    /// Those that need no second finding for a value in them.
+    pub kept: Places,
+    /// Those behind which the reach of a longer name does not go on.
+    pub last: Places,
+}
+
+/// Calls `report` with each value in reach of `names`, which are in the order of their
+/// place. It says whether the value is one.
+///
+/// A finding can end what is joined to it or be a part of it, and no rule says which. So
+/// each piece of a run from its start or the end of a finding to the start of a finding or
+/// its end is looked at, also with findings inside. One more finding only adds pieces: it
+/// never hides a value of the run that would be found without it.
 pub(crate) fn values(
     text: &[u8],
     names: &[Name],
-    found: &[Range<usize>],
+    found: &Found,
     is_longer: bool,
     deadline: &Deadline,
-) -> Result<Vec<Range<usize>>, FindError> {
-    let mut values = Vec::new();
+    mut report: impl FnMut(Range<usize>) -> Result<bool, FindError>,
+) -> Result<(), FindError> {
     let mut names = names.iter().peekable();
-    let mut found = found.iter().peekable();
+    let mut places = found.all.0.iter().map(|(place, _)| place).peekable();
+    // Those that reach into the run.
+    let mut inside: Vec<&Range<usize>> = Vec::new();
+    let (mut starts, mut ends) = (Vec::new(), Vec::new());
     // Where the reach begins, and whether the name before it counts tokens.
     let mut last: Option<(usize, bool)> = None;
     let limit = if is_longer { LONGER_NAME_REACH } else { REACH };
@@ -177,33 +227,73 @@ pub(crate) fn values(
             start = start.min(name.end);
             last = Some((name.end, name.is_token));
         }
-        while start < run.end {
-            while found.next_if(|place| place.end <= start).is_some() {}
-            let over = found.peek();
-            let end = over.map_or(run.end, |place| place.start.clamp(start, run.end));
-            let value = without_marks(text, start..end);
-            start = if end == run.end { end } else { over.map_or(run.end, |place| place.end) };
-            if value.len() < SHORTEST || !is_random(&text[value.clone()]) {
-                continue;
+        if start == run.end {
+            continue;
+        }
+        while let Some(place) = places.next_if(|place| place.start < run.end) {
+            inside.push(place);
+        }
+        inside.retain(|place| place.end > start);
+        starts.clear();
+        starts.push(start);
+        starts.extend(inside.iter().map(|place| place.end).filter(|end| *end < run.end));
+        starts.sort_unstable();
+        starts.dedup();
+        ends.clear();
+        ends.extend(inside.iter().map(|place| place.start).filter(|end| *end > start));
+        ends.push(run.end);
+        ends.dedup();
+        // To where the values so far go. What ends before is a part of one.
+        let mut done = start;
+        for &start in &starts {
+            count += 1;
+            if count % 1000 == 0 {
+                deadline.check()?;
             }
-            if is_longer {
-                let Some((from, counts)) = last else { break };
-                if !in_reach(text, from, value.start, limit) {
+            let mut left = ends.len();
+            while left > 0 && ends[left - 1] > start {
+                left -= 1;
+                let end = ends[left];
+                let value = without_marks(text, start..end);
+                if value.len() < SHORTEST || !is_longer && end <= done {
                     break;
                 }
-                if counts && has_count(text.get(from..value.start).unwrap_or_default()) {
-                    last = None;
-                    break;
-                }
-                if is_of_an_object(text, &value) {
+                if !is_random(&text[value.clone()]) {
+                    if value.len() > READ {
+                        // The longer pieces read the same.
+                        let is_short = |end: &usize| without_marks(text, start..*end).len() <= READ;
+                        left = ends[..left].partition_point(|end| *end <= start || is_short(end));
+                    }
                     continue;
                 }
-                last = Some((value.end, counts));
+                let goes_on = is_longer && !found.last.touch(&value);
+                if is_longer {
+                    let Some((from, counts)) = last else { break };
+                    if !in_reach(text, from, value.start, limit)
+                        || counts && has_count(text.get(from..value.start).unwrap_or_default())
+                    {
+                        break;
+                    }
+                    if is_of_an_object(text, &value) && !found.all.touch(&value) {
+                        continue;
+                    }
+                    if goes_on {
+                        last = Some((value.end.max(from), counts));
+                    }
+                }
+                if end > done && !found.kept.hold(&value) && !report(value)? {
+                    continue;
+                }
+                done = done.max(end);
+                if goes_on {
+                    break;
+                }
+                // The rest is a part of it, but the reach can go on from there.
+                left = ends[..left].partition_point(|end| !found.last.touch(&(start..*end)));
             }
-            values.push(value);
         }
     }
-    Ok(values)
+    Ok(())
 }
 
 /// The next characters in a row that a value can have, if there are enough of them.
