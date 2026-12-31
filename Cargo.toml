@@ -6,7 +6,7 @@ rust-version = "1.85"
 
 [package]
 name = "secret-filter"
-version = "0.10.0"
+version = "0.11.0"
 edition = "2024"
 rust-version.workspace = true
 description = "Finds and masks secrets in text"
