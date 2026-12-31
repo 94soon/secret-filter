@@ -18,7 +18,7 @@
  */
 import { readFileSync } from "node:fs";
 
-/** A made-up secret and the text it stands in. Both are ASCII. */
+/** A made-up secret and the text it stands in. The secret is ASCII. */
 export interface Fake {
   /** The name that {@link fake} got. */
   name: string;

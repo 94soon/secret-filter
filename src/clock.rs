@@ -38,6 +38,10 @@ impl Deadline {
         Deadline(now().saturating_add(limit))
     }
 
+    pub fn left(&self) -> Duration {
+        self.0.saturating_sub(now())
+    }
+
     pub fn check(&self) -> Result<(), FindError> {
         if now() > self.0 { Err(FindError::TimeLimit) } else { Ok(()) }
     }

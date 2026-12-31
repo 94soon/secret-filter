@@ -30,7 +30,8 @@ else
   printf '```diff\n%s\n```\n' "$(cat "$work/diff")"
 fi
 
-for config in "" "$repository/rules/own.toml"; do
+"$tools" rules > "$work/own.toml"
+for config in "" "$work/own.toml"; do
   echo "## gitleaks 8.30.1${config:+ with rules/own.toml}"
   "$2" dir . --no-banner --log-level error --exit-code 0 --report-format json \
     --report-path "$work/report" ${config:+--config "$config"}
@@ -43,14 +44,17 @@ echo "## Configurations that extend each other"
 "$tools" layers "$repository/tools/layers.toml" "$repository/cases" "$2" || failed=1
 
 echo "## WebAssembly"
-# A string in JavaScript cannot hold the invalid bytes of the texts in bytes/.
-grep -v '"file":"bytes/' "$work/found" | sort > "$work/native"
-bun "$repository/wasm/snapshot.ts" . | sort > "$work/wasm"
-if cmp "$work/native" "$work/wasm"; then
-  echo "The same $(wc -l < "$work/native") findings."
-else
-  failed=1
-fi
+"$tools" snapshot . all > "$work/found-all"
+for all in "" all; do
+  # A string in JavaScript cannot hold the invalid bytes of the texts in bytes/.
+  grep -v '"file":"bytes/' "$work/found${all:+-all}" | sort > "$work/native"
+  bun "$repository/wasm/snapshot.ts" . $all | sort > "$work/wasm"
+  if cmp "$work/native" "$work/wasm"; then
+    echo "The same $(wc -l < "$work/native") findings${all:+ with all options}."
+  else
+    failed=1
+  fi
+done
 
 echo "## Fake secrets in Rust and in TypeScript"
 export FAKE_SEED="${FAKE_SEED:-$(date +%s)}"

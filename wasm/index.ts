@@ -40,6 +40,12 @@ export interface Found {
    * {@link Filter.mask} hands over only the most certain of those that overlap.
    */
   origin: Origin;
+  /**
+   * Whose key it is, such as `GitHub`: the vendor of the rule, or the one whose
+   * prefix the value has when its class is `key`. Missing when nothing says it, as
+   * for a private key or a password.
+   */
+  vendor?: string;
   /** The range in the string, as {@link String.slice} takes it. */
   start: number;
   end: number;
@@ -85,11 +91,54 @@ export interface FindOptions {
   /** Whether a `gitleaks:allow` comment hides what rules find on its line. */
   honorAllowComments?: boolean;
   /**
+   * Whether to look further around the name of a secret: in the lines below it, behind
+   * other words, in brackets and in the headers of a request.
+   *
+   * This finds more secrets, and more values that are none. It suits text that is
+   * masked. Leave it off where a finding stops somebody's work.
+   */
+  nearby?: boolean;
+  /**
+   * Leaves out what a person sees to be no secret: a sentence behind the name of one,
+   * the path of a file, the id of a commit, and the checksums in a lock file.
+   *
+   * The value is the path of the text. For a text without one, `""` turns this on. The path
+   * only tells whether the text is a lock file, such as `Cargo.lock`. Unlike with `path`, no
+   * allowlist can exclude the whole text by it.
+   *
+   * Sentences, paths and commit ids are left out only where no other word near them
+   * looks like a value, and never when the class of the finding is `key`. What `nearby`
+   * adds and the `literals` always stay.
+   */
+  skipNonSecrets?: string;
+  /**
+   * Whether to find each other place of a found value too, such as the one in the next
+   * line of a log that has no name before it.
+   *
+   * The finding there has the rule, the class and the origin of the most certain one of
+   * the value. A short or ordinary word is not looked for, unless the words behind it are
+   * the same too, and one that is only a part of a longer name does not count.
+   *
+   * Only the text of the same call is searched. When you search a long text in parts, pass
+   * the values found in one part as `literals` with the others.
+   *
+   * A place that a rule of `nearby` has found already gets no second finding, so the copy
+   * of a value of the class `key` can have a less certain class there.
+   */
+  copies?: boolean;
+  /**
    * How long the search may take, in milliseconds. The default is 10,000. A call
    * ends within about 0.4 seconds after this limit. Rules that need much of it show
    * in {@link Filter.timeRules}.
    */
   timeLimitMs?: number;
+  /**
+   * The clock for `timeLimitMs`, in milliseconds from any moment on. It must not go
+   * back. The default is `performance.now`, which also counts the time in which the
+   * process or the machine stands still. Pass a clock without that time when a search
+   * must not fail for it.
+   */
+  now?: () => number;
 }
 
 /**
@@ -170,6 +219,7 @@ const encoder = new TextEncoder();
 // A byte order mark is part of the text, so it has to stay.
 const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
 let module: WebAssembly.Module | undefined;
+const systemNow = () => performance.now();
 
 /**
  * Writes JSON with U+FFFD for a surrogate without its partner, as
@@ -197,6 +247,8 @@ export class Filter {
   private wasm?: Wasm;
   private filter = 0;
   private replacement: (item: Found) => string = () => "";
+  /** The clock of the call that runs. */
+  private now = systemNow;
   private readonly config: string;
 
   /**
@@ -207,6 +259,9 @@ export class Filter {
    * rules are then there only if `extend.useDefault` asks for them. The caller
    * reads the files, so `extend.path` itself has no effect. A list of one text
    * follows these rules too, and an empty list means the built-in rules.
+   *
+   * When a value that `nearby` finds behind a name has more than 200 characters and
+   * another finding inside, an allowlist is compared with its first 200 characters only.
    *
    * A {@link RuleFile} makes a filter with the rules of that file, and no others.
    * Use it next to a filter with the built-in rules: search with both and join the
@@ -368,7 +423,7 @@ export class Filter {
     if (this.wasm) return this.wasm;
     module ??= new WebAssembly.Module(readFileSync(new URL("./secret_filter.wasm", import.meta.url)));
     const { exports } = new WebAssembly.Instance(module, {
-      secret_filter: { now: () => performance.now(), replace: () => this.replace() },
+      secret_filter: { now: () => this.now(), replace: () => this.replace() },
     });
     const wasm = exports as unknown as Wasm;
     this.filter = wasm.filter_new(...this.write(wasm, this.config));
@@ -389,6 +444,8 @@ export class Filter {
         throw new SecretFilterError("CRASH", "the filter stopped unexpectedly");
       }
       throw error;
+    } finally {
+      this.now = systemNow;
     }
   }
 
@@ -401,9 +458,10 @@ export class Filter {
   }
 
   private writeOptions(wasm: Wasm, options: FindOptions): [at: number, len: number] {
-    const { path, literals, honorAllowComments, timeLimitMs } = options;
-    const limit = timeLimitMs === undefined ? undefined : Math.min(Math.max(Math.round(timeLimitMs), 0), 0xffffffff);
-    return this.write(wasm, toJson({ path,literals, honorAllowComments, timeLimitMs: limit }));
+    if (options.now) this.now = options.now;
+    const { timeLimitMs: limit } = options;
+    const timeLimitMs = limit === undefined ? undefined : Math.min(Math.max(Math.round(limit), 0), 0xffffffff);
+    return this.write(wasm, toJson({ ...options, timeLimitMs }));
   }
 
   private result(wasm: Wasm, ok: number): string {

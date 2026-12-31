@@ -7,6 +7,34 @@ The section of a version becomes the text of its release.
 
 ## Unreleased
 
+### Breaking
+
+- `Found` has the new field `vendor`, which says whose key a finding is. A Rust program that
+  builds a `Found` itself has to set it. In TypeScript it is optional.
+- `FindOptions` has the new fields `nearby`, `skip_non_secrets` and `copies`. A Rust program
+  that sets every field has to add them, or end with `..Default::default()`.
+- A placeholder in Korean or Japanese that asks to fill in the value, such as
+  `API_KEY=여기에_키를_입력하세요`, has no finding any more, as one in English has none.
+
+### Improved
+
+- `FindOptions::nearby` looks further around the name of a secret: in the lines below it,
+  behind other words, in brackets and in the headers of a request. It also takes a JSON
+  Web Token with any payload. It is off by default.
+- `nearby` finds the value of a signature behind a name such as `WEBHOOK_SIGN`.
+- `nearby` finds a value right behind the Korean or Japanese name of a password, an API key
+  or an access token, such as `비밀번호:`.
+- `nearby` finds a token with the prefix of a known vendor that is shorter than usual.
+- `FindOptions::skip_non_secrets` leaves out sentences, paths and commit ids behind the
+  name of a secret, and the checksums in a lock file. It is off by default.
+- `FindOptions::copies` finds each other place of a found value too, also where no name
+  stands before it. It is off by default.
+- In TypeScript, `now` in the options is the clock for `timeLimitMs`, for a program that
+  can stand still during a search.
+- The new rule `vendor-length` finds the key of a known vendor behind an underscore too.
+- The new rule `assigned-option` finds the quoted value of an option with a secret name, as in
+  `deploy --api-key 'value'`.
+
 ## 0.10.0
 
 ### Improved

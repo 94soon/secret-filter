@@ -12,10 +12,15 @@ const time = (run: () => unknown) => {
 };
 
 console.log("| text | first call | median | p95 | memory |\n|---|---|---|---|---|");
-for (const file of files) {
+const all = { nearby: true, skipNonSecrets: "", copies: true };
+const runsOf = files.flatMap((file) => [
+  { file, name: file, options: {} },
+  { file, name: `${file}, all options`, options: all },
+]);
+for (const { file, name, options } of runsOf) {
   const text = readFileSync(file, "utf8");
   let filter!: Filter;
-  const call = () => filter.mask(text, filter.find(text), () => "[hidden]");
+  const call = () => filter.mask(text, filter.find(text, options), () => "[hidden]");
   const first = time(() => {
     filter = new Filter();
     call();
@@ -24,5 +29,5 @@ for (const file of files) {
   const at = (share: number) => times[Math.ceil(times.length * share) - 1]!.toFixed(2);
   const { memory } = (filter as unknown as { wasm: { memory: WebAssembly.Memory } }).wasm;
   const mib = (memory.buffer.byteLength / 2 ** 20).toFixed(1);
-  console.log(`| ${file} | ${first.toFixed(2)} ms | ${at(0.5)} ms | ${at(0.95)} ms | ${mib} MiB |`);
+  console.log(`| ${name} | ${first.toFixed(2)} ms | ${at(0.5)} ms | ${at(0.95)} ms | ${mib} MiB |`);
 }

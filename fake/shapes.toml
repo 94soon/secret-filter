@@ -33,6 +33,10 @@ value = '[A-Za-z0-9]{12,15}'
 text = '{"user": "app", "password": "{{ value }}"}'
 value = '[A-Za-z0-9]{12,15}'
 
+[assigned-option]
+text = "deploy --api-key '{{ value }}'"
+value = '[A-Za-z0-9]{24,40}'
+
 [assigned-short-name]
 text = 'api: {{ value }}'
 value = '[A-Za-z0-9]{32,40}'
@@ -72,6 +76,123 @@ value = '[A-Za-z0-9]{12,15}'
 [generic-nearby-value]
 text = 'token: new {{ value }}'
 value = '[A-Za-z0-9]{24,40}'
+
+[bearer-value]
+text = 'sent Bearer {{ value }}'
+value = '![A-Za-z0-9]{12,15}'
+
+[bracketed-value]
+text = 'token: <{{ value }}>'
+value = '[a-z][0-9][A-Za-z0-9]{10,13}'
+
+[generic-described-value]
+text = 'Passwords (staging): • {{ value }}'
+value = '[a-z][0-9][A-Za-z0-9]{10,13}'
+
+[generic-id-value]
+text = 'creds_id = "{{ value }}"'
+value = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+
+[header-value]
+text = 'Authorization: {{ value }}'
+value = '[a-z]{5,9} [a-z][0-9][A-Za-z0-9]{10,13}'
+
+[inline-header]
+text = '> sent authorization: {{ value }} today'
+value = '[a-z][0-9][A-Za-z0-9]{10,13}'
+
+[inline-value]
+text = '12:password: {{ value }} # old'
+value = '[a-z][0-9][A-Za-z0-9]{10,13}'
+
+[named-value]
+text = "password=$'{{ value }}'"
+value = '[a-z][0-9][A-Za-z0-9]{10,13}'
+
+[next-line-value]
+text = "password:\n  {{ value }}\n"
+value = '[a-z][0-9][A-Za-z0-9]{10,13}'
+
+[passphrase-after-empty-name]
+text = '`PASSPHRASE=` {{ value }}'
+value = '[b-df-hj-np-tv-z]{7} [b-df-hj-np-tv-z]{5} [b-df-hj-np-tv-z]{7} [b-df-hj-np-tv-z]{6}'
+
+[private-key-block]
+value = '''-{5}BEGIN (?:RSA |EC )?PRIVATE KEY-{5}\n(?:[A-Za-z0-9+/]{64}\n){3,6}[A-Za-z0-9+/]{30}=='''
+
+[signature-value]
+text = 'WEBHOOK_SIGN={{ value }}'
+value = '[A-Za-z0-9]{24,40}'
+
+[quoted-header]
+text = "curl -H 'X-Api-Key: {{ value }}'"
+value = '[a-z]{5,9} [a-z][0-9][A-Za-z0-9]{10,13}'
+
+[url-user]
+text = 'https://{{ value }}@git.example.com/a'
+value = '[a-z][0-9][A-Za-z0-9]{10,13}'
+
+[value-after-closed-name]
+text = '`API_KEY=` is {{ value }}'
+value = '[b-df-hj-np-tv-z]{6,12}!'
+
+[value-after-korean-or-japanese-name]
+text = '비밀번호: {{ value }}'
+value = '[A-Z][a-z][0-9][A-Za-z0-9]{10,13}'
+
+[value-after-longer-name]
+text = 'Password, the one for the new server: {{ value }}'
+value = '(?:[b-df-hjknp-swxz][0-9]){8,16}'
+
+[value-after-name]
+text = 'API keys: see below. {{ value }}'
+value = '(?:[b-df-hjknp-swxz][0-9]){8,16}'
+
+[value-after-words]
+text = 'password: it is now {{ value }} for all'
+value = '(?:[b-df-hjknp-swxz][0-9]){8,16}'
+
+[value-at-the-end-of-a-path]
+text = 'API_KEY=/etc/{{ value }}'
+value = '[a-z][0-9][A-Za-z0-9]{10,13}'
+
+[value-behind-a-reference]
+text = 'API_KEY=${A}{{ value }}'
+value = '[a-z][0-9][A-Za-z0-9]{10,13}'
+
+[value-after-empty-name]
+text = '`API_KEY=` {{ value }}'
+value = '[a-z][0-9][A-Za-z0-9]{10,13}'
+
+[value-behind-words]
+text = 'password: must be {{ value }}'
+value = '[a-z][0-9][A-Za-z0-9]{10,13}'
+
+[value-in-angles]
+text = 'API_KEY={{ value }}'
+value = '<<[a-z][0-9][A-Za-z0-9]{10,13}>>'
+
+[value-in-more-lines]
+text = 'API_KEY="{{ value }}"'
+value = '[a-z]{9}\n[a-z]{9}'
+
+[value-in-padded-quotes]
+text = 'API_KEY=" {{ value }}"'
+value = '[a-z]{9} [a-z]{9}'
+
+[vendor-length]
+text = '{{ value }}'
+value = 'npm_[0-9A-Za-z]{36}'
+
+[vendor-prefix]
+text = '{{ value }}'
+value = 'ghp_[0-9A-Za-z]{16,24}'
+
+[web-token]
+value = 'eyJ[0-9A-Za-z]{12}\.[0-9A-Za-z]{12}\.'
+
+[web-token-in-base64]
+value = 'eyJ[0-9A-Za-z]{12}\.[0-9A-Za-z]{12}\.[0-9A-Za-z]{12}/[0-9A-Za-z]{12}\+[0-9A-Za-z]{12}='
 
 # Its pattern also takes a payload that is no JSON.
 [json-web-token]
@@ -173,6 +294,24 @@ entropy = 3.5
 [uuid]
 value = '[0-9bcdf]{8}-[0-9bcdf]{4}-4[0-9bcdf]{3}-[89b][0-9bcdf]{3}-[0-9bcdf]{12}'
 entropy = 3.5
+
+# Values that read like one long number with letters, or like names in code.
+[hex-of-few-turns]
+value = '[0-9]{14}[a-f]{10}[0-9]{8}'
+
+# With the entropy of eight different digits or more.
+[digits]
+value = '[0-9]{40}'
+entropy = 2.9
+
+[three-parts]
+value = '(?:[A-Z][a-z]{3}){2}[A-Z][a-z][_-](?:[A-Z][a-z]{3}){2}[A-Z][a-z][_-](?:[A-Z][a-z]{3}){2}[A-Z][a-z]'
+
+# As made by hand or by a counter. With the name of a user in front of it, it has more than
+# the entropy of 2 that `curl-auth-user` asks for.
+[uuid-of-two-digits]
+value = '[01]{8}-[01]{4}-4[01]{3}-8[01]{3}-[01]{12}'
+entropy = 1.54
 
 [long-token]
 value = '(?:[b-df-hjknp-swxz][0-9]){16}'

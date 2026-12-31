@@ -27,6 +27,9 @@ struct Options {
     path: Option<String>,
     literals: Vec<String>,
     honor_allow_comments: bool,
+    nearby: bool,
+    skip_non_secrets: Option<String>,
+    copies: bool,
     time_limit_ms: Option<u32>,
 }
 
@@ -38,6 +41,8 @@ struct Item {
     name: String,
     class: String,
     origin: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    vendor: Option<String>,
     start: usize,
     end: usize,
     line: usize,
@@ -248,6 +253,9 @@ fn with_options<T>(json: &[u8], run: impl FnOnce(&FindOptions) -> T) -> T {
         path: given.path.as_deref(),
         literals: &literals,
         honor_allow_comments: given.honor_allow_comments,
+        nearby: given.nearby,
+        skip_non_secrets: given.skip_non_secrets.as_deref(),
+        copies: given.copies,
         ..Default::default()
     };
     if let Some(limit) = given.time_limit_ms {
@@ -328,6 +336,7 @@ fn to_item(item: &Found, start: usize, end: usize) -> Item {
             Origin::Literal => "literal",
         }
         .to_owned(),
+        vendor: item.vendor.as_deref().map(str::to_owned),
         start,
         end,
         line: item.line,
@@ -375,6 +384,7 @@ fn to_utf8(text: &str, items: Vec<Item>) -> Option<Vec<Found>> {
                 name: item.name.into(),
                 class,
                 origin,
+                vendor: item.vendor.map(Into::into),
                 start,
                 end,
                 line: item.line,

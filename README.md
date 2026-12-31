@@ -66,9 +66,10 @@ GitHub Packages has it too, but every download there needs a token.
 ## What a finding says
 
 A finding holds the id and the name of the rule, a class, the origin of the rule,
-the range and the line.
-It never holds the secret, so it can be logged. The class says how sure the rule
-is:
+the vendor whose key it is, the range and the line.
+It never holds the secret, so it can be logged. The vendor is a name such as `GitHub`,
+and is missing where nothing says it, as for a password. The class says how sure the
+rule is:
 
 | Class | What it means | Example |
 |---|---|---|
@@ -93,7 +94,9 @@ its time limit (10 seconds unless you change it), and when there are more than
 100,000 findings.
 
 `Filter::with_config` adds rules in the configuration format of gitleaks, with
-`class` as the only addition.
+`class` as the only addition. A rule with the id of a built-in rule changes that rule.
+What it does not set, such as the minimum entropy, stays, and its keywords and
+allowlists are added to the built-in ones. Give a rule of your own an id of its own.
 
 `Filter::with_configs` lays up to three such texts over each other, the innermost
 first, with the result that gitleaks gives for files that extend each other by
@@ -101,6 +104,63 @@ first, with the result that gitleaks gives for files that extend each other by
 text sets `useDefault`. `Filter::excludes_path` tells whether a file or a folder
 is excluded as a whole, for a program that walks through folders. In TypeScript
 these are `new Filter([base, user])` and `filter.excludesPath(path)`.
+
+## Options of a search
+
+These options are off unless the caller sets them.
+
+### Look further around a name
+
+`nearby` looks further around the name of a secret: in the lines below it, behind other
+words, in brackets and in the headers of a request. It also knows the Korean and Japanese
+names of a password, an API key and an access token. It finds more secrets, and more
+values that are none. Use it for text that is masked, and leave it off where a finding
+stops somebody's work.
+
+```rust
+let options = FindOptions { nearby: true, ..Default::default() };
+let found = filter.find("password:\n  hunter2-staging", &options)?;
+```
+
+The rules behind it are in [`rules/nearby.toml`](rules/nearby.toml). A configuration
+can remove one of them with `extend.disabledRules`, like every built-in rule. When
+a value behind a name has more than 200 characters and another finding inside, an
+allowlist of a configuration is compared with its first 200 characters only.
+
+### Leave out what is no secret
+
+`skip_non_secrets` leaves out what a person sees to be no secret:
+
+- a sentence behind a name, as in `client secret: must be rotated monthly`, and what a line
+  of a log says of a secret, as in `error: api_key: not-found`
+- the path of a file, as in `API_TOKEN=/run/secrets/api-token`
+- a parameter of the function around it, and the id of a commit
+- a checksum in `Cargo.lock`, `go.sum`, `package-lock.json`, `uv.lock` or `yarn.lock`
+
+Its value is the path of the text. A text without a path has an empty string there, which
+turns the option on as well: `Some("")`, and `skipNonSecrets: ""` in TypeScript. Only the
+checksums depend on the path. An allowlist can exclude a whole file by
+`path`, but not by this one, so a token in a lock file is still found:
+
+```rust
+let options = FindOptions { skip_non_secrets: Some("app/Cargo.lock"), ..Default::default() };
+```
+
+A sentence, a path or the id of a commit stays when a word near it looks like a value. A
+literal stays in any case.
+
+### Find each place of a value
+
+A command often prints a secret a second time without the name that gave it away. `copies`
+finds the value there too. The new finding has the rule, the class and the origin of the
+most certain one of the value. A short or ordinary word is not looked for.
+
+It looks in the text of the same call. A program that searches a long text in parts can pass
+the values found in one part as `literals` with the others.
+
+With `nearby` too, a place that its rules have found already gets no second finding. So the
+copy of a value of the class `key` can be `assigned` or `guess` there. Keep that in mind
+when you choose findings by their class.
 
 ## Known values
 

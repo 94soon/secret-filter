@@ -25,9 +25,13 @@
 #[path = "../../src/config.rs"]
 #[allow(dead_code)]
 mod config;
+#[path = "../../rules/fill.rs"]
+mod fill;
 mod maker;
 #[path = "../../src/syntax.rs"]
 mod syntax;
+#[path = "../../src/words.rs"]
+mod words;
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -45,7 +49,8 @@ struct Classes {
 
 static RULES: LazyLock<Rules> = LazyLock::new(|| {
     let mut rules = Rules::default();
-    for file in [include_str!("../../rules/gitleaks.toml"), include_str!("../../rules/own.toml")] {
+    let nearby = fill::fill(include_str!("../../rules/nearby.toml"));
+    for file in [include_str!("../../rules/gitleaks.toml"), &own_rules(), &nearby] {
         // The origin makes no difference to a fake.
         rules.extend(file, Origin::SecretFilter).expect("build.rs reads the same files");
     }
@@ -59,7 +64,7 @@ static RULES: LazyLock<Rules> = LazyLock::new(|| {
 static SHAPES: LazyLock<BTreeMap<String, Shape>> =
     LazyLock::new(|| toml::from_str(include_str!("../shapes.toml")).expect("the file is tested"));
 
-/// A made-up secret and the text it stands in. Both are ASCII.
+/// A made-up secret and the text it stands in. The secret is ASCII.
 #[derive(Clone, PartialEq, Eq, Serialize)]
 pub struct Fake {
     /// The name that [`fake`] got.
@@ -120,9 +125,17 @@ fn maker(name: &str) -> Option<&'static Maker> {
         LazyLock::new(|| rules().chain(shapes()).map(|name| (name, OnceLock::new())).collect());
 
     Some(MAKERS.get(name)?.get_or_init(|| {
-        let rule = RULES.rules.iter().find(|rule| rule.id == name);
+        // The pattern of these two is for the name alone, so it cannot judge a value.
+        let has_value = !["value-after-name", "value-after-longer-name"].contains(&name);
+        let rule = RULES.rules.iter().find(|rule| has_value && rule.id == name);
         Maker::new(SHAPES.get(name), rule, &RULES.allowlists)
     }))
+}
+
+/// The text of `rules/own.toml` with the words for secrets in place. gitleaks can load
+/// it.
+pub fn own_rules() -> String {
+    fill::fill(include_str!("../../rules/own.toml"))
 }
 
 /// The names of all rules that secret-filter searches with.

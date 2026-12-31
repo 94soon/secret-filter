@@ -208,6 +208,7 @@ impl<'t> Reader {
             description: Str::default(),
             class: Class::Key,
             origin: Origin::RuleFile,
+            vendor: None,
             regex: None,
             path: None,
             entropy: 0.0,
@@ -217,6 +218,8 @@ impl<'t> Reader {
             allowlists: Cow::default(),
             required: Cow::default(),
             skip_report: false,
+            nearby: false,
+            own_allowlists_only: false,
         };
         let mut groups = None;
         for (key, value) in table {

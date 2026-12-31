@@ -34,6 +34,11 @@ describe("find", () => {
     });
   });
 
+  test("names the vendor of a key", () => {
+    expect(filter.find(fake("short-openai-key").text)[0]).toMatchObject({ vendor: "OpenAI" });
+    expect(filter.find(url)[0]).not.toHaveProperty("vendor");
+  });
+
   test("passes the options on", () => {
     expect(filter.find("the hunter", { literals: ["hunter"] })[0]).toMatchObject({
       rule: "literal",
@@ -43,9 +48,33 @@ describe("find", () => {
     const commented = `${url} # gitleaks:allow`;
     expect(filter.find(commented)).toHaveLength(1);
     expect(filter.find(commented, { honorAllowComments: true })).toEqual([]);
+    const { text: below } = fake("next-line-value");
+    const rules = (nearby: boolean) => filter.find(below, { nearby }).map(({ rule }) => rule);
+    expect(rules(false)).not.toContain("next-line-value");
+    expect(rules(true)).toContain("next-line-value");
+    const setting = "API_TOKEN=/run/secrets/api-token";
+    expect(filter.find(setting)).toHaveLength(1);
+    expect(filter.find(setting, { skipNonSecrets: "" })).toEqual([]);
+    const { value } = fake("strong-password");
+    const repeated = `password: ${value}\n\nused ${value} again`;
+    const places = (copies: boolean) => new Set(filter.find(repeated, { copies }).map(({ start }) => start));
+    expect(places(false)).toEqual(new Set([10]));
+    expect(places(true)).toEqual(new Set([10, repeated.lastIndexOf(value)]));
     expect(filter.find("", { path: "server.p12" })).toMatchObject([
       { rule: "pkcs12-file", origin: "gitleaks", start: 0, end: 0 },
     ]);
+  });
+
+  test("reads the clock of the caller", () => {
+    // The process stands still for a minute between two looks at the clock.
+    let time = 0;
+    const withPauses = () => (time += 60_000);
+    expect(codeOf(() => filter.find(url, { now: withPauses }))).toBe("TIME_LIMIT");
+    expect(filter.find(url, { now: () => 5, timeLimitMs: 0 })).toHaveLength(1);
+    expect(filter.timeRules(url, { now: withPauses })[0]).toMatchObject({ error: "TIME_LIMIT" });
+    // The next call has its own clock again.
+    expect(filter.find(url)).toHaveLength(1);
+    expect(codeOf(() => filter.find(url, { timeLimitMs: 0 }))).toBe("TIME_LIMIT");
   });
 
   test("throws when the text was not checked", () => {

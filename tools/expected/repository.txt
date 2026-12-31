@@ -5,12 +5,41 @@
 2 .github/workflows/release.yml assigned-line: the word "write" behind the permission for OpenID Connect
 2 .github/workflows/release.yml generic-named-value: the same places
 1 CHANGELOG.md generic-named-value: the words behind a colon in an entry about this very mistake
+1 README.md assigned-value: the path in an example of what is no secret
+2 README.md generic-named-value: the words in the same examples
 4 cases/exclusions.toml assigned-member: marks for the place of a fake, with the words that stand before it
 5 cases/exclusions.toml assigned-value: the same places
 5 cases/exclusions.toml generic-named-value: the same places
 3 cases/none/code.toml assigned-value: names of variables in code, behind a quote of TOML
+1 fake/shapes.toml assigned-value: the mark for the place of a fake, in brackets
+1 fake/shapes.toml generic-named-value: the mark for the place of a fake, in quotes
 12 rules/own.toml assigned-value: words that the pattern itself lists between bars, and names in comments
+1 rules/patterns.toml generic-named-value: the pattern of words behind a name in a list
+1 rules/vendors.toml generic-nearby-value: the prefix of a vendor, with none of its key
+2 src/behind_names.rs generic-named-value: words that a pattern lists, and a call in code
+1 src/copies.rs assigned-value: code in a comment that shows why words are no value
 1 src/find.rs assigned-value: the name of a variable in the code that computes a range
+2 src/find.rs generic-named-value: letters in comments that stand for values
+1 src/non_secrets.rs generic-named-value: the parameter in an example of a function
 1 src/search.rs assigned-value: a quote that a test opens and does not close
-4 tests/filter.rs assigned-value: the code between two strings, the first of which ends with a name
+7 tests/filter.rs assigned-value: the code between two strings, the first of which ends with a name, and marks for the place of a fake
+2 tests/options/copies.rs assigned-value: marks for the place of a fake
+1 tests/options/copies.rs generic-named-value: a sentence with plain words behind it
+1 tests/options/examples.rs assigned-member: a sentence of the documentation with a name and a colon
+4 tests/options/examples.rs assigned-value: marks for the place of a fake, and words that are left
+2 tests/options/examples.rs generic-named-value: the same places
+4 tests/options/examples.rs url-login: marks for the place of a fake, in an address
+10 tests/options/nearby.rs assigned-value: marks for the place of a fake, and words that are left
+17 tests/options/nearby.rs generic-named-value: the same places
+1 tests/options/nearby_conditions.rs assigned-member: the path of a member in code
+28 tests/options/nearby_conditions.rs assigned-value: marks for the place of a fake, and words, versions and patterns that are left
+12 tests/options/nearby_conditions.rs generic-named-value: the same places
+1 tests/options/nearby_conditions.rs url-login: a mark for the place of a fake, in an address
+5 tests/options/nearby_shapes.rs assigned-value: marks for the place of a fake
+1 tests/options/nearby_shapes.rs generic-named-value: the same place
+1 tests/options/nearby_shapes.rs url-login: the same, in an address
+10 tests/options/skip_non_secrets.rs assigned-value: paths and words that are no secrets
+31 tests/options/skip_non_secrets.rs generic-named-value: the same places, and sentences
+1 tests/time.rs generic-named-value: a sentence with plain words behind a name
 1 tools/src/proof.rs generic-named-value: the type of a constant
+1 wasm/index.test.ts assigned-value: a path that is no secret

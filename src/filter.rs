@@ -22,7 +22,7 @@ const RULE_FILE_MEMORY: usize = 128 << 20;
 /// less.
 const MEMORY: usize = 512 << 20;
 
-mod builtin {
+pub(crate) mod builtin {
     use crate::config::{Allowlist, Class, Origin, Rule, Target};
     use std::borrow::Cow;
 
@@ -61,6 +61,7 @@ pub(crate) struct Rule {
     pub description: Str,
     pub class: Class,
     pub origin: Origin,
+    pub vendor: Option<Str>,
     pub regex: Option<Pattern>,
     pub path: Option<Pattern>,
     pub entropy: f64,
@@ -69,7 +70,17 @@ pub(crate) struct Rule {
     pub allowlists: Vec<Allowlist>,
     pub required: Vec<Required>,
     pub skip_report: bool,
+    pub nearby: bool,
+    pub own_allowlists_only: bool,
     has_keywords: bool,
+}
+
+impl Rule {
+    /// Whether it is one of `rules/own.toml` for the value right behind a name. The value of
+    /// a key has a shape of its own instead.
+    pub fn is_for_named_value(&self) -> bool {
+        self.origin == Origin::SecretFilter && self.class != Class::Key && !self.nearby
+    }
 }
 
 #[derive(Debug)]
@@ -121,10 +132,17 @@ impl Filter {
     /// configuration.
     ///
     /// The format is that of gitleaks 8.30.1, plus `class` for a rule:
-    /// `"key"` (the default), `"assigned"` or `"guess"`. A rule with the id of a
-    /// built-in rule changes that rule, and `extend.disabledRules` removes
-    /// built-in rules. The built-in rules are always there, whatever
+    /// `"key"` (the default), `"assigned"` or `"guess"`. `extend.disabledRules`
+    /// removes built-in rules. The others are always there, whatever
     /// `extend.useDefault` says.
+    ///
+    /// A rule with the id of a built-in rule changes that rule. What it does not set,
+    /// such as the minimum entropy, stays, and its keywords and allowlists are added to
+    /// the built-in ones. Give a rule of your own an id of its own.
+    ///
+    /// When a value that [`nearby`](crate::FindOptions::nearby) finds behind a name has more
+    /// than 200 characters and another finding inside, an allowlist is compared with its first
+    /// 200 characters only.
     ///
     /// # Errors
     ///
@@ -371,6 +389,7 @@ impl Filter {
                 description: rule.description.clone(),
                 class: rule.class,
                 origin: rule.origin,
+                vendor: rule.vendor.clone(),
                 regex: rule.regex.as_ref().map(pattern),
                 path: rule.path.as_ref().map(pattern),
                 entropy: rule.entropy,
@@ -387,6 +406,8 @@ impl Filter {
                     })
                     .collect(),
                 skip_report: rule.skip_report,
+                nearby: rule.nearby,
+                own_allowlists_only: rule.own_allowlists_only,
                 // The search for keywords ignores the case of ASCII letters only.
                 // A rule with other letters is tried on every text.
                 has_keywords: !rule.keywords.is_empty()
@@ -440,6 +461,12 @@ pub(crate) fn exclude(
         }
     }
     Ok(false)
+}
+
+/// The vendor whose keys begin as `value` does.
+pub(crate) fn vendor_of(value: &[u8]) -> Option<&'static str> {
+    let prefixes = builtin::VENDOR_PREFIXES.iter();
+    prefixes.copied().find(|(prefix, _)| value.starts_with(prefix.as_bytes())).map(|(_, name)| name)
 }
 
 impl Allowlist {

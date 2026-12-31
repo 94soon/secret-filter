@@ -1,0 +1,400 @@
+# Rules for a value that does not stand right behind the name of a secret, or whose name
+# or place says less than those of own.toml. They find more, and more by mistake, so they
+# search only when `FindOptions::nearby` asks for them. The format is that of own.toml.
+#
+# They drop no finding of another rule, and none of theirs is dropped for one. The list
+# `own_allowlists_only` in classes.toml says which of them have no other exceptions than
+# those here.
+
+title = "secret-filter nearby"
+
+[extend]
+useDefault = true
+
+# ---- Key: the place says what it is ----
+
+[[rules]]
+id = "private-key-block"
+class = "key"
+description = "Private key with its first line, also one that is cut off"
+regex = '''(-----BEGIN [A-Z ]*PRIVATE KEY-----(?s:.*?)(?:-----END [A-Z ]*PRIVATE KEY-----|\z))'''
+keywords = ["private key-----"]
+
+# With a password too short to be one, or none, the user is the token; so is a user too
+# long to be a name. A UUID of few digits is one too, so there is no entropy. The `\b` is for
+# an address right behind the `@` of another one.
+[[rules]]
+id = "url-user"
+class = "key"
+description = "Token as the user of an address"
+regex = '''(?i)(?:{{start}}|\b)[a-z][a-z0-9+.-]{0,31}://(?:([^\s/?#:@"'`<>]{12,})(?::(?:[^\s/?#@"'`<>]{0,5}|x-oauth-basic))?|([^\s/?#:@"'`<>]{20,}):[^\s/?#@"'`<>]+)@'''
+keywords = ["://"]
+
+  # A name such as `git@` or `first.last@`, and the shell's `${image%%@*}`. Also a placeholder
+  # in HTML, the address of a machine before a backslash, and `usernamepassword`.
+  [[rules.allowlists]]
+  regexes = [
+    '''^{{words}}$''',
+    '''^{{reference}}$''',
+    '''^\$\{[A-Za-z_][0-9A-Za-z_]*%+$''',
+    '''^&lt;{{words}}&gt;$''',
+    '''^[0-9]{1,3}(?:\.[0-9]{1,3}){3}\\+$''',
+    '''(?i)^(?:user|name|login|pass|word)+$''',
+  ]
+
+[[rules]]
+id = "bracketed-value"
+class = "key"
+description = "Value in angle brackets where a secret goes"
+regex = '''(?i)(?:{{start}}bearer\s+|{{spoken_word}}"?[ \t]*[:=][ \t]*|://(?:[^\s/?#:@"'`<>]*:)?)<([^\s<>"'`]{8,})>'''
+keywords = ["<"]
+
+  [[rules.allowlists]]
+  regexes = ['''^{{words}}$''']
+
+[[rules]]
+id = "bearer-value"
+class = "key"
+description = "Value after the word Bearer, of any characters"
+regex = '''(?i){{start}}bearer\s+({{value_character}}{6,})'''
+keywords = ["bearer"]
+
+  [[rules.allowlists]]
+  regexes = ['''^{{words}}$''', '''^{{reference}}$''']
+
+# A key also when it is shorter than usual, glued to an underscore, or cut off. Names such
+# as `xoxb-my-bot-token` look the same.
+[[rules]]
+id = "vendor-prefix"
+class = "key"
+description = "Token with the prefix of a known vendor"
+regex = '''{{start}}(gh[opusr]_[0-9A-Za-z_]{16,}|github_pat_[0-9A-Za-z_]{20,}|x(?:ox[abeoprs]|app)-[0-9A-Za-z-]{10,}|sk-[0-9A-Za-z_-]{16,}|[rs]k_(?:live|test)_[0-9A-Za-z]{10,})'''
+keywords = ["ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "xoxa-", "xoxb-", "xoxe-", "xoxo-", "xoxp-", "xoxr-", "xoxs-", "xapp-", "sk-", "k_live_", "k_test_"]
+
+  # A placeholder: a prefix, and nothing but `x` behind it.
+  [[rules.allowlists]]
+  regexes = ['''^(?:gh[opusr]_|github_pat_|x(?:ox[abeoprs]|app)-|sk-|[rs]k_(?:live|test)_)(?:x{10,}|X{10,})$''']
+
+# It also has each token that `jwt` and `json-web-token` find. Text in base64url starts with
+# `ey` when it is JSON. With no `J` behind it the second part has to start so as well.
+[[rules]]
+id = "web-token"
+class = "key"
+description = "JSON Web Token with any payload, also without its signature"
+regex = '''{{start}}(eyJ[0-9A-Za-z_-]{8,}\.[0-9A-Za-z_-]{8,}\.[0-9A-Za-z_-]*|ey[0-9A-Za-z]{17,}\.ey[0-9A-Za-z/\\_-]{17,}\.[0-9A-Za-z/\\_-]*=*)'''
+keywords = ["ey"]
+
+# A rule of its own, since a `/`, `+` or `=` can also join the token to other text.
+[[rules]]
+id = "web-token-in-base64"
+class = "key"
+description = "JSON Web Token with its signature in the other alphabet of Base64"
+regex = '''{{start}}(eyJ[0-9A-Za-z_-]{8,}\.[0-9A-Za-z_-]{8,}\.[0-9A-Za-z_-]*[/+=][0-9A-Za-z/+=_-]*)'''
+keywords = ["eyj"]
+
+# ---- Assigned: a secret name or a header, and its value ----
+
+# The value alone on its line, or right behind the name.
+[[rules]]
+id = "header-value"
+class = "assigned"
+description = "Value of the header Authorization or Cookie, or of its name"
+regex = '''(?im)(?:^[ \t]*(?:[<>*+-][ \t]+)?[\w-]*(?:authorization|cookie):[ \t]*([!-~][ -~]*?)[ \t]*\r?$|{{start}}[\w-]*(?:authorization|cookie)=["']?([^\s"'\\$`&;|<>()]{4,})|["'][\w-]*(?:authorization|cookie)\\?["'][ \t]*:[ \t]*\\?"((?:\\[^"]|[^"\\\n])+))'''
+keywords = ["authorization", "cookie"]
+
+  [[rules.allowlists]]
+  regexes = ['''^{{words}}$''', '''^(?:(?i:bearer|basic) )?{{reference}}$''']
+
+# Alone on its line, also behind a marker, right behind the name when it starts with `=`
+# or the name has a space, or in the shell's `$'…'`.
+[[rules]]
+id = "named-value"
+class = "assigned"
+description = "One word of random characters behind a secret name"
+regex = '''(?im)(?:^[ \t]*[\w.-]*{{spoken_word}}"?[ \t]*:[ \t]*({{value_character}}{8,}?),?[ \t]*\r?$|(?:api|access|private) key=([^\s"'`&;|<>()]{6,})|^[ \t]*[\w.-]*{{spoken_word}}"?[ \t]*:[ \t]*\[[^\]\n]{1,40}\][ \t]+(\S{6,})[ \t]*\r?$|{{spoken_word}}=(=[0-9a-z_=+/-]{16,})|{{spoken_word}}=\$'([^'\n]{4,})')'''
+keywords = ["{{spoken_keywords}}"]
+
+  [[rules.allowlists]]
+  regexes = ['''^{{words}}$''', '''^{{reference}}$''', '''{{address}}''']
+
+# The output of grep or a diff, a comment, a sentence, an object, or a line written in a
+# command (`printf "a: b\npassword: value\n"`).
+[[rules]]
+id = "inline-value"
+class = "assigned"
+description = "Random characters behind a secret name, anywhere on a line"
+regex = '''(?i){{spoken_word}}{{name_end}}{{value_start}}({{value_character}}{6,})'''
+keywords = ["{{spoken_keywords}}"]
+
+  [[rules.allowlists]]
+  regexTarget = "match"
+  regexes = ['''{{query}}''']
+
+# With the scheme, and with all the pairs of a cookie or a digest.
+[[rules]]
+id = "inline-header"
+class = "assigned"
+description = "Value of Authorization or Cookie, anywhere on a line"
+regex = '''(?i)(?:authorization|cookie){{name_end}}{{value_start}}((?:(?:basic|digest|token|negotiate|apikey)[ \t]+)?(?:[\w-]+="[^"\n]*",?[ \t]*)*(?:[\w.-]+=[^\s;"'`]*;[ \t]*)*{{value_character}}{6,}(?:[ \t]+[\w.-]+=[^\s;"'`]+;?)*)'''
+keywords = ["authorization", "cookie"]
+
+[[rules]]
+id = "value-after-words"
+class = "assigned"
+description = "Long random characters a few words behind a secret name"
+regex = '''(?i)(?:authorization|cookie|{{spoken_word}}){{name_end}}(?:[ \t]*[^\s0-9=]{1,20}[ \t]+){1,6}{{value_start}}({{value_character}}{10,})'''
+keywords = ["authorization", "cookie", "{{spoken_keywords}}"]
+entropy = 2.5
+
+[[rules]]
+id = "quoted-header"
+class = "assigned"
+description = "Value of a header with a secret name, quoted as one word"
+regex = '''(?i)(?:'[\w-]*(?:authorization|cookie|{{spoken_word}}):[ \t]*([^'\n]{6,})'|"[\w-]*(?:authorization|cookie|{{spoken_word}}):[ \t]*((?:\\[^\n]|[^"\\\n]){6,})")'''
+keywords = ["authorization", "cookie", "{{spoken_keywords}}"]
+
+  # What follows Bearer has rules of its own, which leave the word.
+  [[rules.allowlists]]
+  regexes = ['''^{{words}}$''', '''^(?i:bearer) ''', '''^(?:(?i:basic) )?{{reference}}$''']
+
+# `WEBHOOK_SIGN=value`, `requestSign: value`. The word has another one in front of it: alone
+# it is a field of many addresses, and a verb.
+[[rules]]
+id = "signature-value"
+class = "assigned"
+description = "Random value behind a name that ends with the word sign"
+regex = '''(?:[0-9A-Za-z][_-](?i:sign)|[a-z]Sign)["'`]?[ \t]*[:=][ \t]*["'`]?([\w+/=-]{16,})'''
+keywords = ["sign"]
+entropy = 3.5
+
+  [[rules.allowlists]]
+  regexes = ['''^{{words}}$''']
+
+# Only names that mean nothing else. The words for `key` and `token` alone are common in
+# sentences.
+[[rules]]
+id = "value-after-korean-or-japanese-name"
+class = "assigned"
+description = "Random value right behind a Korean or Japanese name of a secret"
+regex = '''(?i)(?:비밀번호|패스워드|パスワード|api[ _-]?(?:키|キー)|액세스[ _-]?(?:토큰|키)|アクセス[ _・-]?(?:トークン|キー))["'`*]{0,3}[ \t]*[:：=][ \t]*["'`*]{0,3}({{value_character}}{12,})'''
+keywords = ["비밀번호", "패스워드", "パスワード", "api", "액세스", "アクセス"]
+
+  # fewer than three of these: capitals, small letters, digits and marks
+  [[rules.allowlists]]
+  regexes = ['''^(?:[A-Za-z]+|[A-Z0-9]+|[a-z0-9]+|[^A-Z0-9]+|[^a-z0-9]+|[^A-Za-z]+)$''']
+
+# An end of line, empty lines and the line that opens a block of code can stand between.
+[[rules]]
+id = "next-line-value"
+class = "assigned"
+description = "One word below a secret name"
+regex = '''(?i)(?:{{spoken_word}}"?[ \t]*:[ \t]*[|>][+-]?[ \t]*\r?\n((?:[ \t]+[^\s]+[ \t]*\r?(?:\n|\z))+)|(?:authorization|cookie|{{spoken_word}}){{name_end}}(?:\*\*)?[ \t]*\r?\n(?:[ \t]*(?:[`~]{3,}[^\n`]{0,40})?\r?\n)*[ \t]*(?:(?:[>*+-]|[0-9]{1,9}[.)])[ \t]+)?{{value_start}}([^\s"'`]{6,})["'`*]{0,5}[ \t]*\r?(?:\n|\z))'''
+keywords = ["authorization", "cookie", "{{spoken_keywords}}"]
+
+  [[rules.allowlists]]
+  regexes = ['''^[^0-9A-Za-z]*{{words}}$''', '''^{{reference}}$''', '''{{setting}}''']
+
+# The next two match the name alone. src/behind_names.rs says which values behind it are
+# found: every random one in reach.
+[[rules]]
+id = "value-after-name"
+class = "assigned"
+description = "Random characters in the text behind a secret name"
+regex = '''(?i)(?:(?:api|access|auth)[ _-]tokens|authorization|cookies?|(?:secret|password|credential|(?:api|access|private)[ _-]?key)s|{{spoken_word}})(?:[ \t]*\([^()\n]{1,40}\)|(?:[ \t]+[^\s:=]{1,20}){1,3})?{{name_end}}'''
+keywords = ["authorization", "cookie", "auth tokens", "auth_tokens", "auth-tokens", "{{spoken_keywords}}"]
+
+[[rules]]
+id = "value-after-longer-name"
+class = "assigned"
+description = "Random characters behind a secret name with more words to it"
+regex = '''(?i)(?:authorization|cookie|{{spoken_word}})'''
+keywords = ["authorization", "cookie", "{{spoken_keywords}}"]
+
+# ---- Guess: words, a note or a list between the name and the value ----
+
+# `passwords`, `API_KEY_STAGING`, `Password (staging)`, `Token for staging`, and what an
+# item of a list starts with: `-`, `1.`, `(1)`, `a)`, `[ ]`.
+[[rules]]
+id = "generic-described-value"
+class = "guess"
+description = "One word behind a secret name that says whose, or a list mark"
+regex = '''(?i)[\w-]*{{spoken_word}}s?(?:[0-9]{1,3}|[_-][0-9A-Za-z_-]{1,30})?["'`*]{0,3}(?:[ \t]*\([^()\n]{1,60}\)|[ \t]*\[[^\]\n]{1,40}\]|,?[ \t]+(?:for|of|in|on|[#–—-])[^:：=(){}<>|;\n]{1,40}|[ \t]+[0-9]{1,3})?["'`*_)\]]{0,4}[ \t]*[:：=][ \t]*(?:(?:[-*+>•·‣–—→]|[0-9]{1,3}[.)]|\([0-9A-Za-z]{1,3}\)|[A-Za-z][.)]|[①-⑳]|\[[ xX]?\])[ \t]+){0,2}{{value_start}}({{value_character}}{6,})'''
+keywords = ["{{spoken_keywords}}"]
+
+  [[rules.allowlists]]
+  regexes = ['''{{setting}}''']
+
+  [[rules.allowlists]]
+  regexTarget = "match"
+  regexes = [
+    '''{{query}}''',
+    # what a model counts: input_tokens, and `tokens: 1200`
+    '''(?i)^[\w-]*(?:input|output|prompt|completion|reasoning|thinking|cached?|used|max|min|total|num|remaining|budget)[_-]?tokens?''',
+    '''(?i)^[\w-]*tokens?.*[:：=][^0-9A-Za-z]*[0-9][0-9.,_/]*[a-z%]{0,3}[^0-9A-Za-z]*$''',
+    # what a setting says of a secret beside its value: token_type
+    '''(?i)^[\w-]*{{spoken_word}}s?[_-](?:[0-9a-z]+[_-])*(?:ids?|names?|types?|kinds?|counts?|limits?|sizes?|length|budget|usage|urls?|uris?|endpoint|hosts?|allow_?list|paths?|files?|dir|refs?|prefix|header|field|version|status|state|policy|scopes?|user|agent|hash|digest|expir[a-z]+|ttl|at)["'`*_)\]]{0,4}[ \t]*[:：=]''',
+    # an id, and the paths of code and addresses: Token::new, https://
+    '''(?i)^[\w-]*[^:：=]*(?:[^A-Za-z:：=]ids?["'`*_)\]]{0,4}[ \t]*[:：=]|:(?:[:-]|//)\S)''',
+  ]
+
+# generic-api-key leaves out a UUID whose name ends with an id. The exceptions are those
+# of gitleaks.
+[[rules]]
+id = "generic-id-value"
+class = "guess"
+description = "UUID behind a name with a secret word in it"
+regex = '''(?i)[\w.-]{0,50}?(?:access|auth|api|credential|creds|key|passw(?:or)?d|secret|token)[ \t\w.-]{0,20}[\s'"]{0,3}(?:=|>|:{1,3}=|\|\||:|=>|\?=|,)[\x60'"\s=]{0,5}([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:[\x60'"\s;]|\\[nr]|$)'''
+keywords = ["access", "auth", "api", "credential", "creds", "key", "passw", "secret", "token"]
+
+  [[rules.allowlists]]
+  regexTarget = "match"
+  regexes = ['''(?i)(?:access(?:ibility|or)|(?:access|credentials?)[_.-]?id|random[_.-]?access|api[_.-]?(?:id|name|version)|rapid|capital|author|(?:bucket|foreign|hot|idx|natural|primary|pub(?:lic)?|schema|sequence)[_.-]?key|turkey|key[_.-]?(?:alias|board|code|frame|id|length|mesh|name|pair|press(?:ed)?|ring|selector|signature|size|stone|storetype|word|up|down|left|right)|key[_.-]?vault[_.-]?(?:id|name)|monkey|keying|secret[_.-]?(?:length|name|size)|UserSecretsId|(?:csrf|public)[_.-]?token|(?:api|credentials|token)[_.-]?(?:endpoint|ur[il])|(?:key|token)[_.-]?file)''']
+
+# One quote behind the name, as in `API_KEY=`, says that it is empty only with a quote
+# in front of the name, or with a blank or a mark behind it. It begins a value otherwise,
+# and the same quote can be a part of that value.
+[[rules]]
+id = "value-after-empty-name"
+class = "guess"
+description = "Value in the text behind a secret name that is quoted with its colon, or has a note"
+regex = '''(?i)(?:["'`]{{name}}[ \t]*[:=]["'`]|{{name}}\\?["'`]?[ \t]*[:=][ \t]*(?:(?:\\?["'`]){2,}|["'`]client_secret_[a-z]+["'`]|\([^()\n]{0,80}\)|\[[^\[\]\n]{0,80}\]|<[^<>\n]{0,80}>["'`]?|your[_-][a-z_-]{1,30}["'`]?[ \t]))(?:[ \t]*([^\s"'`,;|&<>(){}\[\]\\]{4,})[ \t]*\r?(?:\n|$)|(?:[ \t,;]*(?:[a-z]+_)?password[0-9]\b)?{{lines_between}}{{mixed_word}})'''
+keywords = ["{{keywords}}"]
+
+# The value in front of another one stops at a colon or an equals sign. If it went on over
+# the next names, each match would read the rest of a long line again.
+[[rules]]
+id = "value-behind-words"
+class = "guess"
+description = "Value in a note, or behind words, a quote, another value, the number of a ticket or a path that a secret name leads to"
+regex = '''(?i){{name}}\\?["'`]?[ \t]*:?[:=][ \t]*(?:\\?["'`][ \t]+([^\s"'`,;|&<>(){}\[\]\\]{4,})[ \t]*\r?(?:\n|$)|(?:\\?["'`](?:\n?[^\s"'`]+["'`]|[^\w@#$%^&*!+/.=-])|[(\[](?:[^()\[\]\n]{0,80}?[^\w@#$%^&*!+/.=()\[\]\n-])?|[^\s"'`,;|&<>(){}\[\]\\:=]+=*[ \t]+["'`](?:\r?\n["'`])?[ \t]+|(?:\\?["'`][^a-z0-9_]|\\?["'`]?(?:(?:must|should|shall|may|might|can|cannot|will|would|when|is|was|has|needs|missing|expired|invalid|revoked|_?present_?|_?unknown_?)\b|[a-z0-9]{0,5}[a-z]-[0-9]{1,6}\b|#[0-9]{1,6}\b|x{3,}|your[_-][a-z_-]{1,30}|(?:get|put|post|patch|delete|head)[ ]/[^\s"'`]*|(?:~|\.{1,2})?(?:/[\w.-]+)+)){{lines_between}}){{mixed_word}})'''
+keywords = ["{{keywords}}"]
+
+[[rules]]
+id = "value-after-closed-name"
+class = "guess"
+description = "Value with a symbol, or in brackets, in the sentence behind a secret name in quotes"
+regex = '''(?i){{name}}[ \t]*[:=]["'`][ \t]+(?:[^\s"'`(\[]+[ \t]+){0,16}?(?:([a-z]{4,}!|![a-z]{4,}|[!@#$%^&*]{4,}|[^\x00-\x7F가-힣]+[!@#$%^&*]|[a-z]{9,}-[a-z]{9,}|[\x{A960}-\x{A97F}\x{D7B0}-\x{D7FF}]+)(?:[\s.,;]|$)|["'`(\[]([a-z]{7,})["'`)\]](?:[\s.,;]|$))'''
+keywords = ["{{keywords}}"]
+
+  [[rules.allowlists]]
+  regexes = [
+    '''^(?:\*+|#+|&+)$''',
+    '''(?i)^backwards-[a-z]+$''',
+    # words with an exclamation mark
+    '''(?i)^(?:again|careful|done|empty|gone|good|great|here|important|missing|needed|never|nice|only|required|thanks|there|this|unset|well|works?|wrong)!$''',
+    # an ordinary word in brackets or quotes
+    '''(?i)^{{sounds_like_a_word}}$''',
+  ]
+
+[[rules]]
+id = "passphrase-after-empty-name"
+class = "guess"
+description = "Four to seven words, or many letters, behind a secret name without a value"
+regex = '''(?i){{name}}\\?["'`]?[ \t]*[:=][ \t]*(?:["'`];*|"\$\{[^{}\n]*\}"`?|\([^()\n]{0,80}\)|"?<[^<>\n]*[^\x00-\x7F][^<>\n]*>"?)(?:[ \t]+|[ \t]*\r?\n[ \t]*(?:[-*+][ \t]+)?)(?-i:([a-z]{16,})|((?:[a-z]{3,12}[ \t]+){3,6}[a-z]{3,12}))[ \t]*\r?(?:\n|$)'''
+keywords = ["{{keywords}}"]
+
+  # the words that nearly every sentence has
+  [[rules.allowlists]]
+  regexes = ['''(?:^|[ \t])(?:the|and|for|are|was|not|has|have|had|can|may|its|per|via|any|all|but|you|our|now|set|get|use|used|uses|with|from|this|that|when|must|will|only|into|then|than|each|been|does|should|would|which|where|while|after|before|without|because)(?:[ \t]|$)''']
+
+[[rules]]
+id = "value-in-padded-quotes"
+class = "guess"
+description = "Quoted value of a secret name that starts with a space"
+regex = '''(?i)(?:^|[ \t(]){{name}}=(?:"[ \t]+([^"\n]{8,})"|'[ \t]+([^'\n]{8,})'|`[ \t]+([^`\n]{8,})`)(?:[\s.,;)]|$)'''
+keywords = ["{{keywords}}"]
+
+[[rules]]
+id = "value-in-angles"
+class = "guess"
+description = "Value of a secret name in angle brackets that are open, doubled or go on behind them"
+regex = '''(?i){{name}}\\?["'`]?[ \t]*:?[:=][ \t]*\\?["'`]?(?:(<[^<>\n]*>[)}\]"'`]*[^\s"'`,;|&<>(){}\[\]\\]{4,})|(<<[^<>\n]+>>)|(<[^\s<>]+[^<>\n]*(?:\n[^<>\n]{1,80}>)?)(?:\r?\n|$))'''
+keywords = ["{{keywords}}"]
+
+[[rules]]
+id = "value-at-the-end-of-a-path"
+class = "guess"
+description = "Value that is the last part of a path"
+regex = '''(?i){{name}}\\?["'`]?[ \t]*:?[:=][ \t]*\\?["'`]?(?:~|\.{1,2})?(?:/[\w.-]+)*/([\w@#$%^&*!+=-]{7,})(?:[^\w@#$%^&*+/.-]|$)'''
+keywords = ["{{keywords}}"]
+
+  [[rules.allowlists]]
+  regexes = [
+    '''^[_-]*(?:(?:[A-Z]?[a-z]{2,}|[A-Z]{2,}|[A-Za-z])(?:[_-]+|$)|[A-Z]?[a-z]{2,}|[A-Z]{2,})+$''',
+    '''^(?:[a-z]{2,15}[_-]){1,4}[0-9]{1,2}$''',
+    '''^[0-9_-]+$''',
+    '''(?i)ed25519''',
+  ]
+
+[[rules]]
+id = "value-in-more-lines"
+class = "guess"
+description = "Quoted value of a secret name that goes on in the next lines"
+regex = '''(?i){{name}}\\?["'`]?[ \t]*:?[:=][ \t]*(?:"([^"\n]*\n[^"]{1,1000})"|'([^'\n]*\n[^']{1,1000})')'''
+keywords = ["{{keywords}}"]
+
+  # The quote closed a text that ends with the name, as the question for a password does
+  [[rules.allowlists]]
+  regexes = ['''^[,;:)\]}]+[ \t]*\{?[ \t]*\r?\n''']
+
+[[rules]]
+id = "value-behind-a-reference"
+class = "guess"
+description = "Text joined to the reference or the word that stands for the value of a secret name"
+regex = '''(?i){{name}}\\?["'`]?[ \t]*:?[:=][ \t]*\\?["'`]?(?:(?:\$\{[^{}\n]*\}|\{\{[^{}\n]*\}\}|\$\([^()\n]*\)|<[^<>\n]*>|\{[^{}\n]*\})["'`]?([^\s"'`,;|&<>(){}\[\]\\]{4,})|((?:true|false|null|none|nil)[^\s"'`,;|&<>(){}\[\]\\]{6,}))'''
+keywords = ["{{keywords}}"]
+
+# ---- Exceptions of several rules ----
+
+# What stands behind a name in a sentence or in code and is no value: a word, several
+# also with a number at their end (`sha256-hashed`), what code is named and calls
+# (`hashToken(input.token)`), a date, an address.
+[[allowlists]]
+targetRules = ["inline-value", "inline-header", "value-after-words", "value-after-korean-or-japanese-name", "generic-described-value"]
+regexes = [
+  '''^[^0-9A-Za-z]*{{code_word}}[^0-9A-Za-z]*$''',
+  '''^[^0-9A-Za-z]*{{code_word}}[0-9]{0,4}(?:[^0-9A-Za-z]+(?:{{code_word}}[0-9]{0,4}|[0-9]))+[^0-9A-Za-z]*$''',
+  '''^[0-9]+(?:[^0-9A-Za-z]+[0-9]+)+[^0-9A-Za-z]*$''',
+  '''^{{reference}}$''',
+  '''{{address}}''',
+]
+
+# Words that look like a value and are none: ids, versions, times and paths.
+[[allowlists]]
+targetRules = ["value-after-empty-name", "value-behind-words"]
+regexes = [
+  '''^[A-Za-z0-9]{2,6}-[0-9]{1,6}$''',
+  '''(?i)^v?[0-9]{1,3}(?:\.[0-9]{1,3}){1,3}(?:-[a-z]+\.?[0-9]*)?$''',
+  '''^[0-9]{4}(?:-[0-9]{2}){0,2}$''',
+  '''^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}$''',
+  '''^[0-9]{2}(?:\.[0-9]{1,9})?Z$''',
+  # 12-character, 30s
+  '''(?i)^[0-9]{1,4}-?(?:characters?|chars?|digits?|letters?|bytes?|bits?|words?|days?|hours?|minutes?|seconds?|ms|s|m|h|d|kb|mb|gb|st|nd|rd|th)$''',
+  '''(?i)^(?:utf-?8|base64|sha-?[0-9]{1,3}|x86_64|arm64|oauth2|http2|h[1-6])$''',
+  '''^[\w.-]*/[\w./-]*\.[a-z]{1,5}$''',
+  '''^(?:/(?:v[0-9]{1,2}|[A-Za-z_-]{1,15}))+/?$''',
+  '''^20[0-9]{6}$''',
+  # what the text says of the empty value
+  '''(?i)^(?:empty|blank|unset|missing|none|needed|required|optional)[.!]?$''',
+  # a member in code, such as utf8Encoder.encode
+  '''^[A-Za-z]+[0-9]{1,2}(?:[A-Z][a-z]{2,})+\.[a-z]+$''',
+  # a class in a module, such as app.hashers.MD5PasswordHasher
+  '''^(?:[a-z_]{2,}\.){2,}[A-Z]\w*[a-z]{4}$''',
+  # test@example.com
+  '''^[a-z]+@example$''',
+]
+
+[[allowlists]]
+targetRules = ["value-after-empty-name", "value-behind-words"]
+regexTarget = "match"
+regexes = [
+  # The name of a method of OAuth. A color or an algorithm that comes next is no value.
+  '''^[\w.-]*token_endpoint_auth_method(?s:.*)\W(?:#[0-9A-Fa-f]{3,6}|[EHPR]S(?:256|384|512))\W?$''',
+  # the handle of a draft, which a client has to send back
+  '''^(?:snapshotToken|snapshot_token)["'`]?[ \t]*:[ \t]*["'`]?d[0-9]+:''',
+  # a name in code, such as getAPIKey, or the next field, as in
+  # {"password1": "", "password2": ""}. It does not begin inside a word.
+  '''(?s)^[^:=]*[:=]+[ \t]*[^ \t(\[<].*[^\w@#$%^&*!+/.=-](?:(?i:(?:[a-z]+_)?password[0-9])|[a-z]+[A-Z]+[a-z]*)\W?$''',
+  # the next argument, as in login(password="", self.user1)
+  '''(?s)^[^:=]*[:=]+[ \t]*\\?["'`].*\W(?:self|this)\.[A-Za-z_]+[0-9]{0,2}\W?$''',
+]

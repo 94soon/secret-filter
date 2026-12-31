@@ -61,7 +61,6 @@ fn a_name_decides_with_the_word_at_its_end() {
     }
 }
 
-/// The patterns in `rules/own.toml` spell the words out.
 #[test]
 fn the_rules_know_the_words_of_the_names() {
     let value = fake("password", seed());

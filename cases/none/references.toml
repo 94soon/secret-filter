@@ -15,6 +15,16 @@ text = "open http://localhost:3000&email=a@b or http://127.0.0.1:8080?to=a@b,c@d
 [[case]]
 text = "sed -E 's#https://([[:alnum:]_]+)@github.com#https://github.com#'"
 
+# What an example has as the user of an address
+[[case]]
+text = 'git clone http://&lt;user-name&gt;@git.example.com/team/app.git'
+
+[[case]]
+text = 'parse("http://192.168.100.7\\@git.example.com")'
+
+[[case]]
+text = "check('https://usernamepassword@example.com')"
+
 [[case]]
 text = "GITHUB_TOKEN=$GITHUB_TOKEN"
 
@@ -53,3 +63,12 @@ text = "Cookie: sidebar_state=collapsed-2026-12-28-r7; author=kim.minsu-2026-w51
 
 [[case]]
 text = 'grep "token=" /etc/app ~/logs/2026'
+
+[[case]]
+text = '''
+deploy --token "$DEPLOY_TOKEN" --password '<your-password>' --secret "${{ secrets.DEPLOY }}"
+build --secret 'id=npm_token,src=token-2.txt' --token "app:test_00000001:0"
+deploy --password 'the one from the vault' --token '${DEPLOY_TOKEN2}' --secret 'deployServiceAccount'
+deploy --token "$DEPLOY_TOKEN_2" --api-key "${DEPLOY_API_KEY_2}" --password '$DEPLOY_PASSWORD_2'
+deploy --token "<deploy-token-2>" --api-key '<yourDeployApiKey2>' --password "<PASSWORD of host 2>"
+'''

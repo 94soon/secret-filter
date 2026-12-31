@@ -184,6 +184,89 @@ fn a_finding_says_where_its_rule_comes_from() {
 }
 
 #[test]
+fn a_finding_says_whose_key_it_is() {
+    let vendor = |name: &str, rule: &str| {
+        let made = fake(name, seed());
+        let options = FindOptions { path: made.path.as_deref(), ..Default::default() };
+        let found = find(&made.text, &options);
+        found.into_iter().find(|item| item.rule == rule).unwrap().vendor
+    };
+    // By the rule. The value has no prefix.
+    let password = vendor("hashicorp-tf-password", "hashicorp-tf-password");
+    assert_eq!(password.as_deref(), Some("HashiCorp"));
+    // By the prefix of the value, since the rule finds the keys of many vendors.
+    assert_eq!(vendor("short-openai-key", "vendor-token").as_deref(), Some("OpenAI"));
+    assert_eq!(vendor("private-key", "private-key"), None);
+}
+
+#[test]
+fn a_prefix_names_the_vendor_of_a_key_or_a_literal_only() {
+    let key = fake("github-pat", seed());
+    let text = format!("password: {}", key.value());
+    let options = FindOptions { literals: &[key.value()], ..Default::default() };
+    let found = find(&text, &options);
+    let vendor = |rule: &str| found.iter().find(|item| item.rule == rule).unwrap().vendor.clone();
+    assert_eq!(vendor("assigned-line"), None);
+    assert_eq!(vendor("literal").as_deref(), Some("GitHub"));
+}
+
+#[test]
+fn a_key_of_a_vendor_is_found_when_it_is_short_and_behind_an_underscore() {
+    let random = fake("long-token", seed());
+    let random = random.value();
+    let access = fake("aws-access-token", seed());
+    let access = &access.value()[4..];
+    let mut keys = Vec::new();
+    for (prefixes, len) in [
+        (&["ghp_", "gho_", "ghu_", "ghs_", "ghr_", "sk-"][..], 16),
+        (&["github_pat_"], 20),
+        (&["xoxa-", "xoxb-", "xoxe-", "xoxo-", "xoxp-", "xoxr-", "xoxs-", "xapp-"], 10),
+        (&["rk_live_", "rk_test_", "sk_live_", "sk_test_"], 10),
+    ] {
+        for prefix in prefixes {
+            keys.push(("vendor-prefix", format!("{prefix}{}", &random[..len])));
+        }
+    }
+    for prefix in ["A3TX", "AKIA", "ASIA", "ABIA", "ACCA"] {
+        keys.push(("vendor-length", format!("{prefix}{access}")));
+    }
+    for name in ["gcp-api-key", "npm-access-token"] {
+        keys.push(("vendor-length", fake(name, seed()).value().to_owned()));
+    }
+    let nearby = FindOptions { nearby: true, ..Default::default() };
+    for (rule, key) in keys {
+        let place = |text: &str| {
+            let found = find(text, &nearby);
+            let item = found.iter().find(|item| item.rule == rule)?;
+            Some((item.class, item.start, item.end))
+        };
+        for before in ["", "E_", "값"] {
+            let expected = Some((Class::Key, before.len(), before.len() + key.len()));
+            assert_eq!(place(&format!("{before}{key} ")), expected, "{before}{}", &key[..5]);
+        }
+        assert_eq!(place(&format!("a{key}")), None, "{}", &key[..5]);
+        if rule == "vendor-length" {
+            assert_eq!(place(&format!("{key}0")), None, "{}", &key[..5]);
+        }
+    }
+    // Nothing but `x` behind the prefix is a placeholder.
+    let is_found = |text: &str| find(text, &nearby).iter().any(|item| item.rule == "vendor-prefix");
+    for x in ["x", "X"] {
+        let placeholder = format!("xoxb-{}", x.repeat(10));
+        assert!(!is_found(&placeholder) && is_found(&format!("{placeholder}{}", &random[..3])));
+        for prefix in ["xoxb-", "sk-", "ghp_", "github_pat_"] {
+            for mark in ["-", "_"] {
+                let key = format!("{prefix}{}{mark}{}", &random[..20], x.repeat(12));
+                assert!(!find(&key, &nearby).is_empty(), "{prefix}{mark}");
+            }
+        }
+    }
+    // The name of a bot has the same shape, so only `nearby` takes it.
+    let name = "xoxb-my-bot-token";
+    assert!(is_found(name) && find(name, &FindOptions::default()).is_empty());
+}
+
+#[test]
 fn a_configuration_whose_copies_need_too_much_memory_is_refused() {
     let rule = |id: &str| format!("[[rules]]\nid = '{id}'\nregex = 'a'\n");
     let targets = |count: usize| {
@@ -485,14 +568,15 @@ fn the_first_piece_of_a_private_key_is_found_to_its_end() {
 fn a_value_keeps_the_origins_of_all_its_rules() {
     let builtin = Filter::builtin();
     let acme = with_rule("[[rules]]\nid = 'acme-generic-token'\nregex = 'acme: (\\S+)'");
-    for seed in (seed()..).take(200) {
+    for (nearby, seed) in [false, true].into_iter().cycle().zip(seed()..).take(200) {
         for made in ["short-json-web-token", "short-openai-key"].map(|name| fake(name, seed)) {
             let value = made.value();
             for (filter, before, origin) in
                 [(&builtin, "api_key = ", Origin::Gitleaks), (&acme, "acme: ", Origin::Config)]
             {
                 let text = format!("{before}{value}");
-                let found = filter.find(&text, &FindOptions::default()).unwrap();
+                let options = FindOptions { nearby, ..Default::default() };
+                let found = filter.find(&text, &options).unwrap();
                 for origin in [origin, Origin::SecretFilter] {
                     let whole = |item: &Found| {
                         (item.origin, item.start, item.end) == (origin, before.len(), text.len())
@@ -669,6 +753,7 @@ fn mask_merges_what_overlaps() {
         name: "".into(),
         class,
         origin: Origin::SecretFilter,
+        vendor: None,
         start,
         end,
         line: 1,
@@ -684,4 +769,45 @@ fn mask_merges_what_overlaps() {
         format!("<{} {:?} {}..{}>", item.rule, item.class, item.start, item.end)
     });
     assert_eq!(masked, "<2 Key 0..8><8 Guess 8..9>9");
+}
+
+#[test]
+fn a_value_is_found_with_all_its_pieces_in_any_language() {
+    let password = fake("password", seed()).value().to_owned();
+    for first in ["입력하세요", "여기에입력", "ここに入力", "変更してください"]
+    {
+        for text in [
+            format!("API_KEY={first}&{password}"),
+            format!("api_key: {first}&{password}"),
+            format!("API_KEY=\"{password}: {first}\""),
+        ] {
+            let found = find(&text, &FindOptions::default());
+            let start = text.find(&password).unwrap();
+            let is_whole = |item: &Found| item.start <= start && start + password.len() <= item.end;
+            assert!(found.iter().any(is_whole), "{text}\n{found:#?}");
+        }
+    }
+}
+
+#[test]
+fn a_korean_password_is_no_placeholder() {
+    // Syllables such as those of a word: 가, 까, 나.
+    let syllable = |c: char| char::from_u32('가' as u32 + (c as u32 - 'a' as u32) * 28).unwrap();
+    let word: String = fake("word", seed()).value().chars().map(syllable).collect();
+    let token = fake("token", seed()).value().to_owned();
+    let kana = |c: char| char::from_u32('か' as u32 + (c as u32 - 'a' as u32)).unwrap();
+    let other: String = fake("word", seed()).value().chars().map(kana).collect();
+    for value in [
+        format!("여기에-{word}"),
+        format!("{word}하세요"),
+        format!("입력하세요{token}"),
+        format!("{word}에{word}을채우세요"),
+        format!("여기에{word}키"),
+        format!("{other}を入力してください"),
+        format!("ここに{other}キー"),
+    ] {
+        let text = format!("DB_PASSWORD={value}");
+        let found = find(&text, &FindOptions::default());
+        assert!(found.iter().any(|item| item.end == text.len()), "{text}");
+    }
 }

@@ -5,6 +5,23 @@
 # them.
 whole_match = ["jwt-base64", "microsoft-teams-webhook"]
 
+# Rules of nearby.toml that the allowlists for every rule in gitleaks.toml and own.toml do
+# not apply to. Those leave out each value that starts with `true`, and these rules look
+# for text that is joined to such a word.
+own_allowlists_only = [
+  "passphrase-after-empty-name",
+  "value-after-closed-name",
+  "value-after-empty-name",
+  "value-after-longer-name",
+  "value-after-name",
+  "value-at-the-end-of-a-path",
+  "value-behind-a-reference",
+  "value-behind-words",
+  "value-in-angles",
+  "value-in-more-lines",
+  "value-in-padded-quotes",
+]
+
 # The value has a fixed prefix, frame or place of its own.
 key = [
   "1password-secret-key",

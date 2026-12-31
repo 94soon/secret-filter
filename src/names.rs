@@ -1,71 +1,6 @@
-//! The words that make the name of a variable the name of a secret.
+//! Tells whether the name of a variable is the name of a secret.
 
-/// What a name can end in. The patterns in `rules/own.toml` have the same words.
-const SECRET_WORDS: &[&str] = &[
-    "password",
-    "passwd",
-    "passphrase",
-    "dbpass",
-    "db_pass",
-    "secret",
-    "token",
-    "secretkey",
-    "secret_key",
-    "sessionkey",
-    "session_key",
-    "apikey",
-    "api_key",
-    "accesskey",
-    "access_key",
-    "privatekey",
-    "private_key",
-    "signingkey",
-    "signing_key",
-    "encryptionkey",
-    "encryption_key",
-    "credential",
-    "bearer",
-    "webhook",
-    "_pat",
-    "_pwd",
-];
-
-/// What can follow such a word, behind an underscore. A number can too.
-const QUALIFIERS: &[&str] = &[
-    "id",
-    "ids",
-    "value",
-    "val",
-    "hash",
-    "b64",
-    "base64",
-    "hex",
-    "enc",
-    "encrypted",
-    "encoded",
-    "raw",
-    "str",
-    "string",
-    "pem",
-    "cert",
-    "json",
-    "prod",
-    "production",
-    "dev",
-    "development",
-    "staging",
-    "stage",
-    "test",
-    "local",
-    "old",
-    "new",
-    "current",
-    "primary",
-    "secondary",
-    "backup",
-    "main",
-    "default",
-];
+use crate::words::{QUALIFIERS, SPOKEN_WORDS, WRITTEN_WORDS};
 
 /// Whether the name of a variable says that its value is a secret.
 ///
@@ -95,7 +30,15 @@ const QUALIFIERS: &[&str] = &[
 /// ```
 pub fn is_secret_name(name: impl AsRef<[u8]>) -> bool {
     ends_in_word(name.as_ref(), |start| {
-        SECRET_WORDS.iter().any(|word| start.ends_with(word.as_bytes()))
+        SPOKEN_WORDS.iter().chain(WRITTEN_WORDS).any(|word| match word.split_once('_') {
+            // The underscore inside of a word can be left out.
+            Some((first, last)) if !first.is_empty() => {
+                let start = start.strip_suffix(last.as_bytes());
+                let start = start.map(|start| start.strip_suffix(b"_").unwrap_or(start));
+                start.is_some_and(|start| start.ends_with(first.as_bytes()))
+            }
+            _ => start.ends_with(word.as_bytes()),
+        })
     })
 }
 

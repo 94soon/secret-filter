@@ -1,4 +1,5 @@
 use std::cell::OnceCell;
+use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::fmt;
 use std::ops::Range;
@@ -8,15 +9,20 @@ use aho_corasick::{AhoCorasick, AhoCorasickKind};
 use memchr::{memchr, memchr_iter, memmem, memrchr};
 
 use crate::Filter;
+use crate::behind_names::{self, Places};
 use crate::clock::{self, Deadline};
 use crate::config::{Class, Origin, Str, Target};
+use crate::copies::{self, Parts, Value};
 use crate::decode::{self, Segments};
-use crate::filter::{Allowlist, Rule, exclude};
+use crate::filter::{Allowlist, Rule, builtin, exclude, vendor_of};
+use crate::non_secrets::{self, Checksums};
 
 /// The largest input of [`Filter::find`], in bytes.
 pub const MAX_INPUT_BYTES: usize = 32 << 20;
 
-/// The number of findings after which [`Filter::find`] gives up.
+/// The number of findings after which [`Filter::find`] gives up. Those that only
+/// [`FindOptions::skip_non_secrets`] or [`FindOptions::copies`] adds count apart, each up
+/// to the same number.
 pub const MAX_FINDINGS: usize = 100_000;
 
 /// How long the ids and descriptions of all findings can be together, in bytes. Each
@@ -47,6 +53,36 @@ pub struct FindOptions<'a> {
     /// Whether a `gitleaks:allow` comment on a line hides what rules find
     /// there. Leave this off for text whose author is not trusted.
     pub honor_allow_comments: bool,
+    /// Whether to look further around the name of a secret: in the lines below it, behind
+    /// other words, in brackets and in the headers of a request.
+    ///
+    /// This finds more secrets, and more values that are none. It suits text that is
+    /// masked. Leave it off where a finding stops somebody's work.
+    pub nearby: bool,
+    /// Leaves out what a person sees to be no secret: a sentence behind the name of one,
+    /// the path of a file, the id of a commit, and the checksums in a lock file.
+    ///
+    /// The value is the path of the text. For a text without one, `Some("")` turns this on.
+    /// The path only tells whether the text is a lock file, such as `Cargo.lock`. Unlike with
+    /// [`path`](Self::path), no allowlist can exclude the whole text by it.
+    ///
+    /// Sentences, paths and commit ids are left out only where no other word near them
+    /// looks like a value, and never when the finding is a [`Class::Key`]. What
+    /// [`nearby`](Self::nearby) adds and the [`literals`](Self::literals) always stay.
+    pub skip_non_secrets: Option<&'a str>,
+    /// Whether to find each other place of a found value too, such as the one in the next
+    /// line of a log that has no name before it.
+    ///
+    /// The finding there has the rule, the class and the origin of the most certain one of
+    /// the value. A short or ordinary word is not looked for, unless the words behind it are
+    /// the same too, and one that is only a part of a longer name does not count.
+    ///
+    /// Only the text of the same call is searched. When you search a long text in parts,
+    /// pass the values found in one part as [`literals`](Self::literals) with the others.
+    ///
+    /// A place that a rule of [`nearby`](Self::nearby) has found already gets no second
+    /// finding, so the copy of a [`Class::Key`] can have a less certain class there.
+    pub copies: bool,
     /// How long the search may take. The clock is read often, also while one rule
     /// searches, so a call ends within about 0.4 seconds after this limit. Rules that
     /// need much of it show in [`Filter::time_rules`].
@@ -60,6 +96,9 @@ impl Default for FindOptions<'_> {
             path: None,
             literals: &[],
             honor_allow_comments: false,
+            nearby: false,
+            skip_non_secrets: None,
+            copies: false,
             time_limit: Duration::from_secs(10),
         }
     }
@@ -72,6 +111,9 @@ impl fmt::Debug for FindOptions<'_> {
             .field("path", &self.path)
             .field("literals", &format_args!("{} values", self.literals.len()))
             .field("honor_allow_comments", &self.honor_allow_comments)
+            .field("nearby", &self.nearby)
+            .field("skip_non_secrets", &self.skip_non_secrets)
+            .field("copies", &self.copies)
             .field("time_limit", &self.time_limit)
             .finish()
     }
@@ -92,6 +134,10 @@ pub struct Found {
     /// look at all results of [`Filter::find`] to decide by origin.
     /// [`Filter::mask`] hands over only the most certain of those that overlap.
     pub origin: Origin,
+    /// Whose key it is, such as `GitHub`: the vendor of the rule, or the one whose
+    /// prefix the value has when it is a [`Class::Key`]. `None` when nothing says it, as
+    /// for a private key or a password.
+    pub vendor: Option<Str>,
     /// The first byte of the secret. For a value found by decoding, the first
     /// byte of the whole encoded value, or of its first character when those are
     /// percent-encoded one by one. Neither `start` nor `end` is inside a UTF-8
@@ -174,6 +220,8 @@ struct Hit {
     pass: usize,
     /// The place of the secret in that text.
     place: Range<usize>,
+    /// The vendor by the prefix of the secret.
+    vendor: Option<&'static str>,
     /// The index of the literal, and of the others at the same place.
     literals: Vec<usize>,
 }
@@ -259,8 +307,12 @@ impl Filter {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn time_rules(&self, input: impl AsRef<[u8]>, options: &FindOptions) -> Vec<RuleTime> {
-        let options = FindOptions { literals: &[], ..*options };
-        let reported = self.rules.iter().enumerate().filter(|(_, rule)| !rule.skip_report);
+        let options = FindOptions { literals: &[], copies: false, ..*options };
+        let reported = self
+            .rules
+            .iter()
+            .enumerate()
+            .filter(|(_, rule)| !rule.skip_report && (options.nearby || !rule.nearby));
         reported
             .map(|(index, rule)| {
                 let start = clock::now();
@@ -281,6 +333,16 @@ impl Filter {
         if input.len() > MAX_INPUT_BYTES {
             return Err(FindError::InputTooLarge);
         }
+        self.search_any(input, options, only)
+    }
+
+    /// The same for a text of any size.
+    fn search_any(
+        &self,
+        input: &[u8],
+        options: &FindOptions,
+        only: Option<usize>,
+    ) -> Result<Vec<Found>, FindError> {
         if options.literals.contains(&"") {
             return Err(FindError::EmptyLiteral);
         }
@@ -314,7 +376,7 @@ impl Search<'_> {
     fn run(&mut self) -> Result<Vec<Hit>, FindError> {
         let use_rules = !self.path_allowed(&self.filter.allowlists, "allowlists")?;
         let mut hits = Vec::new();
-        self.pass(self.input, use_rules, &mut hits)?;
+        let names = self.pass(self.input, use_rules, &mut hits)?;
         let mut current = decode::decode(self.input);
         while let Some((text, segments)) = current {
             self.passes.push(segments);
@@ -322,11 +384,129 @@ impl Search<'_> {
             let is_last = self.passes.len() == DECODE_PASSES;
             current = if is_last { None } else { decode::decode(&text) };
         }
+        self.behind_names(&names, &mut hits)?;
         Ok(hits)
     }
 
-    /// Searches the input, or what a decoding pass made of it.
-    fn pass(&self, text: &[u8], use_rules: bool, hits: &mut Vec<Hit>) -> Result<(), FindError> {
+    /// Finds the random values behind the names in the input that are at no place of
+    /// another finding. `rules` are those for names that can match. See [`behind_names`].
+    fn behind_names(&self, rules: &[usize], hits: &mut Vec<Hit>) -> Result<(), FindError> {
+        if rules.is_empty() {
+            return Ok(());
+        }
+        let text = &*behind_names::with_utf16_lengths(self.input);
+        for (id, is_longer) in behind_names::RULES.into_iter().zip([false, true]) {
+            let mut rules = rules.iter().map(|&index| (index, &self.filter.rules[index]));
+            let Some((index, rule)) = rules.find(|(_, rule)| rule.id == id) else { continue };
+            let Some(pattern) = &rule.regex else { continue };
+            if self.path_allowed(&rule.allowlists, id)? {
+                continue;
+            }
+            let mut names = Vec::new();
+            let mut last_end = 0;
+            let regex = pattern.get(id)?;
+            let mut matches = regex.matches(text);
+            while let Some(found) = matches.next(&self.deadline)? {
+                if !is_longer {
+                    names.push(behind_names::Name { end: found.end, is_token: false });
+                } else if found.start >= last_end {
+                    let start = found.start;
+                    match behind_names::longer_name(text, found) {
+                        Some(name) => {
+                            last_end = name.end;
+                            names.push(name);
+                        }
+                        None => matches.also_from(start + 1),
+                    }
+                }
+            }
+            let rule_of = |hit: &Hit| hit.rule.map(|index| &self.filter.rules[index]);
+            // The caller can drop what its own rules find, and use what they only guess.
+            let is_of_caller =
+                |hit: &Hit| rule_of(hit).is_some_and(|rule| rule.origin == Origin::Config);
+            // The rule for a described name comes with the longer names, not before them.
+            let is_counted = |hit: &&Hit| match rule_of(hit) {
+                Some(rule) if rule.id == "generic-described-value" => is_longer,
+                Some(rule) => rule.class != Class::Guess || is_of_caller(hit),
+                None => true,
+            };
+            // What a rule for one kind of value finds is more than a described value. So the
+            // guess of the rule for those does not count where the two are the same.
+            let specific = Places::new(hits.iter().filter_map(|hit| {
+                let rule = rule_of(hit)?;
+                let is_specific = rule.class != Class::Assigned && !rule.id.contains("generic");
+                (is_specific && rule.origin != Origin::SecretFilter).then(|| hit.range.clone())
+            }));
+            let is_kept = |hit: &Hit| {
+                let is_guess = rule_of(hit).is_some_and(|rule| rule.class == Class::Guess);
+                !is_of_caller(hit) && !(is_guess && specific.hold(&hit.range))
+            };
+            let is_one_of =
+                |hit: &Hit, ids: &[&str]| rule_of(hit).is_some_and(|rule| ids.contains(&&*rule.id));
+            let ends = |hit: &Hit| is_kept(hit) && !is_one_of(hit, &behind_names::REACH_GOES_ON);
+            let places = |is_wanted: &dyn Fn(&Hit) -> bool| {
+                let hits = hits.iter().filter(is_counted).filter(|hit| is_wanted(hit));
+                Places::new(hits.map(|hit| hit.range.clone()))
+            };
+            // Where a value of the first of the two rules begins or ends can depend on another
+            // finding. Only one that stands alone ends the reach of the second.
+            let is_first = |hit: &Hit| is_one_of(hit, &behind_names::RULES[..1]);
+            let others = places(&|hit| !is_first(hit));
+            let is_alone =
+                |hit: &Hit| !others.touch(&behind_names::with_marks_before(text, &hit.range));
+            let found = behind_names::Found {
+                all: places(&|_| true),
+                kept: places(&is_kept),
+                last: places(&|hit| ends(hit) && (!is_first(hit) || is_alone(hit))),
+            };
+            let (mut line, mut comment_line) = (LastLine::default(), LastLine::default());
+            let report = |range: Range<usize>| {
+                let asked = found.asked(&range);
+                let value = &self.input[asked.clone()];
+                clock::count_work(value.len());
+                if self.has_allow_comment(&range, &mut comment_line)?
+                    || self.allowed(rule, self.input, &asked, value, &mut line)?
+                {
+                    return Ok(false);
+                }
+                let hit = Hit {
+                    rule: Some(index),
+                    match_start: range.start,
+                    pass: 0,
+                    place: range.clone(),
+                    range,
+                    vendor: None,
+                    literals: Vec::new(),
+                };
+                self.push(hits, hit)?;
+                Ok(true)
+            };
+            behind_names::values(text, &names, &found, is_longer, &self.deadline, report)?;
+        }
+        Ok(())
+    }
+
+    /// Whether a comment that the caller honors hides what is at a place of the input.
+    fn has_allow_comment(
+        &self,
+        range: &Range<usize>,
+        line: &mut LastLine,
+    ) -> Result<bool, FindError> {
+        Ok(self.options.honor_allow_comments
+            && line.ask(self.input, range, 0, |line| {
+                Ok(memmem::find(line, ALLOW_COMMENT).is_some())
+            })?)
+    }
+
+    /// Searches the input, or what a decoding pass made of it. Returns the rules that match
+    /// names alone and have a word in it: [`Self::behind_names`] searches with them.
+    fn pass(
+        &self,
+        text: &[u8],
+        use_rules: bool,
+        hits: &mut Vec<Hit>,
+    ) -> Result<Vec<usize>, FindError> {
+        let mut names = Vec::new();
         self.deadline.check()?;
         if let Some(literals) = &self.literals {
             for found in literals.find_overlapping_iter(text) {
@@ -335,7 +515,9 @@ impl Search<'_> {
                     let match_start = range.start;
                     let (pass, place) = (self.passes.len(), found.range());
                     let literals = vec![found.pattern().as_usize()];
-                    self.push(hits, Hit { rule: None, range, match_start, pass, place, literals })?;
+                    let vendor = vendor_of(&text[place.clone()]);
+                    let hit = Hit { rule: None, range, match_start, pass, place, vendor, literals };
+                    self.push(hits, hit)?;
                 }
             }
         }
@@ -345,12 +527,18 @@ impl Search<'_> {
                 None => self.filter.candidates(text, &self.deadline)?,
             };
             for index in candidates {
-                if !self.filter.rules[index].skip_report {
+                let rule = &self.filter.rules[index];
+                if rule.nearby && !self.options.nearby {
+                    continue;
+                }
+                if rule.nearby && behind_names::RULES.contains(&&*rule.id) {
+                    names.push(index);
+                } else if !rule.skip_report {
                     self.rule(index, text, hits)?;
                 }
             }
         }
-        Ok(())
+        Ok(names)
     }
 
     fn push(&self, hits: &mut Vec<Hit>, hit: Hit) -> Result<(), FindError> {
@@ -433,6 +621,7 @@ impl Search<'_> {
                     match_start: 0,
                     pass: 0,
                     place: 0..0,
+                    vendor: None,
                     literals: Vec::new(),
                 });
             }
@@ -443,8 +632,8 @@ impl Search<'_> {
         let (mut line, mut input_line) = (LastLine::default(), LastLine::default());
         // The last answer of `end_behind_ampersands`. Many matches can be in one long value.
         let mut joined = 0..0;
-        // The values of keys have a shape of their own, so what follows is another word.
-        let behind_name = rule.origin == Origin::SecretFilter && rule.class != Class::Key;
+        // What follows the value of a key is another word.
+        let behind_name = rule.is_for_named_value();
         // The last match without the word with a `&` at its end.
         let mut shorter = None;
         loop {
@@ -466,11 +655,7 @@ impl Search<'_> {
                 continue;
             }
             let in_input = self.in_input(matched.clone());
-            if self.options.honor_allow_comments
-                && input_line.ask(self.input, &in_input, 0, |line| {
-                    Ok(memmem::find(line, ALLOW_COMMENT).is_some())
-                })?
-            {
+            if self.has_allow_comment(&in_input, &mut input_line)? {
                 continue;
             }
             // gitleaks reads the groups from the match alone, without the text
@@ -526,6 +711,7 @@ impl Search<'_> {
                 rule: Some(index),
                 pass: self.passes.len(),
                 range: self.in_input(place.clone()),
+                vendor: vendor_of(&text[place.clone()]).filter(|_| rule.class == Class::Key),
                 place,
                 match_start: in_input.start,
                 literals: Vec::new(),
@@ -553,7 +739,9 @@ impl Search<'_> {
         secret: &[u8],
         line: &mut LastLine,
     ) -> Result<bool, FindError> {
-        let general = self.filter.allowlists.iter().map(|list| (list, "allowlists"));
+        // The built-in ones for every rule come first, before those of a configuration.
+        let skipped = if rule.own_allowlists_only { builtin::ALLOWLISTS.len() } else { 0 };
+        let general = self.filter.allowlists.iter().skip(skipped).map(|list| (list, "allowlists"));
         let lists = general.chain(rule.allowlists.iter().map(|list| (list, &*rule.id)));
         for (i, (list, owner)) in lists.enumerate() {
             self.deadline.check()?;
@@ -596,17 +784,13 @@ impl Search<'_> {
         let line = |at: usize| self.position(at).0;
 
         self.drop_generic(&mut hits, line);
-        hits.sort_by(|a, b| {
-            let key = |hit: &Hit| (hit.range.start, hit.range.end, hit.rule);
-            key(a).cmp(&key(b)).then_with(|| a.literals.cmp(&b.literals))
-        });
-        hits.dedup_by(|hit, kept| {
-            let is_same = hit.rule == kept.rule && hit.range == kept.range;
-            if is_same && hit.literals.last() != kept.literals.last() {
-                kept.literals.append(&mut hit.literals);
-            }
-            is_same
-        });
+        sort(&mut hits);
+        if let Some(path) = self.options.skip_non_secrets {
+            self.skip_non_secrets(&mut hits, path)?;
+        }
+        if self.options.copies {
+            self.add_copies(&mut hits)?;
+        }
         let names = hits.iter().filter_map(|hit| {
             let rule = &self.filter.rules[hit.rule?];
             Some(rule.id.len() + rule.description.len())
@@ -617,31 +801,136 @@ impl Search<'_> {
         Ok(hits
             .into_iter()
             .map(|hit| {
-                let (rule, name, class, origin) = match hit.rule {
-                    None => (
-                        "literal".into(),
-                        "A value the caller asked for".into(),
-                        Class::Key,
-                        Origin::Literal,
-                    ),
-                    Some(index) => {
-                        let rule = &self.filter.rules[index];
-                        (rule.id.clone(), rule.description.clone(), rule.class, rule.origin)
-                    }
-                };
                 let Range { start, end } = hit.range;
-                let line = line(start) + 1;
-                Found { rule, name, class, origin, start, end, line, literals: hit.literals }
+                let rule = hit.rule.map(|index| &self.filter.rules[index]);
+                let vendor = rule.and_then(|rule| rule.vendor.clone());
+                Found {
+                    rule: rule.map_or("literal".into(), |rule| rule.id.clone()),
+                    name: rule.map_or("A value the caller asked for".into(), |rule| {
+                        rule.description.clone()
+                    }),
+                    class: rule.map_or(Class::Key, |rule| rule.class),
+                    origin: rule.map_or(Origin::Literal, |rule| rule.origin),
+                    vendor: vendor.or(hit.vendor.map(Str::from)),
+                    start,
+                    end,
+                    line: line(start) + 1,
+                    literals: hit.literals,
+                }
             })
             .collect())
+    }
+
+    /// Drops the hits that are no secrets. See [`FindOptions::skip_non_secrets`]. `hits` are
+    /// in their order, before and after.
+    fn skip_non_secrets(&self, hits: &mut Vec<Hit>, path: &str) -> Result<(), FindError> {
+        let text = self.input;
+        let mut checksums = Checksums::of(path, text);
+        let mut values = non_secrets::Values::default();
+        let mut readable = readable(hits.iter().map(|hit| &hit.range)).into_iter();
+        let mut kept = Vec::with_capacity(hits.len());
+        let mut beside = Vec::new();
+        for hit in hits.drain(..) {
+            self.deadline.check()?;
+            let is_readable = readable.next().expect("one for each hit");
+            let Some(index) = hit.rule else {
+                kept.push(hit);
+                continue;
+            };
+            let rule = &self.filter.rules[index];
+            if is_readable {
+                clock::count_work(hit.range.len());
+            }
+            let is_no_value = is_readable
+                && if rule.is_for_named_value() {
+                    rule.id == "generic-named-value" && non_secrets::is_parameter(text, &hit.range)
+                        || non_secrets::says_no_value(text, &hit.range, &mut values)
+                } else {
+                    rule.origin == Origin::Gitleaks
+                        && rule.id == "generic-api-key"
+                        && non_secrets::is_commit(text, &hit.range)
+                };
+            for word in values.take_beside() {
+                let (range, place) = (word.clone(), word);
+                self.push(&mut beside, Hit { range, place, literals: Vec::new(), ..hit })?;
+            }
+            if !is_no_value && !checksums.as_mut().is_some_and(|sums| sums.hold(&hit.range)) {
+                kept.push(hit);
+            }
+        }
+        kept.append(&mut beside);
+        *hits = kept;
+        sort(hits);
+        Ok(())
+    }
+
+    /// Adds the other places of what was found. See [`FindOptions::copies`]. `hits` are in
+    /// their order, before and after.
+    fn add_copies(&self, hits: &mut Vec<Hit>) -> Result<(), FindError> {
+        let text = self.input;
+        let rule = |hit: &Hit| hit.rule.map(|index| &self.filter.rules[index]);
+        // The places of the values, each with the index of its hit. The most certain one of
+        // a value comes first.
+        let mut values: Vec<_> = hits.iter().map(|hit| hit.range.clone()).zip(0..).collect();
+        values.sort_by_key(|(_, hit)| rule(&hits[*hit]).map_or(Class::Key, |rule| rule.class));
+        let goes_on = |(_, hit): &&Value| rule(&hits[*hit]).is_some_and(Rule::is_for_named_value);
+        let parts = self.parts(&values.iter().filter(goes_on).cloned().collect::<Vec<_>>())?;
+        // The search for the literals has found all their places.
+        let is_literal = |(place, hit): &Value| {
+            let mut literals = hits[*hit].literals.iter();
+            literals.any(|i| self.options.literals[*i].as_bytes() == &text[place.clone()])
+        };
+        let mut values = only_readable(values);
+        values.retain(|value| !is_literal(value));
+        values.extend(only_readable(parts));
+
+        let mut covered: Vec<Range<usize>> = Vec::new();
+        for Hit { range, .. } in hits.iter() {
+            match covered.last_mut() {
+                Some(last) if range.start < last.end => last.end = last.end.max(range.end),
+                _ => covered.push(range.clone()),
+            }
+        }
+        let is_new = |place: &Range<usize>| {
+            let next = covered.partition_point(|range| range.end < place.end);
+            covered.get(next).is_none_or(|range| place.start < range.start)
+        };
+        let mut added = Vec::new();
+        for (place, hit) in copies::find(text, &values, is_new, &self.deadline)? {
+            let Hit { rule, vendor, ref literals, .. } = hits[hit];
+            let (range, match_start, literals) = (place.clone(), place.start, literals.clone());
+            let hit = Hit { rule, range, match_start, pass: 0, place, vendor, literals };
+            self.push(&mut added, hit)?;
+        }
+        hits.append(&mut added);
+        sort(hits);
+        Ok(())
+    }
+
+    /// The parts of the values before a `&` that are found as values alone too, each with
+    /// the index of its hit.
+    fn parts(&self, values: &[Value]) -> Result<Vec<Value>, FindError> {
+        let Some(parts) = Parts::of(self.input, values) else { return Ok(Vec::new()) };
+        let options = FindOptions {
+            literals: &[],
+            copies: false,
+            time_limit: self.deadline.left(),
+            ..*self.options
+        };
+        let alone = self.filter.search_any(&parts.text, &options, None)?;
+        let mut alone: Vec<_> =
+            alone.iter().filter_map(|item| parts.part_at(item.start..item.end)).collect();
+        alone.dedup();
+        Ok(alone)
     }
 
     /// Drops what a generic rule found when what a specific rule found on the same line
     /// covers it. A rule of this crate drops only what its own generic rules found, so
     /// that the origins of a value stay complete. In a rule file the id of a rule has no
-    /// such meaning.
+    /// such meaning, and the rules for values nearby take no part.
     fn drop_generic(&self, hits: &mut Vec<Hit>, line: impl Fn(usize) -> usize) {
-        let rule = |hit: &Hit| hit.rule.map(|index| &self.filter.rules[index]);
+        let rule =
+            |hit: &Hit| hit.rule.map(|index| &self.filter.rules[index]).filter(|rule| !rule.nearby);
         let is_generic = |rule: &Rule| {
             rule.origin != Origin::RuleFile && rule.id.to_lowercase().contains("generic")
         };
@@ -681,6 +970,63 @@ impl Search<'_> {
             before == 0 || places[before - 1].end < hit.place.end
         });
     }
+}
+
+/// Puts the hits in the order of their place, each once.
+fn sort(hits: &mut Vec<Hit>) {
+    hits.sort_by(|a, b| {
+        let key = |hit: &Hit| (hit.range.start, hit.range.end, hit.rule);
+        key(a).cmp(&key(b)).then_with(|| a.literals.cmp(&b.literals))
+    });
+    hits.dedup_by(|hit, kept| {
+        let is_same = hit.rule == kept.rule && hit.range == kept.range;
+        if is_same && hit.literals.last() != kept.literals.last() {
+            kept.literals.append(&mut hit.literals);
+        }
+        is_same
+    });
+}
+
+/// How many values over the start of a long one leave it unread.
+const MOST_OVER: usize = 16;
+const LONG_VALUE: usize = 100;
+
+/// Tells for each value whether it may be read once more.
+///
+/// Thousands of values can lie in each other, each up to the end of a long line, as in
+/// `token:a&token:b&`. To read every one would take the square of its length. So a long
+/// value does not count where `MOST_OVER` others go on over its start.
+fn readable<'v>(values: impl Iterator<Item = &'v Range<usize>>) -> Vec<bool> {
+    let values: Vec<_> = values.collect();
+    let place = |at: usize| (values[at].start, Reverse(values[at].end));
+    let mut order: Vec<usize> = (0..values.len()).collect();
+    order.sort_by_key(|at| place(*at));
+    let mut readable = vec![true; values.len()];
+    // The ends of the long values that count and go on.
+    let mut over: Vec<usize> = Vec::with_capacity(MOST_OVER);
+    let mut last = None;
+    for at in order {
+        let Range { start, end } = *values[at];
+        // Two rules can find one value.
+        if let Some(last) = last.filter(|last| place(*last) == place(at)) {
+            readable[at] = readable[last];
+            continue;
+        }
+        last = Some(at);
+        if end - start > LONG_VALUE {
+            over.retain(|end| *end > start);
+            readable[at] = over.len() < MOST_OVER;
+            if readable[at] {
+                over.push(end);
+            }
+        }
+    }
+    readable
+}
+
+fn only_readable(values: Vec<Value>) -> Vec<Value> {
+    let readable = readable(values.iter().map(|(place, _)| place));
+    values.into_iter().zip(readable).filter_map(|(value, reads)| reads.then_some(value)).collect()
 }
 
 fn trim_newlines(text: &[u8], mut range: Range<usize>) -> Range<usize> {
@@ -826,7 +1172,11 @@ mod tests {
         let both = |seed| fake("generic-api-key", seed).text + " " + &fake("github-pat", seed).text;
         let work = |text: &str| {
             clock::WORK.set(0);
-            let options = FindOptions { honor_allow_comments: true, ..Default::default() };
+            let options = FindOptions {
+                honor_allow_comments: true,
+                skip_non_secrets: Some("package-lock.json"),
+                ..Default::default()
+            };
             filter.find(text, &options).unwrap();
             clock::WORK.get() as f64 / text.len() as f64
         };
@@ -846,6 +1196,47 @@ mod tests {
         };
         let (short, long) = (work(&nested(50)), work(&nested(200)));
         assert!(long < short + 30.0, "nested: {short} {long}");
+    }
+
+    /// A value with many findings inside, where an exception fits each long piece.
+    #[test]
+    fn the_work_for_a_value_with_exceptions_grows_with_its_length() {
+        let options = FindOptions { nearby: true, ..Default::default() };
+        let first = seed();
+        let keys: Vec<_> = (0..50).map(|i| fake("github-pat", first + i)).collect();
+        for exception in ["stopwords = ['zzq']", "regexes = ['zzq']", "regexes = ['zzq,?$']"] {
+            let filter = Filter::with_config(&format!("[[allowlists]]\n{exception}")).unwrap();
+            for name in ["API keys:", "Password 2, for all of us:"] {
+                let work = |count: usize| {
+                    let keys = keys.iter().cycle().take(count);
+                    let joined: String = keys.map(|key| format!("{},zzq,", key.value())).collect();
+                    clock::WORK.set(0);
+                    filter.find(format!("{name} {joined}"), &options).unwrap();
+                    clock::WORK.get() as f64 / joined.len() as f64
+                };
+                let (short, long) = (work(100), work(800));
+                assert!(long < short + 5.0, "{exception}, {name} {short} {long}");
+            }
+        }
+    }
+
+    /// Each value goes on to the end of the line, as in `token:a&token:b&`.
+    #[test]
+    fn values_in_each_other_are_read_only_so_many_times() {
+        let read = |count: usize| {
+            let values: Vec<_> = (0..count).map(|number| 8 * number..8 * count).collect();
+            let readable = readable(values.iter());
+            values
+                .iter()
+                .zip(readable)
+                .filter(|(_, reads)| *reads)
+                .map(|(value, _)| value.len())
+                .sum()
+        };
+        let all = |count: usize| 8 * count * (count + 1) / 2;
+        assert_eq!(read(12), all(12));
+        let bytes: usize = read(4_000);
+        assert!(bytes < 8 * 4_000 * 20, "{bytes} of {}", all(4_000));
     }
 
     /// Lines with a few values, each of them in several places.
