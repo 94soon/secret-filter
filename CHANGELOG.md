@@ -7,6 +7,8 @@ The section of a version becomes the text of its release.
 
 ## Unreleased
 
+## 0.11.0
+
 ### Breaking
 
 - `Found` has the new field `vendor`, which says whose key a finding is. A Rust program that
