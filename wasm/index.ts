@@ -260,6 +260,9 @@ export class Filter {
    * reads the files, so `extend.path` itself has no effect. A list of one text
    * follows these rules too, and an empty list means the built-in rules.
    *
+   * When a value that `nearby` finds behind a name has more than 200 characters and
+   * another finding inside, an allowlist is compared with its first 200 characters only.
+   *
    * A {@link RuleFile} makes a filter with the rules of that file, and no others.
    * Use it next to a filter with the built-in rules: search with both and join the
    * findings. The rule file can only add findings then.

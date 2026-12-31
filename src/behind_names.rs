@@ -365,6 +365,13 @@ fn without_marks(text: &[u8], mut value: Range<usize>) -> Range<usize> {
     value
 }
 
+/// A value with the marks around it and the characters beside them.
+pub(crate) fn with_neighbors(text: &[u8], value: &Range<usize>) -> Range<usize> {
+    let before = text[..value.start].iter().rev().take_while(|b| BEFORE.contains(b)).count();
+    let behind = text[value.end..].iter().take_while(|b| BEHIND.contains(b)).count();
+    value.start.saturating_sub(before + 1)..value.end + behind + 1
+}
+
 fn is_random(value: &[u8]) -> bool {
     let read = &value[..value.len().min(READ)];
     if ADDRESS.is_match(read) {

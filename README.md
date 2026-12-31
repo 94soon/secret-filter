@@ -123,7 +123,9 @@ let found = filter.find("password:\n  hunter2-staging", &options)?;
 ```
 
 The rules behind it are in [`rules/nearby.toml`](rules/nearby.toml). A configuration
-can remove one of them with `extend.disabledRules`, like every built-in rule.
+can remove one of them with `extend.disabledRules`, like every built-in rule. When
+a value behind a name has more than 200 characters and another finding inside, an
+allowlist of a configuration is compared with its first 200 characters only.
 
 ### Leave out what is no secret
 

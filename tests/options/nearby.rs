@@ -488,6 +488,9 @@ fn the_reach_goes_on_from_a_value_that_another_rule_finds() {
     let key = fake("hex-key", seed() + 1).value().to_owned();
     let (user, far) = (&first[..14], "말".repeat(70));
     let bearer = value("twitter-bearer-token");
+    // Each part has digits between its letters, so none looks like a word.
+    let (one, other) = (&first[1..13], &first[13..25]);
+    let token = format!("eyJ{one}.{other}.{one}/{other}=");
     // Only a longer name, so that no value is in the longer reach of the other rule.
     let name = "Password 2, for all of us:";
     for (rule, name, between) in [
@@ -495,7 +498,7 @@ fn the_reach_goes_on_from_a_value_that_another_rule_finds() {
         ("signature-value", name, format!("set WEBHOOK_SIGN={first}")),
         ("url-user", name, format!("https://{user}@git.example.com/a.git")),
         ("url-token", name, format!("https://{key}@git.example.com/a.git")),
-        ("web-token-in-base64", name, value("web-token-in-base64")),
+        ("web-token-in-base64", name, token),
         ("value-after-korean-or-japanese-name", name, format!("비밀번호: {first}")),
         ("generic-described-value", "access_key_idtwitter =", format!("\"{bearer}\"")),
         // The value beside the key is the one that the reach goes on from.
@@ -527,6 +530,40 @@ fn a_value_is_found_behind_a_name_in_an_address() {
             }
         }
     }
+}
+
+/// The end of the reach of the first name is between the address and the last value.
+#[test]
+fn values_far_behind_a_name_are_found_behind_the_next_one() {
+    let (first, second) = (value("hex-key"), value("long-token"));
+    let last = fake("long-token", seed() + 1).value().to_owned();
+    let between = "말".repeat(80);
+    for short in ["password:", "API keys:"] {
+        for longer in ["token.prod=", "api_key.main=", "secret/x=", "credential.0="] {
+            for joined in ["&", "|("] {
+                for len in [840, 900, 940] {
+                    let far = "말".repeat(len);
+                    let address =
+                        format!("https://h.example/?x_sign={first}{joined}{longer}{second}");
+                    let text = format!("{short} see below. {far} {address} {between} {last}");
+                    let found = find(&text);
+                    for value in [&first, &second, &last] {
+                        assert!(cover(&found, &text, value), "{text}\n{found:#?}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_reach_ends_behind_a_value_alone_that_is_in_reach_of_two_names() {
+    let (first, last) = (value("hex-key"), value("long-token"));
+    let (far, between) = ("말".repeat(900), "말".repeat(80));
+    let text = format!("password: see below. {far} Password 2, for all of us: {first} {between}");
+    let found = find(&format!("{text} {last}"));
+    assert!(cover(&found, &text, &first), "{text}\n{found:#?}");
+    assert!(found.iter().all(|item| item.end <= text.len()), "{text} {last}\n{found:#?}");
 }
 
 #[test]

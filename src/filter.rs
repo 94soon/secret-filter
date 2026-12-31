@@ -140,6 +140,10 @@ impl Filter {
     /// such as the minimum entropy, stays, and its keywords and allowlists are added to
     /// the built-in ones. Give a rule of your own an id of its own.
     ///
+    /// When a value that [`nearby`](crate::FindOptions::nearby) finds behind a name has more
+    /// than 200 characters and another finding inside, an allowlist is compared with its first
+    /// 200 characters only.
+    ///
     /// # Errors
     ///
     /// Fails for text that is not TOML, an unknown field, a regular expression

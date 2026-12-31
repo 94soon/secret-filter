@@ -444,10 +444,16 @@ impl Search<'_> {
                 let hits = hits.iter().filter(is_counted).filter(|hit| is_wanted(hit));
                 Places::new(hits.map(|hit| hit.range.clone()))
             };
+            // Where a value of the first of the two rules begins or ends can depend on another
+            // finding. Only one that stands alone ends the reach of the second.
+            let is_first = |hit: &Hit| is_one_of(hit, &behind_names::RULES[..1]);
+            let others = places(&|hit| !is_first(hit));
+            let is_alone =
+                |hit: &Hit| !others.touch(&behind_names::with_neighbors(self.input, &hit.range));
             let found = behind_names::Found {
                 all: places(&|_| true),
                 kept: places(&is_kept),
-                last: places(&ends),
+                last: places(&|hit| ends(hit) && (!is_first(hit) || is_alone(hit))),
             };
             let (mut line, mut comment_line) = (LastLine::default(), LastLine::default());
             let report = |range: Range<usize>| {
