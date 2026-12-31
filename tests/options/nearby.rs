@@ -567,6 +567,36 @@ fn the_reach_ends_behind_a_value_alone_that_is_in_reach_of_two_names() {
 }
 
 #[test]
+fn a_length_near_a_name_is_counted_in_utf16() {
+    let (first, last) = (value("hex-key"), value("long-token"));
+    // As long as `len` in UTF-16, with this many characters that count as two.
+    let filler = |len: usize, pairs: usize| {
+        format!(" {}{} ", "🙂".repeat(pairs), "말".repeat(len - 2 - 2 * pairs))
+    };
+    let is_found = |text: &str, value: &str| {
+        let text = format!("{text}{value} there");
+        cover(&find(&text), &text, value)
+    };
+    for pairs in [0, 1, 40] {
+        for (name, reach) in [("password:", 1000), ("Password 2, for all of us:", 100)] {
+            assert!(is_found(&format!("{name}{}", filler(reach - 1, pairs)), &first));
+            assert!(!is_found(&format!("{name}{}", filler(reach, pairs)), &first));
+        }
+        // The value is in reach of the second name only, so that name reaches further from it.
+        let far = filler(990, pairs);
+        let text = format!("password:{far}Password 2, for all of us: {first}{}", filler(90, pairs));
+        assert!(is_found(&text, &last), "{text}");
+    }
+    for (before, longest, behind, reach) in
+        [("password ", 10, ":", 999), ("password (", 20, "):", 999), ("password, ", 29, ":", 99)]
+    {
+        let name = |pairs: usize| format!("{before}{}{behind}", "🙂".repeat(pairs));
+        assert!(is_found(&format!("{}{}", name(longest), filler(reach, 0)), &first));
+        assert!(!is_found(&format!("{}{}", name(longest + 1), filler(reach, 0)), &first));
+    }
+}
+
+#[test]
 fn an_address_in_reach_of_a_name_is_looked_at_as_a_whole() {
     // It has plain parts, but behind its own name it does not begin with a word.
     let address = "credential.https://a%20b%20c/.helper";

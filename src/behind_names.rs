@@ -8,7 +8,10 @@
 //! - `value-after-longer-name`: a name with other words up to its colon, such as
 //!   `Password 2, for the new server:`. It can be the name of something else by its end, so
 //!   the reach is 100 characters, and goes on from each value.
+//!
+//! A character that is two in UTF-16 counts as two, in a name too.
 
+use std::borrow::Cow;
 use std::ops::Range;
 use std::sync::LazyLock;
 
@@ -134,6 +137,22 @@ pub(crate) fn longer_name(text: &[u8], word: Range<usize>) -> Option<Name> {
         }
     }
     None
+}
+
+/// The text with two characters of two bytes for each one that is two in UTF-16. No place
+/// changes, and what counts characters counts them as JavaScript does.
+pub(crate) fn with_utf16_lengths(text: &[u8]) -> Cow<'_, [u8]> {
+    let is_long = |b: u8| b >= 0xf0;
+    if !text.iter().fold(false, |any, b| any | is_long(*b)) {
+        return Cow::Borrowed(text);
+    }
+    let mut text = text.to_vec();
+    for at in 0..text.len().saturating_sub(3) {
+        if is_long(text[at]) && std::str::from_utf8(&text[at..at + 4]).is_ok() {
+            text[at..at + 4].copy_from_slice("··".as_bytes());
+        }
+    }
+    Cow::Owned(text)
 }
 
 /// The character at a place and its length. A byte that is no UTF-8 counts as one.

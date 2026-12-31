@@ -391,6 +391,10 @@ impl Search<'_> {
     /// Finds the random values behind the names in the input that are at no place of
     /// another finding. `rules` are those for names that can match. See [`behind_names`].
     fn behind_names(&self, rules: &[usize], hits: &mut Vec<Hit>) -> Result<(), FindError> {
+        if rules.is_empty() {
+            return Ok(());
+        }
+        let text = &*behind_names::with_utf16_lengths(self.input);
         for (id, is_longer) in behind_names::RULES.into_iter().zip([false, true]) {
             let mut rules = rules.iter().map(|&index| (index, &self.filter.rules[index]));
             let Some((index, rule)) = rules.find(|(_, rule)| rule.id == id) else { continue };
@@ -401,13 +405,13 @@ impl Search<'_> {
             let mut names = Vec::new();
             let mut last_end = 0;
             let regex = pattern.get(id)?;
-            let mut matches = regex.matches(self.input);
+            let mut matches = regex.matches(text);
             while let Some(found) = matches.next(&self.deadline)? {
                 if !is_longer {
                     names.push(behind_names::Name { end: found.end, is_token: false });
                 } else if found.start >= last_end {
                     let start = found.start;
-                    match behind_names::longer_name(self.input, found) {
+                    match behind_names::longer_name(text, found) {
                         Some(name) => {
                             last_end = name.end;
                             names.push(name);
@@ -477,7 +481,7 @@ impl Search<'_> {
                 self.push(hits, hit)?;
                 Ok(true)
             };
-            behind_names::values(self.input, &names, &found, is_longer, &self.deadline, report)?;
+            behind_names::values(text, &names, &found, is_longer, &self.deadline, report)?;
         }
         Ok(())
     }
