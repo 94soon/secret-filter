@@ -21,7 +21,8 @@ echo "$sha256  $work/source.tar.gz" | $sum -c - > /dev/null
 mkdir "$work/source"
 tar -xzf "$work/source.tar.gz" -C "$work/source" --strip-components 1
 
-# samples.go takes the place of the two functions and calls the original ones.
+# samples.go takes the place of these two functions. The original ones would stop when a
+# random value does not match the rule it was made for.
 utils="$work/source/cmd/generate/config/utils"
 sed -e 's/^func Validate(/func validate(/' -e 's/^func ValidateWithPaths(/func validateWithPaths(/' \
   "$utils/validate.go" > "$work/validate.go"
@@ -29,13 +30,5 @@ mv "$work/validate.go" "$utils/validate.go"
 cp "$repository/tools/gitleaks-samples/samples.go" "$utils/samples.go"
 
 cd "$work/source/cmd/generate/config"
-# Now and then a random value does not match the rule it was made for.
-tries=5
-until go run . "$work/generated.toml" > /dev/null 2> "$work/errors"; do
-  cat "$work/errors" >&2
-  tries=$((tries - 1))
-  [ "$tries" -gt 0 ] && grep -q "True positive was not detected by regex" "$work/errors" || exit 1
-  rm -rf "$SAMPLES_DIR"
-  mkdir "$SAMPLES_DIR"
-done
+go run . "$work/generated.toml" > /dev/null
 echo "$SAMPLES_DIR: $(find "$SAMPLES_DIR" -type f | wc -l) texts"

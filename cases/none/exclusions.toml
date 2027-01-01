@@ -55,7 +55,7 @@ text = '''
 clientSecret: OKTA_CLIENT_SECRET,
 Provider({ clientId: AUTH_X_ID, clientSecret: AUTH_X_SECRET }),
 client = make(api_key=DEFAULT_API_KEY)
-helm upgrade app ./chart --set app.apiKey=WERFT_API_KEY
+helm upgrade app ./chart --set app.apiKey=ACME_API_KEY
 secret: "DB_PASSWORD"
 '''
 
@@ -71,7 +71,7 @@ existingSecretKey: egress-token
 [[case]]
 text = '''
 echo "${API_KEY:+set}"
-export WERFT_TOKEN="$(werft token create)"
+export ACME_TOKEN="$(acme token create)"
 export API_KEY="$(vault read --field value)"
 '''
 

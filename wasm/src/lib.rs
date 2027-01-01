@@ -141,7 +141,7 @@ enum Config {
 }
 
 /// Creates a filter from a [`Config`]. An empty text means the built-in rules.
-/// Returns null on failure.
+/// Returns null on failure. The filter stays until the instance goes.
 #[unsafe(no_mangle)]
 extern "C" fn filter_new(at: *mut u8, len: usize) -> *mut Filter {
     let config = serde_json::from_slice(&take(at, len)).expect("index.ts checks the types");
@@ -162,12 +162,6 @@ extern "C" fn filter_new(at: *mut u8, len: usize) -> *mut Filter {
         }),
     };
     filter.map_or(ptr::null_mut(), |filter| Box::into_raw(Box::new(filter)))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn filter_free(filter: *mut Filter) {
-    // SAFETY: the host passes what `filter_new` returned, once.
-    drop(unsafe { Box::from_raw(filter) });
 }
 
 /// Takes a list of names with their values. The result is a list of [`Secret`]. This
@@ -202,7 +196,7 @@ extern "C" fn judge_file_name(at: *mut u8, len: usize) {
 /// The result is `true` or `false`.
 #[unsafe(no_mangle)]
 extern "C" fn excludes_path(filter: *const Filter, at: *mut u8, len: usize) -> bool {
-    // SAFETY: the host passes a filter that it has not freed.
+    // SAFETY: the host passes what `filter_new` returned. Nothing frees it.
     let filter = unsafe { &*filter };
     match filter.excludes_path(&take_text(at, len)) {
         Ok(excluded) => {
@@ -234,7 +228,7 @@ extern "C" fn find(
     options_at: *mut u8,
     options_len: usize,
 ) -> bool {
-    // SAFETY: the host passes a filter that it has not freed.
+    // SAFETY: the host passes what `filter_new` returned. Nothing frees it.
     let filter = unsafe { &*filter };
     let text = take_text(text_at, text_len);
     match with_options(&take(options_at, options_len), |options| filter.find(&text, options)) {
@@ -258,7 +252,7 @@ extern "C" fn time_rules(
     options_at: *mut u8,
     options_len: usize,
 ) {
-    // SAFETY: the host passes a filter that it has not freed.
+    // SAFETY: the host passes what `filter_new` returned. Nothing frees it.
     let filter = unsafe { &*filter };
     let text = take_text(text_at, text_len);
     let times =
@@ -300,7 +294,7 @@ extern "C" fn mask(
     found_at: *mut u8,
     found_len: usize,
 ) -> bool {
-    // SAFETY: the host passes a filter that it has not freed.
+    // SAFETY: the host passes what `filter_new` returned. Nothing frees it.
     let filter = unsafe { &*filter };
     let text = take_text(text_at, text_len);
     let items: Vec<Item> =

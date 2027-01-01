@@ -4,7 +4,7 @@
 # src/words.rs or for a pattern in patterns.toml. `secret-filter-tools rules` prints this
 # file with all of them in place. gitleaks can load that: it ignores `class`. The
 # comparison in CI relies on it, so patterns are written in the syntax of Go, without
-# lookaround. Parts of this file come from the configurations of agent-guard and Werft.
+# lookaround. Parts of this file come from the configuration of agent-guard.
 title = "secret-filter"
 
 [extend]
