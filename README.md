@@ -243,6 +243,66 @@ The search has these limits:
 CI searches about 64 MB of public documentation and source code for 9,000 random
 values of nine kinds, and for all words of the lists. None may be found there.
 
+## Names of secret files
+
+`SecretFileNames` tells whether a path is the name of a secret file, such as `.env`,
+`server.pem` or `.aws/credentials`:
+
+```rust
+let names = SecretFileNames::builtin();
+if let Some(found) = names.judge("deploy/.env.production") {
+    println!("{} {}", found.entry.id, found.is_sample); // dotenv false
+}
+```
+
+```ts
+const found = Filter.judgeFileName("deploy/.env.production");
+if (found) console.log(found.id, found.isSample); // dotenv false
+```
+
+It looks at the path alone. It does not read commands, the disk, git or settings, and it
+blocks nothing. Your program decides which paths to ask about and what to do with an
+answer. Pass the whole path when you know it, because `credentials` is a secret file only
+in a folder such as `.aws`. A file below a folder with such a name counts too.
+
+There is no answer for a path that no entry fits. Otherwise the answer says:
+
+| Rust | TypeScript | What it means |
+|---|---|---|
+| `entry.id` | `id` | The entry that fits. Decide by it when you treat some entries differently. An id never changes, and a new entry gets a new one. |
+| `entry.pattern` | `pattern` | What the entry looks like, to show to a person. |
+| `is_sample` | `isSample` | The name is one of a sample or a source module, such as `.env.example` or `env.d.ts`. The file should hold no secret. |
+| `even_committed` | `evenCommitted` | The file counts as secret even when it is committed to a repository. A committed `tests/server.pem` is often a file for tests, a committed `.aws/credentials` is a mistake. |
+
+The built-in entries are in [`secret-files/names.toml`](secret-files/names.toml). A Rust
+program can go through them with `entries`, and bring its own in the same format:
+
+```toml
+[[names]]
+id = "acme-vault"
+pattern = "*.acme-vault"
+```
+
+```rust
+let entries = FileNameEntry::read_list(&toml)?;
+let only_these = SecretFileNames::new(entries.clone());
+
+let mut names = SecretFileNames::builtin();
+names.extend(entries);
+```
+
+Each entry has these fields:
+
+| Field | What it means |
+|---|---|
+| `id` | The name of the entry. Required, and used only once in the list. |
+| `pattern` | The name of a file, or the last folders of its path with the name. `*` stands for any text, also with a `/` in it, and `?` for one character other than `/`. Required. |
+| `has_samples` | `true` if a sample or a source module with a fitting name holds no secret. Only then can `is_sample` be true. |
+| `even_committed` | `true` if the file counts as secret even when it is committed. |
+
+The case of ASCII letters in a path does not matter, unless you call
+`case_sensitive(true)`. A list that cannot be read is an error.
+
 ## Rule files
 
 A rule file holds the rules of an organization: the shape of its own keys, and
@@ -523,6 +583,8 @@ CI also runs the tests of the crate `guard` in the newest release of
 secret-filter of the pull request. When a change breaks one of them on purpose, write
 its name and the reason in `tools/expected/agent-guard-broken-tests.txt`. A release
 that cannot be downloaded or built fails with other words, and no reason helps there.
+As long as that release has a list of secret file names of its own, CI also fails when
+`secret-files/names.toml` differs from it.
 
 This check also holds back a release, because *Release* waits for the job `CI` on the
 merge. When a release of agent-guard is broken by itself and cannot wait for a newer
@@ -562,10 +624,15 @@ sh scripts/bench.sh /tmp/texts gitleaks 100
 sh scripts/public-texts.sh /tmp/public # public texts for the search for known values (needs curl)
 target/release/secret-filter-tools accidents /tmp/public
 sh scripts/agent-guard-tests.sh ../agent-guard # its tests with this checkout (needs jq)
+sh scripts/agent-guard-names.sh ../agent-guard # its list of secret file names and the one here
 ```
 
 Build the tools first with `cargo build --release -p secret-filter-tools`. They
 serve only these scripts.
+
+A new name of a secret file needs an entry in `secret-files/names.toml` with an id of its own,
+and a path in `secret-files/examples.toml`. The workflow *Mutants* changes the code that judges
+the names and fails when no test notices.
 
 A new secret shape needs a rule in `rules/own.toml` and a text in `cases/`. Write
 `{{ fake NAME }}` where the secret stands. The tests put the fake with this name

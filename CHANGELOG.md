@@ -7,6 +7,14 @@ The section of a version becomes the text of its release.
 
 ## Unreleased
 
+### Improved
+
+- `SecretFileNames` tells whether a path is the name of a secret file, such as `.env`,
+  `server.pem` or `.aws/credentials`. The answer has the id of the entry that fits, whether the
+  name is one of a sample, and whether the file counts as secret even when it is committed. A
+  caller can add entries or replace the list. In TypeScript, `Filter.judgeFileName` gives the
+  answer of the built-in list.
+
 ## 0.11.0
 
 ### Breaking
