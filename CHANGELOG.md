@@ -19,6 +19,8 @@ The section of a version becomes the text of its release.
   `.aws/credentials.bak`, and for `.yarnrc` and `.yarnrc.yml`. Each has an id of its own.
   A public key such as `id_rsa.pub` has no answer.
 - An entry of a list of file names can say with `except` which names it does not fit.
+- There is a package for Python, `secret-filter` on PyPI, with wheels for Linux and macOS. It
+  runs the same code as the crate.
 
 ## 0.12.0
 
