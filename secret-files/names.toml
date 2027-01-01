@@ -89,6 +89,6 @@ names = [
   { id = "ssh-ed25519-copy", pattern = "id_ed25519*", except = "*.pub*", has_samples = true },
   { id = "aws-credentials-copy", pattern = ".aws/credentials*", has_samples = true },
 
-  # The settings of Yarn, which can hold the token of a registry.
+  # Settings of Yarn.
   { id = "yarnrc", pattern = ".yarnrc*", has_samples = true },
 ]
