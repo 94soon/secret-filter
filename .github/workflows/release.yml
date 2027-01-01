@@ -260,6 +260,8 @@ jobs:
       (needs.release.result == 'success' || needs.plan.outputs.next == 'publish')
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # PyPI accepts only this environment, and only main may use it.
+    environment: pypi
     permissions:
       attestations: read
       contents: read

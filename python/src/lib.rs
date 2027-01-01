@@ -80,32 +80,38 @@ struct Filter(secret_filter::Filter);
 impl Filter {
     #[new]
     fn new(py: Python, config: Config) -> PyResult<Self> {
-        let filter = match config {
-            Config::One(text) if text.0.is_empty() => Ok(secret_filter::Filter::builtin()),
-            Config::One(text) => secret_filter::Filter::with_config(&text.0),
-            Config::Layers(texts) => secret_filter::Filter::with_configs(
-                &texts.iter().map(|text| &*text.0).collect::<Vec<_>>(),
-            ),
-        };
-        filter.map(Filter).map_err(|e| error(py, "CONFIG", &e, Vec::new()))
+        guarded(py, || {
+            let filter = match config {
+                Config::One(text) if text.0.is_empty() => Ok(secret_filter::Filter::builtin()),
+                Config::One(text) => secret_filter::Filter::with_config(&text.0),
+                Config::Layers(texts) => secret_filter::Filter::with_configs(
+                    &texts.iter().map(|text| &*text.0).collect::<Vec<_>>(),
+                ),
+            };
+            filter.map(Filter).map_err(|e| error(py, "CONFIG", &e, Vec::new()))
+        })
     }
 
     #[staticmethod]
     fn from_rule_file(py: Python, rule_file: Text) -> PyResult<Self> {
-        secret_filter::Filter::from_rule_file(&rule_file.0).map(Filter).map_err(|e| {
-            let issues = e.issues().iter().map(|i| (i.line, i.message.clone())).collect();
-            error(py, "RULE_FILE", &e, issues)
+        guarded(py, || {
+            secret_filter::Filter::from_rule_file(&rule_file.0).map(Filter).map_err(|e| {
+                let issues = e.issues().iter().map(|i| (i.line, i.message.clone())).collect();
+                error(py, "RULE_FILE", &e, issues)
+            })
         })
     }
 
     fn excludes_path(&self, py: Python, path: Text) -> PyResult<bool> {
-        self.0.excludes_path(&path.0).map_err(|e| find_error(py, &e))
+        guarded(py, || self.0.excludes_path(&path.0).map_err(|e| find_error(py, &e)))
     }
 
     fn find(&self, py: Python, text: Text, options: Options) -> PyResult<Vec<Item>> {
-        let run = || options.run(|options| self.0.find(&text.0, options));
-        let found = detached(py, run)??.map_err(|e| find_error(py, &e))?;
-        Ok(to_chars(&text.0, &found))
+        guarded(py, || {
+            // Other threads of Python run meanwhile.
+            let found = py.detach(|| options.run(|options| self.0.find(&text.0, options)))?;
+            Ok(to_chars(&text.0, &found.map_err(|e| find_error(py, &e))?))
+        })
     }
 
     /// Returns the rule, the seconds and the code of the error for each rule.
@@ -115,12 +121,13 @@ impl Filter {
         text: Text,
         options: Options,
     ) -> PyResult<Vec<(String, f64, Option<&'static str>)>> {
-        let run = || options.run(|options| self.0.time_rules(&text.0, options));
-        let times = detached(py, run)??;
-        let times = times.into_iter().map(|item| {
-            (item.rule.into(), item.time.as_secs_f64(), item.error.as_ref().map(code_of))
-        });
-        Ok(times.collect())
+        guarded(py, || {
+            let times = py.detach(|| options.run(|options| self.0.time_rules(&text.0, options)))?;
+            let times = times.into_iter().map(|item| {
+                (item.rule.into(), item.time.as_secs_f64(), item.error.as_ref().map(code_of))
+            });
+            Ok(times.collect())
+        })
     }
 
     /// `replacement` gets the same fields as [`Filter::find`] returns.
@@ -131,43 +138,51 @@ impl Filter {
         found: Vec<Item>,
         replacement: &Bound<PyAny>,
     ) -> PyResult<String> {
-        let text = text.0;
-        let found = to_bytes(&text, found).ok_or_else(|| {
-            error(py, "RANGE", &"a finding does not belong to the text", Vec::new())
-        })?;
-        let mut result = Ok(());
-        // The findings come in the order of their place.
-        let mut chars = chars_before(&text);
-        let masked = self.0.mask(&text, &found, |item| {
-            if result.is_err() {
-                return String::new();
-            }
-            let item = to_item(item, chars(item.start), chars(item.end));
-            let made = replacement.call1((item,)).and_then(|made| made.extract::<Text>());
-            made.map(|made| made.0).unwrap_or_else(|e| {
-                result = Err(e);
-                String::new()
-            })
-        });
-        result.map(|()| masked)
+        guarded(py, || {
+            let text = text.0;
+            let found = to_bytes(&text, found).ok_or_else(|| {
+                error(py, "RANGE", &"a finding does not belong to the text", Vec::new())
+            })?;
+            let mut result = Ok(());
+            // The findings come in the order of their place.
+            let mut chars = chars_before(&text);
+            let masked = self.0.mask(&text, &found, |item| {
+                if result.is_err() {
+                    return String::new();
+                }
+                let item = to_item(item, chars(item.start), chars(item.end));
+                let made = replacement.call1((item,)).and_then(|made| made.extract::<Text>());
+                made.map(|made| made.0).unwrap_or_else(|e| {
+                    result = Err(e);
+                    String::new()
+                })
+            });
+            result.map(|()| masked)
+        })
     }
 }
 
 /// Returns the name and the value of each secret.
 #[pyfunction]
-fn secret_values(variables: Vec<(Text, Text)>) -> Vec<(String, String)> {
-    let variables = variables.iter().map(|(name, value)| (&*name.0, &*value.0));
-    let secrets = secret_filter::secret_values(variables).into_iter();
-    secrets.map(|secret| (secret.name.to_owned(), secret.value.to_owned())).collect()
+fn secret_values(py: Python, variables: Vec<(Text, Text)>) -> PyResult<Vec<(String, String)>> {
+    guarded(py, || {
+        let variables = variables.iter().map(|(name, value)| (&*name.0, &*value.0));
+        let secrets = secret_filter::secret_values(variables).into_iter();
+        Ok(secrets.map(|secret| (secret.name.to_owned(), secret.value.to_owned())).collect())
+    })
 }
 
-/// Returns the fields of `FileNameMatch` in `__init__.py`, in their order.
+/// The fields of `FileNameMatch` in `__init__.py`, in their order.
+type Match = (String, String, bool, bool);
+
 #[pyfunction]
-fn judge_file_name(path: Text) -> Option<(String, String, bool, bool)> {
+fn judge_file_name(py: Python, path: Text) -> PyResult<Option<Match>> {
     static NAMES: LazyLock<SecretFileNames> = LazyLock::new(SecretFileNames::builtin);
-    NAMES.judge(path.0).map(|found| {
-        let entry = found.entry;
-        (entry.id.to_string(), entry.pattern.to_string(), found.is_sample, found.even_committed)
+    guarded(py, || {
+        Ok(NAMES.judge(path.0).map(|found| {
+            let entry = found.entry;
+            (entry.id.to_string(), entry.pattern.to_string(), found.is_sample, found.even_committed)
+        }))
     })
 }
 
@@ -178,11 +193,11 @@ fn _native(module: &Bound<PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(judge_file_name, module)?)
 }
 
-/// Lets other threads of Python run meanwhile. A panic would be no `Exception` there, so
-/// that a program could take it for something else than a text that was not checked.
-fn detached<T: Send>(py: Python, run: impl FnOnce() -> T + Send) -> PyResult<T> {
-    py.detach(|| catch_unwind(AssertUnwindSafe(run)))
-        .map_err(|_| error(py, "CRASH", &"the filter stopped unexpectedly", Vec::new()))
+/// Runs the body of each call. A panic would be no `Exception` in Python, so that a program
+/// could take it for something else than a text that was not checked.
+fn guarded<T>(py: Python, run: impl FnOnce() -> PyResult<T>) -> PyResult<T> {
+    catch_unwind(AssertUnwindSafe(run))
+        .unwrap_or_else(|_| Err(error(py, "CRASH", &"the filter stopped unexpectedly", Vec::new())))
 }
 
 /// Makes a `SecretFilterError`, with the line and the message of each issue.

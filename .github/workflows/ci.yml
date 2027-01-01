@@ -164,6 +164,10 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/python.yml
+    with:
+      # A runner with macOS can take long to get. release.yml uses all of them, also in a
+      # pull request that changes the binding or the release.
+      runners: '["ubuntu-latest", "ubuntu-24.04-arm"]'
 
   fuzz:
     name: Fuzz

@@ -3,18 +3,19 @@ name: Python
 # release.yml call it. The artifacts are the files that a release publishes.
 on:
   workflow_call:
+    inputs:
+      runners:
+        description: a wheel is built on each of these, in JSON
+        type: string
+        default: '["ubuntu-latest", "ubuntu-24.04-arm", "macos-latest", "macos-15-intel"]'
 permissions: {}
 jobs:
   wheel:
-    name: ${{ matrix.platform }}
+    name: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { platform: linux-x64, runner: ubuntu-latest }
-          - { platform: linux-arm64, runner: ubuntu-24.04-arm }
-          - { platform: macos-arm64, runner: macos-latest }
-          - { platform: macos-x64, runner: macos-15-intel }
+        runner: ${{ fromJSON(inputs.runners) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     permissions:
@@ -41,7 +42,7 @@ jobs:
           sh scripts/test-python-package.sh dist/*.whl
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: package-${{ matrix.platform }}
+          name: package-${{ matrix.runner }}
           path: dist
           if-no-files-found: error
 

@@ -80,16 +80,17 @@ pip install secret-filter
 ```
 
 There are wheels for Linux with glibc 2.17 or later and for macOS, each for x64 and arm64.
-Elsewhere, `pip` builds the package, which needs Rust. The same files are on the GitHub
-release and are never replaced. `gh attestation verify` checks them like the one for
-TypeScript.
+On any other platform, `pip` builds the package from its source. Install Rust first, on
+Alpine with `apk add cargo`. The same files are on the GitHub release and are never
+replaced. `gh attestation verify` checks them like the one for TypeScript.
 
 The names are those of Rust, and the options are keyword arguments:
 `filter.find(text, nearby=True, time_limit=2.5)`. A place counts the characters of the
 string, so a finding is `text[item.start:item.end]`. A class and an origin are strings such
 as `"key"` and `"rule-file"`, and the class is in the field `class_`. A text that was not
 checked raises `SecretFilterError`. Threads can share a filter, and a search lets other
-threads run.
+threads run. The option `now` of TypeScript is not there: the package has a clock of its
+own for `time_limit`.
 
 ## What a finding says
 
@@ -665,6 +666,13 @@ The merge starts the workflow *Release*. It waits for CI on main, builds and tes
 the packages, attests them, publishes the release with its tag, and copies the files to
 npm, to GitHub Packages and to PyPI. npm and PyPI trust this workflow file, so there is no
 token to renew. Any other merge releases nothing.
+
+The trusted publisher on PyPI has the owner `94soon`, the repository `secret-filter`, the
+workflow `release.yml` and the environment name `pypi`. The job *PyPI* runs in the GitHub
+environment of that name, which only the branch `main` may use.
+
+CI builds and tests the wheels for Linux. *Release* does so for macOS too, before it
+publishes anything, and also in a pull request that changes `python/` or the release.
 
 When a step fails, choose *Re-run failed jobs* in that run: it finishes what is
 missing, or says why it cannot. On PyPI it adds only the files that are not there yet, and
