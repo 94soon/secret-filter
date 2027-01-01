@@ -86,6 +86,10 @@ pub struct FileNameEntry {
     /// `*` stands for any text, also for one with a `/`. `?` stands for one character
     /// other than `/`. Every other character stands for itself, and so does a `[`.
     pub pattern: Cow<'static, str>,
+    /// The names that the entry does not fit although `pattern` does, such as `*.pub*`
+    /// for `id_rsa*`. It is a pattern for the last name of the path, without folders.
+    #[serde(default)]
+    pub except: Option<Cow<'static, str>>,
     /// Whether samples and source modules with a fitting name hold no secret, such as
     /// `.env.example` and `env.d.ts`. See [`FileNameMatch::is_sample`].
     #[serde(default)]
@@ -131,12 +135,11 @@ impl fmt::Display for FileNameListError {
 impl std::error::Error for FileNameListError {}
 
 impl FileNameEntry {
-    /// An entry without samples that does not count once the file is committed. Set
-    /// [`has_samples`](Self::has_samples) and [`even_committed`](Self::even_committed) to
-    /// change that.
+    /// An entry without samples that does not count once the file is committed. Set the
+    /// other fields to change that.
     pub fn new(id: impl Into<Cow<'static, str>>, pattern: impl Into<Cow<'static, str>>) -> Self {
         let (id, pattern) = (id.into(), pattern.into());
-        FileNameEntry { id, pattern, has_samples: false, even_committed: false }
+        FileNameEntry { id, pattern, except: None, has_samples: false, even_committed: false }
     }
 
     /// Reads a list of entries from TOML. Pass the result to [`SecretFileNames::new`]
@@ -210,11 +213,15 @@ impl SecretFileNames {
     /// the file as secret.
     pub fn judge(&self, path: impl AsRef<[u8]>) -> Option<FileNameMatch<'_>> {
         let path = [b"/", path.as_ref()].concat();
-        let is_sample = is_sample(&path);
-        let fits = |pattern: &str| fits(pattern.as_bytes(), &path, self.case_sensitive);
+        let last_name = path.rsplit(|b| *b == b'/').next().unwrap_or_default();
+        let is_sample = is_template(last_name) || is_source_module(last_name);
+        let fits = |pattern: &str, text| fits(pattern.as_bytes(), text, self.case_sensitive);
         let matches = self.names.iter().filter_map(|Name { entry, at_end, above }| {
-            let is_below = fits(above);
-            (is_below || fits(at_end)).then_some(FileNameMatch {
+            if entry.except.as_ref().is_some_and(|except| fits(except, last_name)) {
+                return None;
+            }
+            let is_below = fits(above, &path);
+            (is_below || fits(at_end, &path)).then_some(FileNameMatch {
                 entry,
                 is_sample: is_sample && entry.has_samples && !is_below,
                 even_committed: entry.even_committed,
@@ -269,13 +276,7 @@ fn fits(pattern: &[u8], text: &[u8], case_sensitive: bool) -> bool {
     pattern[p..].iter().all(|b| *b == b'*')
 }
 
-/// Whether the name at the end of a path is one of a sample or a source module.
-fn is_sample(path: &[u8]) -> bool {
-    let name = path.rsplit(|b| *b == b'/').next().unwrap_or(path);
-    is_template(name) || is_source_module(name)
-}
-
-/// Whether a name is one such as `.env.example` or `sample.env`.
+/// Whether a name is one such as `.env.example`, `sample.env` or `.npmrc.template`.
 fn is_template(name: &[u8]) -> bool {
     const FIRST_WORDS: [&str; 3] = ["example", "sample", "template"];
     const LAST_WORDS: [&str; 6] = ["example", "sample", "template", "dist", "tpl", "tmpl"];
@@ -297,6 +298,18 @@ fn is_template(name: &[u8]) -> bool {
         ".dev.vars",
         ".dev.vars.*",
     ];
+    // The same for the files whose copies are in the list.
+    const COPIED: [&str; 9] = [
+        ".npmrc",
+        ".pypirc",
+        ".netrc",
+        "id_rsa",
+        "id_ecdsa",
+        "id_ed25519",
+        "credentials",
+        ".yarnrc",
+        ".yarnrc.yml",
+    ];
 
     let undotted = name.strip_prefix(b".").unwrap_or(name);
     let mut rests = FIRST_WORDS.iter().filter_map(|word| undotted.strip_prefix(word.as_bytes()));
@@ -307,7 +320,7 @@ fn is_template(name: &[u8]) -> bool {
     let Some([stem @ .., b'.' | b'_' | b'-']) = stem else {
         return false;
     };
-    STEMS.iter().any(|known| fits(known.as_bytes(), stem, true))
+    STEMS.iter().chain(&COPIED).any(|known| fits(known.as_bytes(), stem, true))
 }
 
 /// Whether a name is one such as `env.ts`, `env.d.ts` or `prod.env.js`.

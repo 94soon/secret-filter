@@ -1,8 +1,7 @@
-//! Measures secret-filter and compares it with gitleaks. Not a product: the
+//! Checks what secret-filter finds and compares it with gitleaks. Not a product: the
 //! output format can change at any time.
 
 mod accidents;
-mod bench;
 mod cases;
 mod compare;
 mod layers;
@@ -11,7 +10,6 @@ mod snapshot;
 
 use std::error::Error;
 use std::fs;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -22,10 +20,9 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 const USAGE: &str = "usage: secret-filter-tools COMMAND
 
-  scan [all]                      count the findings in standard input; `all` turns on
-                                  the options that find more or leave out more
   unpack CASES DIR                write each text of cases/ to a file of its own
-  snapshot DIR [all]              list the findings in a folder
+  snapshot DIR [all]              list the findings in a folder; `all` turns on the
+                                  options that find more or leave out more
   changes OLD NEW                 compare two such lists
   compare DIR REPORT REASONS      compare with a JSON report of `gitleaks dir`
   layers CHAINS CASES GITLEAKS    compare configurations that extend each other
@@ -34,9 +31,7 @@ const USAGE: &str = "usage: secret-filter-tools COMMAND
   proof                           test each rule with fakes, once with the rule and
                                   once without it
   accidents DIR                   count the places where random values of secret
-                                  variables stand in public texts
-  bench RUNS INPUT... + LABEL PROGRAM [ARG...] [+ LABEL PROGRAM...]
-                                  time programs that read an input on standard input";
+                                  variables stand in public texts";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -52,8 +47,6 @@ fn main() -> ExitCode {
 
 fn run(args: &[&str]) -> Result<ExitCode> {
     match *args {
-        ["scan"] => scan(&FindOptions::default()),
-        ["scan", "all"] => scan(&all_options()),
         ["unpack", cases, folder] => cases::unpack(cases, folder),
         ["snapshot", folder] => snapshot::write(&Filter::builtin(), folder, false),
         ["snapshot", folder, "all"] => snapshot::write(&Filter::builtin(), folder, true),
@@ -74,20 +67,12 @@ fn run(args: &[&str]) -> Result<ExitCode> {
         }
         ["proof"] => proof::run(seed()),
         ["accidents", folder] => accidents::run(folder, seed()),
-        ["bench", runs, ref programs @ ..] => bench::run(runs.parse()?, programs),
         _ => Err(USAGE.into()),
     }
 }
 
 fn all_options() -> FindOptions<'static> {
     FindOptions { nearby: true, skip_non_secrets: Some(""), copies: true, ..Default::default() }
-}
-
-fn scan(options: &FindOptions) -> Result<ExitCode> {
-    let mut input = Vec::new();
-    std::io::stdin().read_to_end(&mut input)?;
-    println!("{}", Filter::builtin().find(input, options)?.len());
-    Ok(ExitCode::SUCCESS)
 }
 
 /// The files below `root`, relative to it.

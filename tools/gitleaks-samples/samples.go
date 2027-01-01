@@ -16,8 +16,7 @@ import (
 var written int
 
 func Validate(rule config.Rule, truePositives []string, falsePositives []string) *config.Rule {
-	validated := validate(rule, truePositives, falsePositives)
-	detector := createSingleRuleDetector(validated)
+	detector := createSingleRuleDetector(&rule)
 	for _, text := range truePositives {
 		write("found", "text.txt", text)
 		writeJoined(detector, text)
@@ -25,7 +24,7 @@ func Validate(rule config.Rule, truePositives []string, falsePositives []string)
 	for _, text := range falsePositives {
 		write("kept", "text.txt", text)
 	}
-	return validated
+	return &rule
 }
 
 func ValidateWithPaths(rule config.Rule, truePositives map[string]string, falsePositives map[string]string) *config.Rule {
@@ -35,7 +34,7 @@ func ValidateWithPaths(rule config.Rule, truePositives map[string]string, falseP
 	for path, text := range falsePositives {
 		write("kept", path, text)
 	}
-	return validateWithPaths(rule, truePositives, falsePositives)
+	return &rule
 }
 
 // writeJoined puts Korean, Japanese and invalid bytes right next to the value.

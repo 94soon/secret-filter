@@ -2,11 +2,10 @@
 # it is harmless. A line holds the count, the file and the rule, then the reason.
 #
 # A fake secret is no reason. Let secret-filter-fake make it when the test runs.
-2 .github/workflows/release.yml assigned-line: the word "write" behind the permission for OpenID Connect
-2 .github/workflows/release.yml generic-named-value: the same places
 1 CHANGELOG.md generic-named-value: the words behind a colon in an entry about this very mistake
 1 README.md assigned-value: the path in an example of what is no secret
 2 README.md generic-named-value: the words in the same examples
+3 cases/exclusions.toml assigned-line: words behind names that are close to a permission of a workflow
 4 cases/exclusions.toml assigned-member: marks for the place of a fake, with the words that stand before it
 5 cases/exclusions.toml assigned-value: the same places
 5 cases/exclusions.toml generic-named-value: the same places
@@ -23,6 +22,7 @@
 1 src/non_secrets.rs generic-named-value: the parameter in an example of a function
 1 src/search.rs assigned-value: a quote that a test opens and does not close
 7 tests/filter.rs assigned-value: the code between two strings, the first of which ends with a name, and marks for the place of a fake
+10 tests/filter.rs generic-named-value: the code behind a string that ends with a name and a colon
 2 tests/options/copies.rs assigned-value: marks for the place of a fake
 1 tests/options/copies.rs generic-named-value: a sentence with plain words behind it
 1 tests/options/examples.rs assigned-member: a sentence of the documentation with a name and a colon

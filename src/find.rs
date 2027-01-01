@@ -703,6 +703,9 @@ impl Search<'_> {
             if self.allowed(rule, text, &matched, value, &mut line)? {
                 continue;
             }
+            if rule.origin == Origin::SecretFilter && is_line_of_finding(text, &secret) {
+                continue;
+            }
             let place = whole_characters(
                 text,
                 if rule.whole_match { unescaped(text, matched) } else { secret },
@@ -1072,6 +1075,20 @@ fn is_name(text: &[u8], value: &Range<usize>) -> bool {
         Some(at) => at + 1 == value.len(),
         None => matches!(text[value.end..], [b'"' | b'\'' | b'`', b':', ..]),
     }
+}
+
+/// Whether a value is the line number at the end of `<path>:<id of a rule>:<line>`. gitleaks
+/// names a finding so, also in `.gitleaksignore`.
+fn is_line_of_finding(text: &[u8], value: &Range<usize>) -> bool {
+    let Some(before) = text[..value.start].strip_suffix(b":") else { return false };
+    let behind = text[value.end..].iter().find(|b| !b" \t\r".contains(b));
+    value.len() <= 6
+        && text[value.clone()].iter().all(u8::is_ascii_digit)
+        && matches!(behind, None | Some(b'\n'))
+        && builtin::RULES.iter().any(|rule| {
+            let path = before.strip_suffix(rule.id.as_bytes());
+            matches!(path, Some([.., last, b':']) if !last.is_ascii_whitespace())
+        })
 }
 
 /// Whether a value is a word with a `&` that no quote opens. A note can stand before it.

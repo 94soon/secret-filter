@@ -4,7 +4,7 @@
 # src/words.rs or for a pattern in patterns.toml. `secret-filter-tools rules` prints this
 # file with all of them in place. gitleaks can load that: it ignores `class`. The
 # comparison in CI relies on it, so patterns are written in the syntax of Go, without
-# lookaround. Parts of this file come from the configurations of agent-guard and Werft.
+# lookaround. Parts of this file come from the configuration of agent-guard.
 title = "secret-filter"
 
 [extend]
@@ -530,6 +530,12 @@ regexes = [
   # a generic type
   '''[ \t:](?:Promise|Array|Record|Map|Set|Option|Optional|Partial|Readonly|List|Vec|Result|[A-Z][A-Za-z]*Column)<$''',
 ]
+
+[[allowlists]]
+description = "Permission of a GitHub Actions workflow to ask for an OpenID Connect token"
+targetRules = ["assigned-member", "assigned-line", "generic-named-value"]
+regexTarget = "match"
+regexes = ['''^\s*["']?id-token["']?[ \t]*:[ \t]*(?:"(?:write|read)"?|'(?:write|read)'?|write|read)[\s,}]*$''']
 
 [[allowlists]]
 description = "Packages and their versions"

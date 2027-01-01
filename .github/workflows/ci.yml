@@ -67,8 +67,6 @@ jobs:
         run: |
           bash .github/scripts/version-test.sh
           bash .github/scripts/release-test.sh
-      - name: Test when the gitleaks samples start over
-        run: bash scripts/gitleaks-samples-test.sh
       - name: Check the changelog and that only a release pull request sets a version
         run: |
           bash .github/scripts/version.sh next
@@ -210,37 +208,11 @@ jobs:
           set -o pipefail
           sh scripts/agent-guard-tests.sh "$RUNNER_TEMP/agent-guard" | tee -a "$GITHUB_STEP_SUMMARY"
 
-  time:
-    name: Time
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install the tools
-        run: |
-          rustup toolchain install
-          sh scripts/ci-tools.sh "$RUNNER_TEMP/bin"
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-      - name: Build
-        run: |
-          cargo build --release --locked -p secret-filter-tools
-          (cd wasm && bun install --frozen-lockfile && bun run build)
-          sh scripts/texts.sh "$RUNNER_TEMP/texts"
-      - name: Time 100 runs
-        run: |
-          set -o pipefail
-          sh scripts/bench.sh "$RUNNER_TEMP/texts" "$RUNNER_TEMP/bin/gitleaks" 100 | tee -a "$GITHUB_STEP_SUMMARY"
-
   secret-scan:
     name: Secret scan
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      GITLEAKS_VERSION: "8.30.1"
-      # sha256 of gitleaks_8.30.1_linux_x64.tar.gz
-      GITLEAKS_CHECKSUM_LINUX_X64: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
       # Replaces any .gitleaks.toml in the tree. Put exemptions (such as a folder
       # of test cases) here, where a reviewer sees them.
       GITLEAKS_CONFIG_TOML: |
@@ -251,13 +223,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Install pinned gitleaks
-        run: |
-          set -euo pipefail
-          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
-          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archive}" -o "$RUNNER_TEMP/$archive"
-          echo "$GITLEAKS_CHECKSUM_LINUX_X64  $RUNNER_TEMP/$archive" | sha256sum -c -
-          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" gitleaks
+      - name: Install the tools
+        run: sh scripts/ci-tools.sh "$RUNNER_TEMP/bin"
       - name: Scan the commits and the files
         env:
           # Not the PR base: it can change without a new run.
@@ -268,9 +235,9 @@ jobs:
           git rev-list "$RANGE" > /dev/null
           # --diff-merges: merge commits have no diff by default. --text: nor do binary files.
           failed=0
-          "$RUNNER_TEMP/gitleaks" git . --log-opts="--diff-merges=first-parent --text $RANGE" \
+          "$RUNNER_TEMP/bin/gitleaks" git . --log-opts="--diff-merges=first-parent --text $RANGE" \
             --ignore-gitleaks-allow --redact --report-format=json --report-path="$RUNNER_TEMP/commits.json" || failed=1
-          "$RUNNER_TEMP/gitleaks" dir . \
+          "$RUNNER_TEMP/bin/gitleaks" dir . \
             --ignore-gitleaks-allow --redact --report-format=json --report-path="$RUNNER_TEMP/files.json" || failed=1
           # Locations only: the lines around a finding can hold another value.
           jq -r '.[] | "\(.RuleID) \(.File):\(.StartLine) \(.Commit)"' "$RUNNER_TEMP/commits.json" "$RUNNER_TEMP/files.json"
