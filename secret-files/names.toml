@@ -1,0 +1,81 @@
+# The names of secret files that `SecretFileNames::builtin` knows. The documentation
+# of `FileNameEntry` explains the fields.
+#
+# An id never changes and is never used for another entry: programs decide by it. Where
+# several entries fit a path, the first one is the answer, so their order matters too.
+names = [
+  # Environment files. The patterns are broad, so that they cover the name of any
+  # deployment, such as `.env.production` or `uat.env`.
+  { id = "dotenv", pattern = ".env*", has_samples = true },
+  { id = "env-suffix", pattern = "*.env", has_samples = true },
+  { id = "env-infix", pattern = "*.env.*", has_samples = true },
+  { id = "envrc-suffix", pattern = "*.envrc", has_samples = true },
+  { id = "envrc-infix", pattern = "*.envrc.*", has_samples = true },
+  { id = "env-prefix", pattern = "env.*", has_samples = true },
+  { id = "envrc-prefix", pattern = "envrc.*", has_samples = true },
+  { id = "flaskenv", pattern = ".flaskenv" },
+  { id = "flaskenv-prefix", pattern = ".flaskenv.*", has_samples = true },
+
+  # Private keys and certificates.
+  { id = "pem", pattern = "*.pem" },
+  { id = "key", pattern = "*.key" },
+  { id = "pfx", pattern = "*.pfx" },
+  { id = "p12", pattern = "*.p12" },
+  { id = "ssh-rsa", pattern = "id_rsa" },
+  { id = "ssh-dsa", pattern = "id_dsa" },
+  { id = "ssh-ecdsa", pattern = "id_ecdsa" },
+  { id = "ssh-ed25519", pattern = "id_ed25519" },
+
+  # Logins of tools and cloud services.
+  { id = "aws-credentials", pattern = ".aws/credentials", even_committed = true },
+  { id = "aws-config", pattern = ".aws/config", even_committed = true },
+  { id = "npmrc", pattern = ".npmrc" },
+  { id = "pypirc", pattern = ".pypirc" },
+  { id = "netrc", pattern = ".netrc" },
+  { id = "docker-config", pattern = ".docker/config.json", even_committed = true },
+  { id = "gh-hosts", pattern = ".config/gh/hosts.yml", even_committed = true },
+  { id = "git-credentials", pattern = ".git-credentials" },
+  { id = "ssh-config", pattern = ".ssh/config", even_committed = true },
+  { id = "ssh-identity", pattern = ".ssh/id_*", even_committed = true },
+  { id = "kube-config", pattern = ".kube/config", even_committed = true },
+  { id = "gcloud-default-credentials", pattern = ".config/gcloud/application_default_credentials.json", even_committed = true },
+  { id = "gcloud-credentials", pattern = ".config/gcloud/credentials.db", even_committed = true },
+  { id = "credentials-json", pattern = "credentials.json" },
+  { id = "secrets-json", pattern = "secrets.json" },
+  { id = "secrets-yaml", pattern = "secrets.yaml" },
+  { id = "secrets-yml", pattern = "secrets.yml" },
+  { id = "service-account", pattern = "service-account*.json" },
+  { id = "gcp-service-account", pattern = "gcp-sa*.json" },
+
+  # The environment of a running process.
+  { id = "proc-environ", pattern = "/proc/*/environ", even_committed = true },
+
+  # Key stores, databases and infrastructure.
+  { id = "p8", pattern = "*.p8" },
+  { id = "jks", pattern = "*.jks" },
+  { id = "keystore", pattern = "*.keystore" },
+  { id = "pgpass", pattern = ".pgpass" },
+  { id = "my-cnf", pattern = ".my.cnf" },
+  { id = "tfstate", pattern = "*.tfstate" },
+  { id = "tfvars", pattern = "*.tfvars" },
+  { id = "vault-token", pattern = ".vault-token" },
+  { id = "dev-vars", pattern = ".dev.vars" },
+  { id = "dev-vars-prefix", pattern = ".dev.vars.*", has_samples = true },
+
+  # Logins of package managers.
+  { id = "bundle-config", pattern = ".bundle/config", even_committed = true },
+  { id = "gem-credentials", pattern = ".gem/credentials", even_committed = true },
+  { id = "gem-credentials-xdg", pattern = ".local/share/gem/credentials", even_committed = true },
+  { id = "cargo-credentials", pattern = ".cargo/credentials*", even_committed = true },
+  { id = "composer-auth", pattern = ".composer/auth.json", even_committed = true },
+  { id = "composer-auth-xdg", pattern = ".config/composer/auth.json", even_committed = true },
+  { id = "maven-settings", pattern = ".m2/settings.xml", even_committed = true },
+  { id = "gradle-properties", pattern = ".gradle/gradle.properties", even_committed = true },
+  { id = "pip-conf", pattern = "pip.conf" },
+  { id = "poetry-auth", pattern = "pypoetry/auth.toml", even_committed = true },
+  { id = "bunfig", pattern = ".bunfig.toml" },
+
+  # Logins of Terraform.
+  { id = "terraformrc", pattern = ".terraformrc" },
+  { id = "terraform-rc", pattern = "terraform.rc" },
+]
