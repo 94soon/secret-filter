@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 # Compares the names of secret files with those of agent-guard, as long as it has a list:
-# the patterns, their order and their properties in secret-files/names.toml, and the words
-# and extensions of samples in src/file_names.rs. Fails when they differ.
+# the patterns, their order and their properties at the start of secret-files/names.toml,
+# and the words and extensions of samples in src/file_names.rs. Fails when they differ.
 #
 #   sh scripts/agent-guard-names.sh FOLDER      (the source of agent-guard)
 set -eu
@@ -24,13 +24,16 @@ grep -v -e '^#' -e '^[[:space:]]*$' "$theirs/protected-names.txt" | while IFS= r
   printf '%s\n' "$line"
 done > "$work/theirs"
 
-# The ids of the entries that are only here.
-more="npmrc-copy|pypirc-copy|netrc-copy|ssh-rsa-copy|ssh-ecdsa-copy|ssh-ed25519-copy"
-more="$more|aws-credentials-copy|yarnrc"
-# A line in another form would not be compared, so there may be none.
+if ! [ -s "$work/theirs" ]; then
+  echo "::error::this script cannot read the list of agent-guard" >&2
+  exit 1
+fi
+
+# As many of the first entries here. Later ones are not compared.
 entry='^  { id = "[^"]*", \(.*\) },$'
-grep -vE "^  \{ id = \"($more)\"," "$here/secret-files/names.toml" |
-  sed -n "s/$entry/\1/p" > "$work/ours"
+sed -n "s/$entry/\1/p" "$here/secret-files/names.toml" |
+  head -n "$(grep -c '' "$work/theirs")" > "$work/ours"
+# A line in another form would not be compared, so there may be none.
 if sed -e "/$entry/d" -e '/^ *#/d' -e '/^$/d' -e '/^names = \[$/d' -e '/^]$/d' \
   "$here/secret-files/names.toml" | grep .; then
   echo "::error::secret-files/names.toml has the lines above, which this script cannot read" >&2

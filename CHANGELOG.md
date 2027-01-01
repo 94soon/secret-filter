@@ -12,12 +12,17 @@ The section of a version becomes the text of its release.
 - Two kinds of lines have no finding any more. One is the permission `id-token` of a GitHub
   Actions workflow with the value `write` or `read`. The other is the line number at the end of
   `<path>:<rule id>:<line>`, which is how gitleaks names a finding in `.gitleaksignore`.
+- Names such as `credentials.example` and `.npmrc.template` count as samples. This also holds
+  for the entries of your own list that have `has_samples = true`: `is_sample` is true there.
+- A sample below a folder that has the name of a new entry, such as `.npmrc.d/.env.example`,
+  does not count as a sample any more.
 
 ### Improved
 
 - The list of secret file names has entries for copies such as `.npmrc.bak`, `id_rsa_old` and
   `.aws/credentials.bak`, and for `.yarnrc` and `.yarnrc.yml`. Each has an id of its own.
-  A public key such as `id_rsa.pub` has no answer.
+  A public key such as `id_rsa.pub` has no answer. `even_committed` is false in all of these
+  entries.
 - An entry of a list of file names can say with `except` which names it does not fit.
 
 ## 0.12.0
