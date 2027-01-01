@@ -7,6 +7,8 @@ The section of a version becomes the text of its release.
 
 ## Unreleased
 
+## 0.13.0
+
 ### Breaking
 
 - Two kinds of lines have no finding any more. One is the permission `id-token` of a GitHub
