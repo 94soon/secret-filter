@@ -1,5 +1,5 @@
 // Lists the findings in a folder like `secret-filter-tools snapshot DIR`, or the hash of
-// each masked text like `python/snapshot.py`, so that the output can be compared:
+// each masked text like `python/tests/snapshot.py`, so that the output can be compared:
 //
 //   bun snapshot.ts DIR [all | masked]
 //
@@ -18,7 +18,7 @@ for (const file of new Bun.Glob("**/*").scanSync({ cwd: folder, dot: true })) {
   if (!isUtf8(content)) continue;
   const text = content.toString();
   const bytes = (units: number) => Buffer.byteLength(text.slice(0, units));
-  const options = mode ?{ nearby: true, skipNonSecrets: file, copies: true } : { path: file };
+  const options = mode ? { nearby: true, skipNonSecrets: file, copies: true } : { path: file };
   const found = filter.find(text, options);
   if (mode === "masked") {
     const masked = filter.mask(text, found, (item) => `[${item.rule} 비밀 😀 ${item.line}]`);

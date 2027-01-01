@@ -11,7 +11,7 @@ import os
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from operator import attrgetter
-from typing import Literal, Self, TypeAlias
+from typing import Any, Literal, Self, TypeAlias
 
 from . import _native
 
@@ -100,9 +100,9 @@ class Found:
 _fields_of = attrgetter(*Found.__dataclass_fields__)
 
 
-def _found(fields: tuple) -> Found:
-    *others, literals = fields
-    return Found(*others, tuple(literals))
+def _found(fields: tuple[Any, ...]) -> Found:
+    values: list[Any] = [*fields[:-1], tuple(fields[-1])]
+    return Found(*values)
 
 
 @dataclass(frozen=True, slots=True)
@@ -173,9 +173,7 @@ class SecretFilterError(Exception):
     """Everything that is wrong with the rule file, up to 100 issues in the order of the lines.
     Empty unless the code is ``RULE_FILE``."""
 
-    def __init__(
-        self, code: ErrorCode, message: str, issues: Iterable[RuleFileIssue] = ()
-    ) -> None:
+    def __init__(self, code: ErrorCode, message: str, issues: Iterable[RuleFileIssue] = ()) -> None:
         self.code = code
         self.message = message
         self.issues = tuple(issues)
@@ -307,9 +305,7 @@ class Filter:
         }
         return [_found(fields) for fields in self._native.find(text, options)]
 
-    def mask(
-        self, text: str, found: Iterable[Found], replacement: Callable[[Found], str]
-    ) -> str:
+    def mask(self, text: str, found: Iterable[Found], replacement: Callable[[Found], str]) -> str:
         """Replaces every found secret in ``text``. Findings that overlap are replaced together:
         ``replacement`` gets the most certain of them, with the whole range.
 
@@ -352,7 +348,8 @@ class Filter:
 
         The first call on a filter includes the time to prepare the rules.
 
-            slow = [item for item in company.time_rules(sample) if item.error or item.seconds > 0.05]
+            times = company.time_rules(sample)
+            slow = [item for item in times if item.error or item.seconds > 0.05]
         """
         options = {
             "path": _path(path),

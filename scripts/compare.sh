@@ -50,7 +50,7 @@ for all in "" all; do
   # A string of these languages cannot hold the invalid bytes of the texts in bytes/.
   grep -v '"file":"bytes/' "$work/found${all:+-all}" | sort > "$work/native"
   bun "$repository/wasm/snapshot.ts" . $all | sort > "$work/typescript"
-  "${PYTHON:-python3}" "$repository/python/snapshot.py" . $all | sort > "$work/python"
+  "${PYTHON:-python3}" "$repository/python/tests/snapshot.py" . $all | sort > "$work/python"
   if cmp "$work/native" "$work/typescript" && cmp "$work/native" "$work/python"; then
     echo "The same $(wc -l < "$work/native") findings${all:+ with all options}."
   else
@@ -58,7 +58,7 @@ for all in "" all; do
   fi
 done
 bun "$repository/wasm/snapshot.ts" . masked | sort > "$work/typescript"
-"${PYTHON:-python3}" "$repository/python/snapshot.py" . masked | sort > "$work/python"
+"${PYTHON:-python3}" "$repository/python/tests/snapshot.py" . masked | sort > "$work/python"
 if cmp "$work/typescript" "$work/python"; then
   echo "The same $(wc -l < "$work/python") masked texts."
 else

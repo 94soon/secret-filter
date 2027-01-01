@@ -1,9 +1,11 @@
 """Tests the installed package. Run it in the root of the repository, with the tools built:
 
-    python python/tests/test_secret_filter.py
+python python/tests/test_secret_filter.py
 """
 
+import contextlib
 import dataclasses
+import io
 import json
 import os
 import pickle
@@ -32,9 +34,7 @@ TOOLS = ROOT / "target/release/secret-filter-tools"
 SEED = os.environ.setdefault("FAKE_SEED", str(random.getrandbits(31)))
 FAKES = {
     made["name"]: made
-    for made in map(
-        json.loads, subprocess.check_output([TOOLS, "fakes"], text=True).splitlines()
-    )
+    for made in map(json.loads, subprocess.check_output([TOOLS, "fakes"], text=True).splitlines())
 }
 
 FILTER = Filter()
@@ -82,8 +82,7 @@ class Find(unittest.TestCase):
 
         below = text_of("next-line-value")
         rules = [
-            {found.rule for found in FILTER.find(below, nearby=nearby)}
-            for nearby in (False, True)
+            {found.rule for found in FILTER.find(below, nearby=nearby)} for nearby in (False, True)
         ]
         self.assertNotIn("next-line-value", rules[0])
         self.assertIn("next-line-value", rules[1])
@@ -236,9 +235,7 @@ class Configuration(unittest.TestCase):
 
 class Names(unittest.TestCase):
     def test_judges_the_name_of_a_file(self):
-        expected = FileNameMatch(
-            id="dotenv", pattern=".env*", is_sample=True, even_committed=False
-        )
+        expected = FileNameMatch(id="dotenv", pattern=".env*", is_sample=True, even_committed=False)
         self.assertEqual(judge_file_name("a/.env.example"), expected)
         self.assertTrue(judge_file_name(PurePosixPath("home/.aws/credentials")).even_committed)
         self.assertIsNone(judge_file_name("README.md"))
@@ -252,6 +249,20 @@ class Names(unittest.TestCase):
 
 
 class Package(unittest.TestCase):
+    def test_runs_the_examples_of_the_documentation(self):
+        rule_file = "version = 1\nrules = [{ id = 'number', regex = 'CUST-[0-9]{6}' }]"
+        names = {"text": f"{URL} CUST-123456", "toml": rule_file, "sample": "CUST", "limit": 1}
+        for file in ("python/PYPI.md", "README.md"):
+            blocks = (ROOT / file).read_text().split("```python\n")[1:]
+            self.assertTrue(blocks)
+            with contextlib.redirect_stdout(io.StringIO()) as printed:
+                for block in blocks:
+                    exec(block.split("```")[0], names)
+        self.assertIn("dotenv False\n", printed.getvalue())
+        self.assertEqual(names["refused"], [])
+        masked = URL.replace(PASSWORD, "[Password in the address of a server]")
+        self.assertEqual(names["masked"], f"{masked} [number]")
+
     def test_has_its_types_and_the_license_texts(self):
         self.assertTrue((Path(secret_filter.__file__).parent / "py.typed").exists())
         from importlib.metadata import files
