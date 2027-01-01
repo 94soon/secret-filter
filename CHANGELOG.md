@@ -7,6 +7,8 @@ The section of a version becomes the text of its release.
 
 ## Unreleased
 
+## 0.12.0
+
 ### Improved
 
 - `SecretFileNames` tells whether a path is the name of a secret file, such as `.env`,
