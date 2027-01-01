@@ -15,15 +15,20 @@ The section of a version becomes the text of its release.
 
 ### Improved
 
+- The list of secret file names has entries for copies such as `.npmrc.bak`, `id_rsa_old` and
+  `.aws/credentials.bak`, and for `.yarnrc` and `.yarnrc.yml`. Each has an id of its own.
+  A public key such as `id_rsa.pub` has no answer.
+- An entry of a list of file names can say with `except` which names it does not fit.
+
+## 0.12.0
+
+### Improved
+
 - `SecretFileNames` tells whether a path is the name of a secret file, such as `.env`,
   `server.pem` or `.aws/credentials`. The answer has the id of the entry that fits, whether the
   name is one of a sample, and whether the file counts as secret even when it is committed. A
   caller can add entries or replace the list. In TypeScript, `Filter.judgeFileName` gives the
   answer of the built-in list.
-- The list of secret file names has entries for copies such as `.npmrc.bak`, `id_rsa_old` and
-  `.aws/credentials.bak`, and for `.yarnrc` and `.yarnrc.yml`. Each has an id of its own.
-  A public key such as `id_rsa.pub` has no answer.
-- An entry of a list of file names can say with `except` which names it does not fit.
 
 ## 0.11.0
 
