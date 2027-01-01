@@ -324,6 +324,9 @@ Python has `id` and `pattern` too, and the other names of Rust.
 | `is_sample` | `isSample` | The name is one of a sample or a source module, such as `.env.example` or `env.d.ts`. The file should hold no secret. |
 | `even_committed` | `evenCommitted` | The file counts as secret even when it is committed to a repository. A committed `tests/server.pem` is often a file for tests, a committed `.aws/credentials` is a mistake. |
 
+`even_committed` is false in all entries for copies, such as `npmrc-copy` for `.npmrc.bak`
+and `aws-credentials-copy` for `.aws/credentials.bak`.
+
 The built-in entries are in [`secret-files/names.toml`](secret-files/names.toml). A Rust
 program can go through them with `entries`, and bring its own in the same format:
 
