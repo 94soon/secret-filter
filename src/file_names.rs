@@ -64,15 +64,21 @@ struct Name {
     above: String,
 }
 
-/// An entry of [`SecretFileNames`].
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+/// An entry of [`SecretFileNames`]. Make one with [`FileNameEntry::new`] or read a list
+/// with [`FileNameEntry::read_list`].
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct FileNameEntry {
     /// The name of the entry, to decide by.
     ///
     /// The id of a built-in entry never changes, and a new entry gets a new id. A
     /// program that treats some entries differently can thus tell when an answer has an
     /// id that it does not know yet.
+    ///
+    /// Give your own entries ids that no built-in one has, for example with a prefix.
+    /// [`SecretFileNames`] does not check this, and two entries with the same id look the
+    /// same in an answer.
     pub id: Cow<'static, str>,
     /// The name of a file, or the last folders of its path with the name, as in
     /// `.aws/credentials`.
@@ -125,6 +131,14 @@ impl fmt::Display for FileNameListError {
 impl std::error::Error for FileNameListError {}
 
 impl FileNameEntry {
+    /// An entry without samples that does not count once the file is committed. Set
+    /// [`has_samples`](Self::has_samples) and [`even_committed`](Self::even_committed) to
+    /// change that.
+    pub fn new(id: impl Into<Cow<'static, str>>, pattern: impl Into<Cow<'static, str>>) -> Self {
+        let (id, pattern) = (id.into(), pattern.into());
+        FileNameEntry { id, pattern, has_samples: false, even_committed: false }
+    }
+
     /// Reads a list of entries from TOML. Pass the result to [`SecretFileNames::new`]
     /// or to [`SecretFileNames::extend`].
     ///
@@ -213,7 +227,8 @@ impl SecretFileNames {
     }
 }
 
-/// Adds entries behind those that are there.
+/// Adds entries behind those that are there. An id that is there already is not refused,
+/// see [`FileNameEntry::id`].
 impl Extend<FileNameEntry> for SecretFileNames {
     fn extend<T: IntoIterator<Item = FileNameEntry>>(&mut self, entries: T) {
         self.names.extend(entries.into_iter().map(|entry| Name {
@@ -235,14 +250,14 @@ fn fits(pattern: &[u8], text: &[u8], case_sensitive: bool) -> bool {
                 p += 1;
                 star = Some((p, t));
             }
+            Some(&b) if is_same(b, text[t]) => {
+                p += 1;
+                t += 1;
+            }
             Some(b'?') if text[t] != b'/' => {
                 p += 1;
                 // The other bytes of a character in UTF-8 start with the bits 10.
                 t += 1 + text[t + 1..].iter().take_while(|b| **b & 0xc0 == 0x80).count();
-            }
-            Some(&b) if is_same(b, text[t]) => {
-                p += 1;
-                t += 1;
             }
             _ => {
                 let Some((behind, until)) = &mut star else { return false };
@@ -265,11 +280,13 @@ fn is_template(name: &[u8]) -> bool {
     const FIRST_WORDS: [&str; 3] = ["example", "sample", "template"];
     const LAST_WORDS: [&str; 6] = ["example", "sample", "template", "dist", "tpl", "tmpl"];
     // What can stand before the last word and the `.`, `_` or `-` between them.
-    const STEMS: [&str; 13] = [
+    const STEMS: [&str; 15] = [
         "",
+        ".env",
         ".env.*",
         "env",
         "env.*",
+        ".envrc",
         ".envrc.*",
         "envrc",
         "envrc.*",
