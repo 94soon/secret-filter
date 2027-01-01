@@ -7,6 +7,13 @@ The section of a version becomes the text of its release.
 
 ## Unreleased
 
+### Improved
+
+- There is a package for Python, `secret-filter` on PyPI, with wheels for Linux and macOS. It
+  runs the same code as the crate.
+
+## 0.13.0
+
 ### Breaking
 
 - Two kinds of lines have no finding any more. One is the permission `id-token` of a GitHub
@@ -24,8 +31,6 @@ The section of a version becomes the text of its release.
   A public key such as `id_rsa.pub` has no answer. `even_committed` is false in all of these
   entries.
 - An entry of a list of file names can say with `except` which names it does not fit.
-- There is a package for Python, `secret-filter` on PyPI, with wheels for Linux and macOS. It
-  runs the same code as the crate.
 
 ## 0.12.0
 
