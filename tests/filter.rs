@@ -518,6 +518,34 @@ fn an_id_and_a_cursor_are_found_only_under_the_name_of_a_secret() {
 }
 
 #[test]
+fn the_line_of_a_finding_is_no_secret() {
+    let number = fake("four-digits", seed()).value().to_owned();
+    let long = number.repeat(2);
+    let six = &long[..6];
+    for (before, value, after, is_found) in [
+        ("src/app.py:generic-api-key:", &*number, "", false),
+        ("src/app.py:generic-api-key:", six, "\r\nsrc/main.py", false),
+        ("Fingerprint: 1f2e3d:docs/set up.md:vendor-token:", &number, " \n", false),
+        ("src/app.py:generic-api-key:", &long, "", true),
+        ("src/app.py:generic-api-key:", &number, "x", true),
+        ("src/app.py:generic-api-key:", &number, " and more", true),
+        ("src/app.py:deploy-token:", &number, "", true),
+        ("src/app.py:my-generic-api-key:", &number, "", true),
+        ("generic-api-key:", &number, "", true),
+        (": generic-api-key:", &number, "", true),
+        ("src/app.py:generic-api-key: ", &number, "", true),
+    ] {
+        for nearby in [false, true] {
+            let options = FindOptions { nearby, ..Default::default() };
+            let found = find(&format!("{before}{value}{after}"), &options);
+            assert_eq!(!found.is_empty(), is_found, "{before}{after}, nearby: {nearby}");
+        }
+    }
+    let text = format!("{} src/app.py:generic-api-key:{number}", url());
+    assert_eq!(find(&text, &FindOptions::default()).len(), 1);
+}
+
+#[test]
 fn the_first_piece_of_a_private_key_is_found_to_its_end() {
     let made = fake("private-key", seed());
     let lines: Vec<&str> = made.value().lines().collect();

@@ -129,6 +129,16 @@ token=«[^{{ fake symbols }}]»
 '''
 rules = { assigned = ["assigned-line", "assigned-member", "assigned-value"], guess = ["generic-api-key", "generic-named-value", "generic-nearby-value"] }
 
+# Another name, another value and a longer one than in the permission of a workflow
+[[case]]
+text = '''
+access-token: «write»
+id-token: «admin»
+id-token: «writer»
+id-token: {{ fake password }}
+'''
+rules = { assigned = ["assigned-line"], guess = ["generic-named-value"] }
+
 # A UUID that is joined to more text, and one with a letter in front
 [[case]]
 text = '''

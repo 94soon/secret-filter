@@ -7,6 +7,12 @@ The section of a version becomes the text of its release.
 
 ## Unreleased
 
+### Breaking
+
+- Two kinds of lines have no finding any more. One is the permission `id-token` of a GitHub
+  Actions workflow with the value `write` or `read`. The other is the line number at the end of
+  `<path>:<rule id>:<line>`, which is how gitleaks names a finding in `.gitleaksignore`.
+
 ### Improved
 
 - `SecretFileNames` tells whether a path is the name of a secret file, such as `.env`,

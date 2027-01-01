@@ -532,6 +532,12 @@ regexes = [
 ]
 
 [[allowlists]]
+description = "Permission of a GitHub Actions workflow to ask for an OpenID Connect token"
+targetRules = ["assigned-member", "assigned-line", "generic-named-value"]
+regexTarget = "match"
+regexes = ['''^\s*["']?id-token["']?[ \t]*:[ \t]*(?:"(?:write|read)"?|'(?:write|read)'?|write|read)[\s,}]*$''']
+
+[[allowlists]]
 description = "Packages and their versions"
 targetRules = ["assigned-member", "assigned-line", "generic-named-value"]
 regexTarget = "line"

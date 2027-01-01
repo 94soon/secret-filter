@@ -85,6 +85,16 @@ text = '''
 {"snapshotToken": "v:10"}
 '''
 
+# The permission of a workflow to ask for a token
+[[case]]
+text = '''
+permissions:
+  id-token: write
+  id-token: read # for the login
+  "id-token": "write",
+permissions: { contents: read, id-token: write }
+'''
+
 # Packages whose name ends with a secret word
 [[case]]
 text = """
