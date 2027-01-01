@@ -12,6 +12,7 @@
 3 cases/none/code.toml assigned-value: names of variables in code, behind a quote of TOML
 1 fake/shapes.toml assigned-value: the mark for the place of a fake, in brackets
 1 fake/shapes.toml generic-named-value: the mark for the place of a fake, in quotes
+1 python/tests/test_secret_filter.py assigned-value: a path that is no secret
 12 rules/own.toml assigned-value: words that the pattern itself lists between bars, and names in comments
 1 rules/patterns.toml generic-named-value: the pattern of words behind a name in a list
 1 rules/vendors.toml generic-nearby-value: the prefix of a vendor, with none of its key

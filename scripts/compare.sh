@@ -1,12 +1,13 @@
 #!/usr/bin/env sh
 # Compares what this checkout finds in the folder of scripts/texts.sh with what
-# is expected, with gitleaks, with the WebAssembly build and, when it is given,
-# with another build of the tools, such as that of the main branch. Prints
-# Markdown and fails when one of them does not agree.
+# is expected, with gitleaks, with the packages for TypeScript and Python and, when
+# it is given, with another build of the tools, such as that of the main branch.
+# Prints Markdown and fails when one of them does not agree.
 #
 #   sh scripts/compare.sh FOLDER GITLEAKS [OTHER_TOOLS]
 #
-# Needs jq, bun, the tools built with --release and the package in wasm/dist.
+# Needs jq, bun, the tools built with --release, the package in wasm/dist and a Python
+# that has the other package. PYTHON can name it.
 # With LOST_IS_FINE=1 a place that OTHER_TOOLS finds and this checkout does not
 # find, or finds only in part or in a less certain class, is listed, but is no
 # failure.
@@ -43,18 +44,26 @@ done
 echo "## Configurations that extend each other"
 "$tools" layers "$repository/tools/layers.toml" "$repository/cases" "$2" || failed=1
 
-echo "## WebAssembly"
+echo "## TypeScript and Python"
 "$tools" snapshot . all > "$work/found-all"
 for all in "" all; do
-  # A string in JavaScript cannot hold the invalid bytes of the texts in bytes/.
+  # A string of these languages cannot hold the invalid bytes of the texts in bytes/.
   grep -v '"file":"bytes/' "$work/found${all:+-all}" | sort > "$work/native"
-  bun "$repository/wasm/snapshot.ts" . $all | sort > "$work/wasm"
-  if cmp "$work/native" "$work/wasm"; then
+  bun "$repository/wasm/snapshot.ts" . $all | sort > "$work/typescript"
+  "${PYTHON:-python3}" "$repository/python/snapshot.py" . $all | sort > "$work/python"
+  if cmp "$work/native" "$work/typescript" && cmp "$work/native" "$work/python"; then
     echo "The same $(wc -l < "$work/native") findings${all:+ with all options}."
   else
     failed=1
   fi
 done
+bun "$repository/wasm/snapshot.ts" . masked | sort > "$work/typescript"
+"${PYTHON:-python3}" "$repository/python/snapshot.py" . masked | sort > "$work/python"
+if cmp "$work/typescript" "$work/python"; then
+  echo "The same $(wc -l < "$work/python") masked texts."
+else
+  failed=1
+fi
 
 echo "## Fake secrets in Rust and in TypeScript"
 export FAKE_SEED="${FAKE_SEED:-$(date +%s)}"

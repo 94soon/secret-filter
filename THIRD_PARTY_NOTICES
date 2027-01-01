@@ -47,6 +47,11 @@ is in the next section.
 - Only in the WebAssembly file, and without a named copyright holder either:
   serde_json (https://github.com/serde-rs/json), itoa
   (https://github.com/dtolnay/itoa) and zmij (https://github.com/dtolnay/zmij).
+- Only in the Python package: pyo3 and pyo3-ffi:
+  Copyright (c) 2023-present PyO3 Project and Contributors,
+  libc: Copyright (c) The Rust Project Developers,
+  and once_cell (https://github.com/matklad/once_cell), which names no copyright
+  holder.
 
 ## Unicode tables of regex-syntax
 

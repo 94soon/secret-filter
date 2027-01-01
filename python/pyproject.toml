@@ -1,0 +1,28 @@
+[build-system]
+requires = ["maturin==1.17.3"]
+build-backend = "maturin"
+
+[project]
+name = "secret-filter"
+version = "0.11.0"
+description = "Finds and masks secrets in text"
+# Under the name README.md, the one of the repository would take its place.
+readme = "PYPI.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES"]
+classifiers = [
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Rust",
+  "Typing :: Typed",
+]
+
+[project.urls]
+Repository = "https://github.com/94soon/secret-filter"
+Changelog = "https://github.com/94soon/secret-filter/blob/main/CHANGELOG.md"
+
+[tool.maturin]
+module-name = "secret_filter._native"
+strip = true
