@@ -31,7 +31,7 @@ a release; `Cargo.lock` then holds its commit:
 
 ```toml
 [dependencies]
-secret-filter = { git = "https://github.com/94soon/secret-filter", tag = "v0.11.0" }
+secret-filter = { git = "https://github.com/94soon/secret-filter", tag = "v0.12.0" }
 ```
 
 ## TypeScript
@@ -55,8 +55,8 @@ The same file is on the GitHub release and is never replaced. To download it and
 check that the release workflow built it on the main branch of this repository:
 
 ```sh
-curl -LO https://github.com/94soon/secret-filter/releases/download/v0.11.0/94soon-secret-filter-0.11.0.tgz
-gh attestation verify 94soon-secret-filter-0.11.0.tgz --repo 94soon/secret-filter \
+curl -LO https://github.com/94soon/secret-filter/releases/download/v0.12.0/94soon-secret-filter-0.12.0.tgz
+gh attestation verify 94soon-secret-filter-0.12.0.tgz --repo 94soon/secret-filter \
   --signer-workflow 94soon/secret-filter/.github/workflows/release.yml \
   --source-ref refs/heads/main
 ```
@@ -510,7 +510,7 @@ In Rust, add the crate `secret-filter-fake` for the tests alone:
 
 ```toml
 [dev-dependencies]
-secret-filter-fake = { git = "https://github.com/94soon/secret-filter", tag = "v0.11.0" }
+secret-filter-fake = { git = "https://github.com/94soon/secret-filter", tag = "v0.12.0" }
 ```
 
 ```rust
@@ -538,7 +538,7 @@ test("hides a token of GitHub", () => {
 In a shell script, call the program `secret-filter-fake`:
 
 ```sh
-cargo install --git https://github.com/94soon/secret-filter --tag v0.11.0 --locked secret-filter-fake
+cargo install --git https://github.com/94soon/secret-filter --tag v0.12.0 --locked secret-filter-fake
 
 FAKE_SEED=$(secret-filter-fake seed)
 export FAKE_SEED
