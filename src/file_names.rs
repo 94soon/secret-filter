@@ -227,13 +227,13 @@ impl Extend<FileNameEntry> for SecretFileNames {
 /// Whether all of `text` fits a pattern of [`FileNameEntry::pattern`].
 fn fits(pattern: &[u8], text: &[u8], case_sensitive: bool) -> bool {
     let is_same = |a: u8, b: u8| if case_sensitive { a == b } else { a.eq_ignore_ascii_case(&b) };
-    // The last star, with the place in the text up to which it stands.
+    // The place behind the last star, and the one in the text up to which it stands.
     let (mut p, mut t, mut star) = (0, 0, None);
     while t < text.len() {
         match pattern.get(p) {
             Some(b'*') => {
-                star = Some((p, t));
                 p += 1;
+                star = Some((p, t));
             }
             Some(b'?') if text[t] != b'/' => {
                 p += 1;
@@ -245,10 +245,9 @@ fn fits(pattern: &[u8], text: &[u8], case_sensitive: bool) -> bool {
                 t += 1;
             }
             _ => {
-                let Some((at, until)) = star else { return false };
-                star = Some((at, until + 1));
-                p = at + 1;
-                t = until + 1;
+                let Some((behind, until)) = &mut star else { return false };
+                *until += 1;
+                (p, t) = (*behind, *until);
             }
         }
     }
