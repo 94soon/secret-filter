@@ -1,11 +1,12 @@
 #!/usr/bin/env sh
-# Compares secret-files/names.toml with the list of agent-guard, as long as that one
-# exists: the patterns, their order and their properties. Fails when they differ.
+# Compares the names of secret files with those of agent-guard, as long as it has a list:
+# the patterns, their order and their properties in secret-files/names.toml, and the words
+# and extensions of samples in src/file_names.rs. Fails when they differ.
 #
 #   sh scripts/agent-guard-names.sh FOLDER      (the source of agent-guard)
 set -eu
 theirs="$1/crates/guard/src"
-ours="$(dirname "$0")/../secret-files/names.toml"
+here="$(dirname "$0")/.."
 if ! [ -e "$theirs/protected-names.txt" ]; then
   echo "::notice::agent-guard has no list of file names any more, so this check can go"
   exit 0
@@ -22,13 +23,32 @@ grep -v -e '^#' -e '^[[:space:]]*$' "$theirs/protected-names.txt" | while IFS= r
   case $pattern in */*) line="$line, even_committed = true" ;; esac
   printf '%s\n' "$line"
 done > "$work/theirs"
-# The entries that only secret-files/names.toml has.
-more='[a-z0-9-]+-copy|yarnrc'
-grep -vE "^  \{ id = \"($more)\"," "$ours" |
-  sed -n 's/^  { id = "[^"]*", \(.*\) },$/\1/p' > "$work/ours"
 
-if ! diff "$work/theirs" "$work/ours"; then
-  echo "::error::secret-files/names.toml (>) differs from the list of agent-guard (<)" >&2
+# The ids of the entries that are only here.
+more="npmrc-copy|pypirc-copy|netrc-copy|ssh-rsa-copy|ssh-ecdsa-copy|ssh-ed25519-copy"
+more="$more|aws-credentials-copy|yarnrc"
+# A line in another form would not be compared, so there may be none.
+entry='^  { id = "[^"]*", \(.*\) },$'
+grep -vE "^  \{ id = \"($more)\"," "$here/secret-files/names.toml" |
+  sed -n "s/$entry/\1/p" > "$work/ours"
+if sed -e "/$entry/d" -e '/^ *#/d' -e '/^$/d' -e '/^names = \[$/d' -e '/^]$/d' \
+  "$here/secret-files/names.toml" | grep .; then
+  echo "::error::secret-files/names.toml has the lines above, which this script cannot read" >&2
   exit 1
 fi
-echo "All $(grep -c '' "$work/ours") names of agent-guard are in secret-files/names.toml."
+
+# The texts of the array that starts with $2 in the file $1.
+array() {
+  awk -v start="$2" 'index($0, start) { on = 1 } on { print } on && /\];/ { exit }' "$1" |
+    grep -o '"[^"]*"'
+}
+for names in "starts FIRST_WORDS" "ends LAST_WORDS" "stems STEMS" "code EXTENSIONS"; do
+  array "$theirs/lists.rs" "let ${names% *} = [" >> "$work/theirs"
+  array "$here/src/file_names.rs" "const ${names#* }: [" >> "$work/ours"
+done
+
+if ! diff "$work/theirs" "$work/ours"; then
+  echo "::error::the names of secret files here (>) differ from those of agent-guard (<)" >&2
+  exit 1
+fi
+echo "All names of agent-guard are here: $(grep -c '^pattern' "$work/ours") entries, $(grep -c '^"' "$work/ours") words."

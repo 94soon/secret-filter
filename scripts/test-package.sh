@@ -20,6 +20,7 @@ const filter = new Filter();
 const found = filter.find(text);
 assert.equal(found.length, 1);
 assert.equal(filter.mask(text, found, () => "***"), text.replace(value, "***"));
+assert.equal(Filter.judgeFileName("tls/server.pem").id, "pem");
 JS
 
 for tools in "bun bun" "npm node"; do

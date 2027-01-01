@@ -78,9 +78,25 @@ fn the_case_matters_only_if_the_caller_says_so() {
 }
 
 #[test]
+fn a_word_alone_is_the_name_of_a_sample() {
+    let mut all = FileNameEntry::new("all", "*");
+    all.has_samples = true;
+    let names = SecretFileNames::new([all]);
+    assert!(names.judge(".example").unwrap().is_sample);
+    assert!(!names.judge("example").unwrap().is_sample);
+}
+
+#[test]
 fn a_path_can_be_no_unicode() {
     let names = SecretFileNames::builtin();
     assert_eq!(names.judge(b"\xff/\xfe.pem").unwrap().entry.id, "pem");
+
+    // A question mark in the path is a character of its own. Any other byte takes those
+    // that go on with it.
+    let names = SecretFileNames::new([FileNameEntry::new("one", "?")]);
+    assert!(names.judge(b"?").is_some());
+    assert!(names.judge(b"?\x80").is_none());
+    assert!(names.judge(b"a\x80").is_some());
 }
 
 #[test]

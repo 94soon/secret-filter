@@ -262,8 +262,8 @@ if (found) console.log(found.id, found.isSample); // dotenv false
 
 It looks at the path alone. It does not read commands, the disk, git or settings, and it
 blocks nothing. Your program decides which paths to ask about and what to do with an
-answer. Pass the whole path when you know it, because `credentials` is a secret file only
-in a folder such as `.aws`. A file below a folder with such a name counts too.
+answer. Pass the whole path when you know it, because some entries have a folder in them,
+such as `.aws/credentials`. A file below a folder with such a name counts too.
 
 There is no answer for a path that no entry fits. Otherwise the answer says:
 
@@ -303,6 +303,9 @@ Each entry has these fields:
 
 The case of ASCII letters in a path does not matter, unless you call
 `case_sensitive(true)`. A list that cannot be read is an error.
+
+`extend` does not refuse an id that is already there. Give your entries ids that no built-in
+entry has, for example with a prefix, so that an answer shows which entry fits.
 
 ## Rule files
 
