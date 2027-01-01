@@ -31,8 +31,9 @@ jobs:
         with:
           maturin-version: v1.17.3
           working-directory: python
-          # On Linux it runs in a container, whose programs must not mix with the ones
-          # of the runner in target/.
+          # A wheel for glibc 2.17 and later. It is built in a container, whose programs
+          # must not mix with the ones of the runner in target/.
+          manylinux: "2014"
           args: --release --locked --out ../dist --target-dir ../target/wheel
       - name: Test the file
         run: |
