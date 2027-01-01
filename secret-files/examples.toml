@@ -108,6 +108,7 @@ paths = [
   # Almost a sample. Here the case matters.
   { path = ".env.EXAMPLE", id = "dotenv" },
   { path = "EXAMPLE.env", id = "env-suffix" },
+  { path = "example.ENV", id = "env-suffix" },
   { path = "ENV.example", id = "env-prefix" },
   { path = "ENV.ts", id = "env-prefix" },
   { path = "env.TS", id = "env-prefix" },

@@ -43,6 +43,7 @@ array() {
     grep -o '"[^"]*"'
 }
 for names in "starts FIRST_WORDS" "ends LAST_WORDS" "stems STEMS" "code EXTENSIONS"; do
+  echo "$names" | tee -a "$work/theirs" >> "$work/ours"
   array "$theirs/lists.rs" "let ${names% *} = [" >> "$work/theirs"
   array "$here/src/file_names.rs" "const ${names#* }: [" >> "$work/ours"
 done
