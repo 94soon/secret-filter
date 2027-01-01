@@ -11,7 +11,9 @@ use std::cell::{Cell, RefCell};
 use std::ptr;
 use std::time::Duration;
 
-use secret_filter::{Class, Filter, FindError, FindOptions, Found, Origin, RuleFileIssue};
+use secret_filter::{
+    Class, Filter, FindError, FindOptions, Found, Origin, RuleFileIssue, SecretFileNames,
+};
 use serde::{Deserialize, Serialize};
 
 #[link(wasm_import_module = "secret_filter")]
@@ -54,6 +56,16 @@ struct Item {
 struct Secret<'a> {
     name: &'a str,
     value: &'a str,
+}
+
+/// The answer about a path that is the name of a secret file.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FileName<'a> {
+    id: &'a str,
+    pattern: &'a str,
+    is_sample: bool,
+    even_committed: bool,
 }
 
 #[derive(Serialize)]
@@ -169,6 +181,22 @@ extern "C" fn secret_values(at: *mut u8, len: usize) {
     let secrets: Vec<Secret> =
         secrets.into_iter().map(|s| Secret { name: s.name, value: s.value }).collect();
     set_result(&secrets);
+}
+
+/// The result is a [`FileName`] or null. This cannot fail.
+#[unsafe(no_mangle)]
+extern "C" fn judge_file_name(at: *mut u8, len: usize) {
+    thread_local! {
+        static NAMES: SecretFileNames = SecretFileNames::builtin();
+    }
+    NAMES.with(|names| {
+        set_result(&names.judge(take(at, len)).map(|found| FileName {
+            id: &found.entry.id,
+            pattern: &found.entry.pattern,
+            is_sample: found.is_sample,
+            even_committed: found.even_committed,
+        }));
+    });
 }
 
 /// The result is `true` or `false`.

@@ -73,6 +73,30 @@ export interface SecretValue {
   value: string;
 }
 
+/** The name of a secret file. See {@link Filter.judgeFileName}. */
+export interface FileNameMatch {
+  /**
+   * The id of the entry that fits the path, such as `dotenv`, to decide by. It never
+   * changes, and a new entry gets a new id. A program that treats some entries differently
+   * can thus tell when an answer has an id that it does not know yet.
+   */
+  id: string;
+  /** The pattern of that entry, such as `.env*`, to show to a person. */
+  pattern: string;
+  /**
+   * Whether this is only the name of a sample or of a source module, such as
+   * `.env.example` or `env.d.ts`, so that the file should hold no secret.
+   */
+  isSample: boolean;
+  /**
+   * Whether the file counts as secret even when it is committed to a repository.
+   *
+   * A committed `tests/server.pem` is often a file for tests, and a program may decide to
+   * let it pass. A committed `.aws/credentials` is a mistake.
+   */
+  evenCommitted: boolean;
+}
+
 export interface FindOptions {
   /**
    * Where the text comes from. Some rules apply to certain files only.
@@ -208,6 +232,7 @@ interface Wasm {
   result_len(): number;
   filter_new(at: number, len: number): number;
   secret_values(at: number, len: number): void;
+  judge_file_name(at: number, len: number): void;
   excludes_path(filter: number, at: number, len: number): number;
   find(filter: number, textAt: number, textLen: number, optionsAt: number, optionsLen: number): number;
   time_rules(filter: number, textAt: number, textLen: number, optionsAt: number, optionsLen: number): void;
@@ -321,6 +346,42 @@ export class Filter {
     const filter = new Filter();
     return filter.call((wasm) => {
       wasm.secret_values(...filter.write(wasm, toJson(given)));
+      return JSON.parse(filter.result(wasm, 1));
+    });
+  }
+
+  /** The instance behind {@link judgeFileName}, which needs no rules of the caller. */
+  private static builtin?: Filter;
+
+  /**
+   * Tells whether `path` is the name of a secret file, such as `.env`, `server.pem` or
+   * `.aws/credentials`, or lies below a folder with such a name. Returns `null` when it
+   * does not.
+   *
+   * It looks at the path alone. It does not read commands, the disk, git or settings, and
+   * it blocks nothing. Which paths to ask about, and what follows from an answer, is up to
+   * the caller.
+   *
+   * The path has `/` between its folders and is taken as it is written: a `~`, a `..` or a
+   * link is not resolved. An entry with a folder, such as `.aws/credentials`, fits only when
+   * the path has that folder too, so pass the whole path when you know it. The case of ASCII
+   * letters does not matter.
+   *
+   * A sample such as `.env.example` has an answer too. Look at
+   * {@link FileNameMatch.isSample} before you treat the file as secret.
+   *
+   * ```ts
+   * const found = Filter.judgeFileName("deploy/.env.production");
+   * if (found && !found.isSample) console.log(`a secret file: ${found.pattern}`);
+   * ```
+   *
+   * @throws {TypeError} when `path` is not a string
+   */
+  static judgeFileName(path: string): FileNameMatch | null {
+    if (typeof path !== "string") throw new TypeError("the path is not a string");
+    const filter = (Filter.builtin ??= new Filter());
+    return filter.call((wasm) => {
+      wasm.judge_file_name(...filter.write(wasm, path));
       return JSON.parse(filter.result(wasm, 1));
     });
   }
