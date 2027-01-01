@@ -22,10 +22,13 @@ grep -v -e '^#' -e '^[[:space:]]*$' "$theirs/protected-names.txt" | while IFS= r
   case $pattern in */*) line="$line, even_committed = true" ;; esac
   printf '%s\n' "$line"
 done > "$work/theirs"
-sed -n 's/^  { id = "[^"]*", \(.*\) },$/\1/p' "$ours" > "$work/ours"
+# The entries that only secret-files/names.toml has.
+more='[a-z0-9-]+-copy|yarnrc'
+grep -vE "^  \{ id = \"($more)\"," "$ours" |
+  sed -n 's/^  { id = "[^"]*", \(.*\) },$/\1/p' > "$work/ours"
 
 if ! diff "$work/theirs" "$work/ours"; then
   echo "::error::secret-files/names.toml (>) differs from the list of agent-guard (<)" >&2
   exit 1
 fi
-echo "The $(grep -c '' "$work/ours") names of secret files are those of agent-guard."
+echo "All $(grep -c '' "$work/ours") names of agent-guard are in secret-files/names.toml."

@@ -297,6 +297,7 @@ Each entry has these fields:
 |---|---|
 | `id` | The name of the entry. Required, and used only once in the list. |
 | `pattern` | The name of a file, or the last folders of its path with the name. `*` stands for any text, also with a `/` in it, and `?` for one character other than `/`. Required. |
+| `except` | The names that the entry does not fit although `pattern` does, such as `*.pub*` for `id_rsa*`. It is a pattern for the last name of the path, without folders. |
 | `has_samples` | `true` if a sample or a source module with a fitting name holds no secret. Only then can `is_sample` be true. |
 | `even_committed` | `true` if the file counts as secret even when it is committed. |
 

@@ -80,6 +80,10 @@ pub struct FileNameEntry {
     /// `*` stands for any text, also for one with a `/`. `?` stands for one character
     /// other than `/`. Every other character stands for itself, and so does a `[`.
     pub pattern: Cow<'static, str>,
+    /// The names that the entry does not fit although `pattern` does, such as `*.pub*`
+    /// for `id_rsa*`. It is a pattern for the last name of the path, without folders.
+    #[serde(default)]
+    pub except: Option<Cow<'static, str>>,
     /// Whether samples and source modules with a fitting name hold no secret, such as
     /// `.env.example` and `env.d.ts`. See [`FileNameMatch::is_sample`].
     #[serde(default)]
@@ -196,11 +200,15 @@ impl SecretFileNames {
     /// the file as secret.
     pub fn judge(&self, path: impl AsRef<[u8]>) -> Option<FileNameMatch<'_>> {
         let path = [b"/", path.as_ref()].concat();
-        let is_sample = is_sample(&path);
-        let fits = |pattern: &str| fits(pattern.as_bytes(), &path, self.case_sensitive);
+        let last_name = path.rsplit(|b| *b == b'/').next().unwrap_or_default();
+        let is_sample = is_template(last_name) || is_source_module(last_name);
+        let fits = |pattern: &str, text| fits(pattern.as_bytes(), text, self.case_sensitive);
         let matches = self.names.iter().filter_map(|Name { entry, at_end, above }| {
-            let is_below = fits(above);
-            (is_below || fits(at_end)).then_some(FileNameMatch {
+            if entry.except.as_ref().is_some_and(|except| fits(except, last_name)) {
+                return None;
+            }
+            let is_below = fits(above, &path);
+            (is_below || fits(at_end, &path)).then_some(FileNameMatch {
                 entry,
                 is_sample: is_sample && entry.has_samples && !is_below,
                 even_committed: entry.even_committed,
@@ -254,18 +262,12 @@ fn fits(pattern: &[u8], text: &[u8], case_sensitive: bool) -> bool {
     pattern[p..].iter().all(|b| *b == b'*')
 }
 
-/// Whether the name at the end of a path is one of a sample or a source module.
-fn is_sample(path: &[u8]) -> bool {
-    let name = path.rsplit(|b| *b == b'/').next().unwrap_or(path);
-    is_template(name) || is_source_module(name)
-}
-
-/// Whether a name is one such as `.env.example` or `sample.env`.
+/// Whether a name is one such as `.env.example`, `sample.env` or `.npmrc.template`.
 fn is_template(name: &[u8]) -> bool {
     const FIRST_WORDS: [&str; 3] = ["example", "sample", "template"];
     const LAST_WORDS: [&str; 6] = ["example", "sample", "template", "dist", "tpl", "tmpl"];
     // What can stand before the last word and the `.`, `_` or `-` between them.
-    const STEMS: [&str; 13] = [
+    const STEMS: [&str; 22] = [
         "",
         ".env.*",
         "env",
@@ -279,6 +281,15 @@ fn is_template(name: &[u8]) -> bool {
         ".flaskenv.*",
         ".dev.vars",
         ".dev.vars.*",
+        ".npmrc",
+        ".pypirc",
+        ".netrc",
+        "id_rsa",
+        "id_ecdsa",
+        "id_ed25519",
+        "credentials",
+        ".yarnrc",
+        ".yarnrc.yml",
     ];
 
     let undotted = name.strip_prefix(b".").unwrap_or(name);

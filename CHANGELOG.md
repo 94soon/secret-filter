@@ -14,6 +14,10 @@ The section of a version becomes the text of its release.
   name is one of a sample, and whether the file counts as secret even when it is committed. A
   caller can add entries or replace the list. In TypeScript, `Filter.judgeFileName` gives the
   answer of the built-in list.
+- The list of secret file names has entries for copies such as `.npmrc.bak`, `id_rsa_old` and
+  `.aws/credentials.bak`, and for `.yarnrc` and `.yarnrc.yml`. Each has an id of its own.
+  A public key such as `id_rsa.pub` has no answer.
+- An entry of a list of file names can say with `except` which names it does not fit.
 
 ## 0.11.0
 

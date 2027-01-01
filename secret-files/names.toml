@@ -78,4 +78,17 @@ names = [
   # Logins of Terraform.
   { id = "terraformrc", pattern = ".terraformrc" },
   { id = "terraform-rc", pattern = "terraform.rc" },
+
+  # Copies with something behind the name, such as `.npmrc.bak` and `id_rsa_old`. The
+  # public half of an SSH key is no secret, nor is a copy of it.
+  { id = "npmrc-copy", pattern = ".npmrc*", has_samples = true },
+  { id = "pypirc-copy", pattern = ".pypirc*", has_samples = true },
+  { id = "netrc-copy", pattern = ".netrc*", has_samples = true },
+  { id = "ssh-rsa-copy", pattern = "id_rsa*", except = "*.pub*", has_samples = true },
+  { id = "ssh-ecdsa-copy", pattern = "id_ecdsa*", except = "*.pub*", has_samples = true },
+  { id = "ssh-ed25519-copy", pattern = "id_ed25519*", except = "*.pub*", has_samples = true },
+  { id = "aws-credentials-copy", pattern = ".aws/credentials*", has_samples = true },
+
+  # The settings of Yarn, which can hold the token of a registry.
+  { id = "yarnrc", pattern = ".yarnrc*", has_samples = true },
 ]
