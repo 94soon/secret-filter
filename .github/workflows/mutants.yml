@@ -1,0 +1,50 @@
+name: Mutants
+# Changes the code that judges file names in one place at a time and runs its tests.
+# Fails when no test notices a change.
+on:
+  pull_request:
+    paths:
+      - src/file_names.rs
+      - tests/file_names.rs
+      - secret-files/**
+      - .github/workflows/mutants.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+jobs:
+  mutants:
+    name: Mutants
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VERSION: "27.1.0"
+      # The digest that the release page shows for the archive.
+      CHECKSUM: dfe6dc37d0342c891d2829b5a695aa57c2d0edecef7e7d0399a30cc6e206411e
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - name: Install cargo-mutants
+        run: |
+          archive=cargo-mutants-x86_64-unknown-linux-gnu.tar.gz
+          curl -fsSL "https://github.com/sourcefrog/cargo-mutants/releases/download/v$VERSION/$archive" -o "$RUNNER_TEMP/$archive"
+          echo "$CHECKSUM  $RUNNER_TEMP/$archive" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Test each change
+        run: |
+          # A change can make a loop that never ends and takes all the memory.
+          ulimit -v 8000000
+          code=0
+          cargo mutants --file src/file_names.rs --output "$RUNNER_TEMP" -- --test file_names || code=$?
+          # 2 stands for changes that no test noticed. 3 stands for tests that never ended,
+          # which is a way to notice a change, and hides a 2.
+          case $code in 0 | 2 | 3) ;; *) exit "$code" ;; esac
+          cd "$RUNNER_TEMP/mutants.out"
+          echo "$(grep -c '' caught.txt) noticed, $(grep -c '' timeout.txt) ran out of time" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ -s caught.txt ] && ! [ -s missed.txt ]

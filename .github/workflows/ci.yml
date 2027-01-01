@@ -202,6 +202,8 @@ jobs:
             echo "::error::agent-guard was not tested: its release ${tag:-list} is not available"
             exit 1
           fi
+      - name: Compare the names of secret files with its list
+        run: sh scripts/agent-guard-names.sh "$RUNNER_TEMP/agent-guard"
       - run: rustup toolchain install
       - name: Run its tests with this secret-filter
         run: |

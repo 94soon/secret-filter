@@ -175,6 +175,23 @@ test("picks names with a number or in the plural, and no default values", () => 
   }
 });
 
+test("judges the names of files as the crate does", async () => {
+  const file = Bun.file(new URL("../secret-files/examples.toml", import.meta.url));
+  const { paths } = Bun.TOML.parse(await file.text()) as {
+    paths: { path: string; id?: string; is_sample?: boolean; even_committed?: boolean }[];
+  };
+  expect(paths.length).toBeGreaterThan(60);
+  for (const { path, id = null, is_sample: isSample = false, even_committed: evenCommitted = false } of paths) {
+    const pattern = expect.any(String);
+    expect({ path, found: Filter.judgeFileName(path) }).toEqual({
+      path,
+      found: id === null ? null : { id, pattern, isSample, evenCommitted },
+    });
+  }
+  expect(Filter.judgeFileName("한국어 😀/\uD83D.pem")?.pattern).toBe("*.pem");
+  expect(() => Filter.judgeFileName(undefined as unknown as string)).toThrow(TypeError);
+});
+
 test("reads a surrogate without its partner as U+FFFD", () => {
   const rule = (name: string) => `[[rules]]\nid = "ticket"\ndescription = "${name}"\nregex = 'ticket-[0-9]{4}'\n`;
   const text = "\uD83D ticket-1234 \uDE00";

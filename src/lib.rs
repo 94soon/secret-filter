@@ -29,6 +29,8 @@
 //! A program that knows the secrets of its environment can also search for these exact
 //! values. [`secret_values`] picks those that are worth it.
 //!
+//! [`SecretFileNames`] tells whether a path is the name of a secret file, such as `.env`.
+//!
 //! [gitleaks]: https://github.com/gitleaks/gitleaks
 
 mod behind_names;
@@ -36,6 +38,7 @@ mod clock;
 mod config;
 mod copies;
 mod decode;
+mod file_names;
 mod filter;
 mod find;
 mod mask;
@@ -48,6 +51,7 @@ mod values;
 mod words;
 
 pub use config::{Class, ConfigError, Origin};
+pub use file_names::{FileNameEntry, FileNameListError, FileNameMatch, SecretFileNames};
 pub use filter::{AllowedCommit, Filter};
 pub use find::{FindError, FindOptions, Found, MAX_FINDINGS, MAX_INPUT_BYTES, RuleTime};
 pub use names::is_secret_name;
