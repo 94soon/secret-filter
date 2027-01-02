@@ -54,7 +54,7 @@ prepare() {
   local version
   version=$(next)
   [ -n "$version" ] || fail 'nothing stands under "## Unreleased"'
-  sed -i.bak "s/^version = .*/version = \"$version\"/" Cargo.toml
+  sed -i.bak "s/^version = .*/version = \"$version\"/" Cargo.toml python/pyproject.toml
   sed -i.bak "/^name = \"secret-filter\"\$/{n;s/.*/version = \"$version\"/;}" Cargo.lock fuzz/Cargo.lock
   sed -i.bak "s/^  \"version\": .*/  \"version\": \"$version\",/" wasm/package.json
   sed -i.bak "s/^## Unreleased\$/&\\
@@ -64,7 +64,7 @@ prepare() {
   sed -i.bak -e "s/tag = \"v[0-9.]*\"/tag = \"v$version\"/" -e "s/--tag v[0-9.]*/--tag v$version/" \
     -e "s|\(94soon/secret-filter/releases/download/\)v[0-9.]*/94soon|\1v$version/94soon|" \
     -e "s/94soon-secret-filter-[0-9.]*\.tgz/94soon-secret-filter-$version.tgz/" README.md
-  rm {.,fuzz}/Cargo.lock.bak {Cargo.toml,wasm/package.json,CHANGELOG.md,README.md}.bak
+  rm {.,fuzz}/Cargo.lock.bak {Cargo.toml,python/pyproject.toml,wasm/package.json,CHANGELOG.md,README.md}.bak
 }
 
 breaking_in() {

@@ -13,12 +13,13 @@ failed=0
 git init -q
 git config user.name test
 git config user.email test@example.com
-mkdir fuzz wasm
+mkdir fuzz python wasm
 
 start() { # VERSION ENTRIES: commits a main with this version and these entries
   printf '[package]\nname = "secret-filter"\nversion = "%s"\nedition = "2024"\n' "$1" > Cargo.toml
   printf '[[package]]\nname = "serde"\nversion = "1.0.0"\n\n[[package]]\nname = "secret-filter"\nversion = "%s"\n' "$1" |
     tee Cargo.lock > fuzz/Cargo.lock
+  printf '[build-system]\nrequires = ["maturin==1.0.0"]\n\n[project]\nname = "secret-filter"\nversion = "%s"\n' "$1" > python/pyproject.toml
   printf '{\n  "name": "@94soon/secret-filter",\n  "version": "%s",\n  "type": "module"\n}\n' "$1" > wasm/package.json
   printf '# Changelog\n\n## Unreleased\n%b\n## %s\n\n- Before.\n' "$2" "$1" > CHANGELOG.md
   printf 'gitleaks 8.30.1\ntag = "v%s" }\ninstall --tag v%s name\nget https://github.com/94soon/secret-filter/releases/download/v%s/94soon-secret-filter-%s.tgz\nsee https://github.com/94soon/secret-filter/releases/download/v0.1.0/notes.txt\n' "$1" "$1" "$1" "$1" > README.md
@@ -96,9 +97,10 @@ merge
 expect pass 0.3.0 merged
 expect pass "" breaking
 expect pass "" next
-[ "$(cat Cargo.toml Cargo.lock fuzz/Cargo.lock wasm/package.json | grep -Ec '^version = "0.3.0"$|^  "version": "0.3.0",$')" = 4 ] ||
+[ "$(cat Cargo.toml Cargo.lock fuzz/Cargo.lock python/pyproject.toml wasm/package.json |
+  grep -Ec '^version = "0.3.0"$|^  "version": "0.3.0",$')" = 5 ] ||
   { echo "FAILED: $name: a file has another version"; failed=1; }
-[ "$(git show --format= --name-only | xargs)" = "CHANGELOG.md Cargo.lock Cargo.toml README.md fuzz/Cargo.lock wasm/package.json" ] ||
+[ "$(git show --format= --name-only | xargs)" = "CHANGELOG.md Cargo.lock Cargo.toml README.md fuzz/Cargo.lock python/pyproject.toml wasm/package.json" ] ||
   { echo "FAILED: $name: other files changed"; failed=1; }
 [ "$(cat README.md)" = 'gitleaks 8.30.1
 tag = "v0.3.0" }

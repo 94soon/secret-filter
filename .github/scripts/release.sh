@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
 # The steps of release.yml that look at what is published or add to it. A second
-# start with the same version goes on where the first one stopped: the file of a
-# published release is the only source for the registries.
+# start with the same version goes on where the first one stopped: the files of a
+# published release are the only source for the registries.
 #
 #   release.sh plan               decides what is left to do for $VERSION
 #   release.sh check FILE         checks what npm needs for trusted publishing
 #   release.sh check_versions     the part of it that depends on the runner
-#   release.sh release FILE       publishes the release with this one file
-#   release.sh publish REGISTRY   copies the file of the release to this registry
+#   release.sh release FILE...    publishes the release with exactly these files
+#   release.sh publish REGISTRY   copies the npm package of the release to this registry
 #   release.sh verify REGISTRY    waits until the registry serves the same file
+#   release.sh pypi FOLDER        puts the files of the release that PyPI lacks there
+#   release.sh verify_pypi        waits until PyPI serves the same files
 #
 # With DRY_RUN=true, `plan` says what would stop a release, but goes on.
-# release-test.sh runs all of it with stand-ins for gh, git and npm.
+# release-test.sh runs all of it with stand-ins for curl, gh, git and npm.
 set -euo pipefail
 
 package=@94soon/secret-filter
@@ -70,20 +72,49 @@ integrity_of() {
   echo "sha512-$(openssl dgst -sha512 -binary "$1" | openssl base64 -A)"
 }
 
-# Downloads the file of the release and prints its place.
-release_file() {
-  local folder name="94soon-secret-filter-$VERSION.tgz"
-  folder=$(mktemp -d)
-  gh release download "$tag" --dir "$folder" --pattern "$name" || fail "cannot download the file of $tag"
-  echo "$folder/$name"
+# Prints the hash and the name of each file of $VERSION on PyPI.
+on_pypi() {
+  local answer code
+  answer=$(mktemp)
+  code=$(curl -sS -o "$answer" -w '%{http_code}' "https://pypi.org/pypi/secret-filter/$VERSION/json") || true
+  case $code in
+    200) jq -r '.urls[] | "\(.digests.sha256)  \(.filename)"' "$answer" ;;
+    404) ;;
+    *) fail "cannot read secret-filter on PyPI: $code" ;;
+  esac
 }
 
-check_release() {
+# Prints the names of the Python files that PyPI lacks.
+missing_on_pypi() { # FOLDER
+  local there ours other
+  # `set -e` is off in $(...).
+  there=$(on_pypi | sort) || exit 1
+  ours=$(cd "$1" && sha256sum secret_filter-* | sort) || fail "the release $tag has no files for PyPI"
+  other=$(comm -13 <(echo "$ours") <(echo "$there") | grep .) || true
+  [ -z "$other" ] || fail "PyPI has files that the release $tag does not have: $other"
+  comm -23 <(echo "$ours") <(echo "$there") | cut -c 67- | sort
+}
+
+# Downloads the files of the release and prints their folder.
+release_files() {
+  local folder
+  folder=$(mktemp -d)
+  gh release download "$tag" --dir "$folder" || fail "cannot download the files of $tag"
+  echo "$folder"
+}
+
+check_release() { # FILE...
   local sha256
-  sha256=$(sha256sum "$1" | cut -d' ' -f1)
+  sha256=$(sha256sum "$@" | sed 's/^\([0-9a-f]*\).*/sha256:\1/' | sort | xargs)
   [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" \
-    --jq '"\(.immutable) \(.assets | map(.digest) | join(" "))"')" = "true sha256:$sha256" ] ||
-    fail "the release $tag is not immutable or does not hold exactly this file"
+    --jq '"\(.immutable) \(.assets | map(.digest) | sort | join(" "))"')" = "true $sha256" ] ||
+    fail "the release $tag is not immutable or does not hold exactly these files"
+}
+
+check_attestation() { # FILE
+  gh attestation verify "$1" --repo "$GITHUB_REPOSITORY" --deny-self-hosted-runners \
+    --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+    --source-ref refs/heads/main --source-digest "$(tag_commit)"
 }
 
 changes() {
@@ -91,25 +122,31 @@ changes() {
 }
 
 plan() {
-  local next=build packages npm file check result unreleased
+  local next=build packages npm pypi folder missing integrity check result unreleased
   [[ $VERSION =~ ^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$ ]] || fail "not a version such as 0.1.0"
   [ "$GITHUB_REF" = refs/heads/main ] || refuse "this is not main"
   packages=$(published https://npm.pkg.github.com)
   npm=$(published https://registry.npmjs.org)
+  pypi=$(on_pypi)
   if tag_exists; then
     if ! gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --silent; then
       refuse "the tag $tag exists without a release"
-    elif [ -n "$packages" ] && [ -n "$npm" ]; then
-      file=$(release_file)
-      if [ "$packages $npm" = "$(integrity_of "$file") $(integrity_of "$file")" ]; then
-        refuse "$VERSION is published already"
-      else
-        refuse "$VERSION is published already, but the release and the registries hold different files"
+    else
+      missing=all
+      if [ -n "$packages" ] && [ -n "$npm" ] && [ -n "$pypi" ]; then
+        folder=$(release_files)
+        integrity=$(integrity_of "$folder/$npm_file")
+        [ "$packages $npm" = "$integrity $integrity" ] ||
+          refuse "$VERSION is published already, but the release and the registries hold different files"
+        missing=$(missing_on_pypi "$folder")
       fi
-    elif [ "${DRY_RUN-}" != true ]; then
-      next=publish
+      if [ -z "$missing" ]; then
+        refuse "$VERSION is published already"
+      elif [ "${DRY_RUN-}" != true ]; then
+        next=publish
+      fi
     fi
-  elif [ -n "$packages$npm" ]; then
+  elif [ -n "$packages$npm$pypi" ]; then
     refuse "$VERSION is on a registry without a release"
   fi
   if [ "$next" = build ]; then
@@ -119,6 +156,8 @@ plan() {
       refuse "main has unreleased entries that $VERSION would not name; leave $VERSION out and merge the next release pull request"
     [ "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)" = "$VERSION" ] || fail "Cargo.toml has another version"
     [ "$(jq -r .version wasm/package.json)" = "$VERSION" ] || fail "wasm/package.json has another version"
+    [ "$(sed -n 's/^version = "\(.*\)"/\1/p' python/pyproject.toml)" = "$VERSION" ] ||
+      fail "python/pyproject.toml has another version"
     [[ $(changes) =~ [^[:space:]] ]] || fail "CHANGELOG.md has no text under \"## $VERSION\""
     check_main
     # The third required check, PR ticket, runs on pull requests only.
@@ -157,8 +196,8 @@ check() {
   echo "npm can publish $package from $GITHUB_REPOSITORY: $(integrity_of "$1")" | tee -a "$GITHUB_STEP_SUMMARY"
 }
 
-release() {
-  local file=$1 drafts notes id author
+release() { # FILE...
+  local file drafts notes id author
   if ! tag_exists; then
     # A draft is what a start that was stopped leaves behind. It was never public.
     drafts=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
@@ -171,25 +210,27 @@ release() {
     notes=$(mktemp)
     {
       changes
-      printf '\nSHA-256 of `%s`: `%s`\n' "$(basename "$file")" "$(sha256sum "$file" | cut -d' ' -f1)"
+      printf '\n'
+      for file; do
+        printf -- '- SHA-256 of `%s`: `%s`\n' "$(basename "$file")" "$(sha256sum "$file" | cut -d' ' -f1)"
+      done
     } > "$notes"
     check_main
-    # Makes a draft, uploads the file, and then publishes.
-    gh release create "$tag" "$file" --target "$GITHUB_SHA" --title "$tag" --notes-file "$notes"
+    # Makes a draft, uploads the files, and then publishes.
+    gh release create "$tag" "$@" --target "$GITHUB_SHA" --title "$tag" --notes-file "$notes"
   fi
   # Also reached by a second run of this job after the release was published.
   [ "$(tag_commit)" = "$GITHUB_SHA" ] || fail "$tag is another commit"
-  check_release "$file"
+  check_release "$@"
   echo "Released $tag" | tee -a "$GITHUB_STEP_SUMMARY"
 }
 
 publish() {
-  local registry=$1 file integrity there releases dist_tag=latest log
-  file=$(release_file)
-  check_release "$file"
-  gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" --deny-self-hosted-runners \
-    --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
-    --source-ref refs/heads/main --source-digest "$(tag_commit)"
+  local registry=$1 folder file integrity there releases dist_tag=latest log
+  folder=$(release_files)
+  check_release "$folder"/*
+  file="$folder/$npm_file"
+  check_attestation "$file"
   integrity=$(integrity_of "$file")
   there=$(published "$registry")
   if [ -z "$there" ]; then
@@ -210,7 +251,7 @@ publish() {
 
 verify() {
   local registry=$1 file folder code
-  file=$(release_file)
+  file="$(release_files)/$npm_file"
   folder=$(mktemp -d)
   # npm may review a new version before anyone can download it: wait up to an hour.
   for _ in {1..120}; do
@@ -227,5 +268,35 @@ verify() {
   fail "$registry has taken $package@$VERSION but does not serve it yet ($code), so it is not verified; re-run this job later"
 }
 
+# An action uploads the files of the folder, because only it can trade the OIDC token.
+pypi() { # FOLDER
+  local folder missing name
+  folder=$(release_files)
+  check_release "$folder"/*
+  missing=$(missing_on_pypi "$folder")
+  mkdir -p "$1"
+  for name in $missing; do
+    check_attestation "$folder/$name"
+    cp "$folder/$name" "$1"
+  done
+  echo "Not on PyPI yet: ${missing:-nothing}" | tee -a "$GITHUB_STEP_SUMMARY"
+  echo "missing=$(xargs <<< "$missing")" >> "$GITHUB_OUTPUT"
+}
+
+verify_pypi() {
+  local folder missing
+  folder=$(release_files)
+  for _ in {1..20}; do
+    missing=$(missing_on_pypi "$folder")
+    if [ -z "$missing" ]; then
+      echo "PyPI serves the files of $tag" | tee -a "$GITHUB_STEP_SUMMARY"
+      return
+    fi
+    sleep 30
+  done
+  fail "PyPI does not serve these files yet; re-run this job later: $missing"
+}
+
 tag=v$VERSION
+npm_file="94soon-secret-filter-$VERSION.tgz"
 "$@"

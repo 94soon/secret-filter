@@ -1,7 +1,7 @@
 # secret-filter
 
-Finds secrets in text and masks them. A Rust crate, and the same code as
-WebAssembly for TypeScript.
+Finds secrets in text and masks them. A Rust crate, and the same code in packages
+for TypeScript and Python.
 
 **Status:** early development. The interface can still change. See the
 [releases](https://github.com/94soon/secret-filter/releases).
@@ -63,6 +63,35 @@ gh attestation verify 94soon-secret-filter-0.13.0.tgz --repo 94soon/secret-filte
 
 GitHub Packages has it too, but every download there needs a token.
 
+## Python
+
+```python
+from secret_filter import Filter
+
+filter = Filter()
+found = filter.find(text)
+masked = filter.mask(text, found, lambda item: f"[{item.rule}]")
+```
+
+The package needs Python 3.11 or later:
+
+```sh
+pip install secret-filter
+```
+
+There are wheels for Linux with glibc 2.17 or later and for macOS, each for x64 and arm64.
+On any other platform, `pip` builds the package from its source. Install Rust first, on
+Alpine with `apk add cargo`. The same files are on the GitHub release and are never
+replaced. `gh attestation verify` checks them like the one for TypeScript.
+
+The names are those of Rust, and the options are keyword arguments:
+`filter.find(text, nearby=True, time_limit=2.5)`. A place counts the characters of the
+string, so a finding is `text[item.start:item.end]`. A class and an origin are strings such
+as `"key"` and `"rule-file"`, and the class is in the field `class_`. A text that was not
+checked raises `SecretFilterError`. Threads can share a filter, and a search lets other
+threads run. The option `now` of TypeScript is not there: the package has a clock of its
+own for `time_limit`.
+
 ## What a finding says
 
 A finding holds the id and the name of the rule, a class, the origin of the rule,
@@ -103,7 +132,8 @@ first, with the result that gitleaks gives for files that extend each other by
 `path`. The caller reads the files. Here the built-in rules are there only if a
 text sets `useDefault`. `Filter::excludes_path` tells whether a file or a folder
 is excluded as a whole, for a program that walks through folders. In TypeScript
-these are `new Filter([base, user])` and `filter.excludesPath(path)`.
+these are `new Filter([base, user])` and `filter.excludesPath(path)`, and in Python
+`Filter([base, user])` and `filter.excludes_path(path)`.
 
 ## Options of a search
 
@@ -138,8 +168,8 @@ allowlist of a configuration is compared with its first 200 characters only.
 - a checksum in `Cargo.lock`, `go.sum`, `package-lock.json`, `uv.lock` or `yarn.lock`
 
 Its value is the path of the text. A text without a path has an empty string there, which
-turns the option on as well: `Some("")`, and `skipNonSecrets: ""` in TypeScript. Only the
-checksums depend on the path. An allowlist can exclude a whole file by
+turns the option on as well: `Some("")`, `skipNonSecrets: ""` in TypeScript, and
+`skip_non_secrets=""` in Python. Only the checksums depend on the path. An allowlist can exclude a whole file by
 `path`, but not by this one, so a token in a lock file is still found:
 
 ```rust
@@ -194,12 +224,24 @@ for (const item of filter.find(text, { literals })) {
 }
 ```
 
+```python
+import os
+
+from secret_filter import secret_values
+
+secrets = secret_values(os.environ)
+for item in filter.find(text, literals=[secret.value for secret in secrets]):
+    for i in item.literals:
+        print(f"line {item.line} shows the value of {secrets[i].name}")
+```
+
 When several variables have the same value, the finding has the indices of all of
 them. `std::env::vars` panics when a value is not Unicode. Use `vars_os` if that can
 happen.
 
-The result holds the secrets themselves. Do not log a `SecretValue`. In Rust its
-`Debug` output leaves the value out, but in TypeScript it is an ordinary object.
+The result holds the secrets themselves. Do not log a `SecretValue`. Its `Debug` output in
+Rust and its `repr` in Python leave the value out, but in TypeScript it is an ordinary
+object.
 
 A variable is picked when its name ends in a word such as `PASSWORD`, `SECRET`,
 `TOKEN`, `CREDENTIAL`, `_KEY` or `_PASS`, in any case. `PUBLIC_KEY` does not count. Only
@@ -260,12 +302,21 @@ const found = Filter.judgeFileName("deploy/.env.production");
 if (found) console.log(found.id, found.isSample); // dotenv false
 ```
 
+```python
+from secret_filter import judge_file_name
+
+match = judge_file_name("deploy/.env.production")
+if match:
+    print(match.id, match.is_sample)  # dotenv False
+```
+
 It looks at the path alone. It does not read commands, the disk, git or settings, and it
 blocks nothing. Your program decides which paths to ask about and what to do with an
 answer. Pass the whole path when you know it, because some entries have a folder in them,
 such as `.aws/credentials`. A file below a folder with such a name counts too.
 
-There is no answer for a path that no entry fits. Otherwise the answer says:
+There is no answer for a path that no entry fits. Otherwise the answer says the following.
+Python has `id` and `pattern` too, and the other names of Rust.
 
 | Rust | TypeScript | What it means |
 |---|---|---|
@@ -365,6 +416,20 @@ try {
 const masked = builtin.mask(text, found, (item) => `[${item.name}]`);
 ```
 
+```python
+from secret_filter import Filter, SecretFilterError
+
+builtin = Filter()
+company = Filter.from_rule_file(toml)
+
+found = builtin.find(text)
+try:
+    found += company.find(text)
+except SecretFilterError as error:
+    print("not checked with the rule file:", error)
+masked = builtin.mask(text, found, lambda item: f"[{item.name}]")
+```
+
 A rule file can only add findings. It cannot change or switch off a built-in
 rule, and a rule may have the id of a built-in one: both apply. Where a secret and
 personal data overlap, `mask` treats the place as a secret.
@@ -402,8 +467,8 @@ Each `[[rules.allowlists]]` entry has at least one of the first three fields:
 
 Everything else is an error, so that a typing mistake does not go unnoticed. The
 error lists all of them at once, each with its line: `RuleFileError::issues` in
-Rust, and `issues` of the `SecretFilterError` in TypeScript. If the file is not
-valid TOML, only the places that break the syntax are listed.
+Rust, and `issues` of the `SecretFilterError` in TypeScript and Python. If the file
+is not valid TOML, only the places that break the syntax are listed.
 
 ### Limits
 
@@ -448,6 +513,10 @@ for item in company.time_rules(sample, &options) {
 
 ```ts
 const refused = company.timeRules(sample).filter((item) => item.error || item.timeMs > limit);
+```
+
+```python
+refused = [item for item in company.time_rules(sample) if item.error or item.seconds > limit]
 ```
 
 The time depends on the text as much as on the rule. Take a sample as long as the
@@ -529,7 +598,7 @@ test("hides a token of GitHub", () => {
 });
 ```
 
-In a shell script, call the program `secret-filter-fake`:
+In a shell script, and in a test in Python, call the program `secret-filter-fake`:
 
 ```sh
 cargo install --git https://github.com/94soon/secret-filter --tag v0.13.0 --locked secret-filter-fake
@@ -594,13 +663,21 @@ each merge. It sets the version and does nothing else; to change the text of an
 entry, change it on main.
 
 The merge starts the workflow *Release*. It waits for CI on main, builds and tests
-the package, attests it, publishes the release with its tag, and copies the file to
-npm and to GitHub Packages. npm trusts this workflow file, so there is no token to
-renew. Any other merge releases nothing.
+the packages, attests them, publishes the release with its tag, and copies the files to
+npm, to GitHub Packages and to PyPI. npm and PyPI trust this workflow file, so there is no
+token to renew. Any other merge releases nothing.
+
+The trusted publisher on PyPI has the owner `94soon`, the repository `secret-filter`, the
+workflow `release.yml` and the environment name `pypi`. The job *PyPI* runs in the GitHub
+environment of that name, which only the branch `main` may use.
+
+CI builds and tests the wheels for Linux. *Release* does so for macOS too, before it
+publishes anything, and also in a pull request that changes `python/` or the release.
 
 When a step fails, choose *Re-run failed jobs* in that run: it finishes what is
-missing, or says why it cannot. The job *Verify npm* also fails when npm still
-reviews the version after an hour; run it again later.
+missing, or says why it cannot. On PyPI it adds only the files that are not there yet, and
+it stops when PyPI has another file than the release. The job *Verify npm* also fails when
+npm still reviews the version after an hour; run it again later.
 
 If a file in `.github/workflows` has changed on main since the merge, start *Release*
 on main with the same version instead: GitHub does not let the older run make the
@@ -615,6 +692,8 @@ nothing is released: revert it, and the pull request comes again.
 ```sh
 cargo test --workspace --release       # the crate and the texts in cases/
 sh wasm/build.sh                       # the TypeScript package in wasm/dist (needs bun install)
+(cd python && maturin build --release) # the Python package in target/wheels (needs maturin)
+sh scripts/test-python-package.sh target/wheels/*.whl
 sh scripts/texts.sh /tmp/texts         # more texts (needs the tools, go, curl and jq)
 sh scripts/compare.sh /tmp/texts gitleaks
 sh scripts/public-texts.sh /tmp/public # public texts for the search for known values (needs curl)
@@ -661,5 +740,5 @@ Please do not open a public issue. See [SECURITY.md](SECURITY.md).
 [MIT](LICENSE). The rules and the decoding come from gitleaks, some of the rules from
 agent-guard, and the common English words from SCOWL. Whoever ships a program with
 this crate has to ship [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES) too, which is also in
-the constant `secret_filter::THIRD_PARTY_NOTICES`. The TypeScript package contains the
-file.
+the constant `secret_filter::THIRD_PARTY_NOTICES`. The packages for TypeScript and Python
+contain the file.

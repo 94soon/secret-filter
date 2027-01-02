@@ -15,7 +15,7 @@ jobs:
   # The required check. It passes when all of these passed.
   ci:
     name: CI
-    needs: [test, oldest-rust, compare, fuzz, agent-guard]
+    needs: [test, oldest-rust, compare, python, fuzz, agent-guard]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -24,7 +24,7 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           echo "$RESULTS"
-          [ "$RESULTS" = "success success success success success" ]
+          [ "$RESULTS" = "success success success success success success" ]
 
   # GitHub does not count the checks of a started run for a pull request, but it
   # counts a status of the same name.
@@ -130,6 +130,8 @@ jobs:
         run: |
           cargo build --release --locked -p secret-filter-tools
           (cd wasm && bun install --frozen-lockfile && bun run build && bun run check)
+          python3 -m venv "$RUNNER_TEMP/python"
+          "$RUNNER_TEMP/python/bin/pip" install ./python
       - run: bun test
         working-directory: wasm
       - name: Build the tools of main
@@ -145,6 +147,7 @@ jobs:
       - name: Compare the findings
         run: |
           set -o pipefail
+          export PYTHON="$RUNNER_TEMP/python/bin/python"
           sh scripts/texts.sh "$RUNNER_TEMP/texts"
           set -- "$RUNNER_TEMP/texts" "$RUNNER_TEMP/bin/gitleaks"
           main="$RUNNER_TEMP/main"
@@ -155,6 +158,16 @@ jobs:
             if [ "$(bash .github/scripts/version.sh breaking)" = more ]; then export LOST_IS_FINE=1; fi
           fi
           sh scripts/compare.sh "$@" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  python:
+    name: Python
+    permissions:
+      contents: read
+    uses: ./.github/workflows/python.yml
+    with:
+      # A runner with macOS can take long to get. release.yml uses all of them, also in a
+      # pull request that changes the binding or the release.
+      runners: '["ubuntu-latest", "ubuntu-24.04-arm"]'
 
   fuzz:
     name: Fuzz

@@ -7,6 +7,11 @@ The section of a version becomes the text of its release.
 
 ## Unreleased
 
+### Improved
+
+- There is a package for Python, `secret-filter` on PyPI, with wheels for Linux and macOS. It
+  runs the same code as the crate.
+
 ## 0.13.0
 
 ### Breaking

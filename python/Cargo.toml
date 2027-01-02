@@ -1,0 +1,18 @@
+[package]
+name = "secret-filter-python"
+version = "0.0.0"
+edition = "2024"
+rust-version.workspace = true
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+# The symbols of Python are missing until Python loads the library.
+test = false
+doctest = false
+doc = false
+
+[dependencies]
+pyo3 = { version = "0.30", features = ["abi3-py311"] }
+secret-filter = { path = ".." }
