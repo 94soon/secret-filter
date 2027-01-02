@@ -20,7 +20,7 @@ memchr = "2.7"
 regex-automata = { version = "0.4.9", default-features = false, features = ["std", "syntax", "perf", "meta", "nfa", "dfa-onepass", "hybrid", "unicode-case", "unicode-gencat", "unicode-script"] }
 regex-syntax = { version = "0.8", default-features = false, features = ["std", "unicode-case", "unicode-gencat", "unicode-script"] }
 serde = { version = "1", features = ["derive"] }
-toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
+toml = { version = "1.2", default-features = false, features = ["parse", "serde", "std"] }
 
 [dev-dependencies]
 regex = { version = "1.11", default-features = false, features = ["std", "unicode-case", "unicode-gencat", "unicode-script"] }
@@ -30,7 +30,7 @@ secret-filter-fake = { path = "fake" }
 regex = { version = "1.11", default-features = false, features = ["std", "unicode-case", "unicode-gencat", "unicode-script"] }
 regex-syntax = { version = "0.8", default-features = false, features = ["std", "unicode-case", "unicode-gencat", "unicode-script"] }
 serde = { version = "1", features = ["derive"] }
-toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
+toml = { version = "1.2", default-features = false, features = ["parse", "serde", "std"] }
 
 [profile.release]
 lto = true
